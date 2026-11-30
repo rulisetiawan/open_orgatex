@@ -1,12 +1,11 @@
 {
   "source": "MACHCONF.CNF",
-  "sha256": "92a3040c0a1fa0396cc0d04779b6919dbe125971ead5d3dfa6fc1ba4cf24836b",
+  "sha256": "4a192b1bd975cdfb396b49d08346f1565dac0c4c9eafd5136e844c4481b1d3ad",
   "size_bytes": 6656,
   "record_count": 59,
   "summary": {
-    "controller_machine_id": "MA01",
-    "controller_label": "SECOM737",
-    "timezone": "China Standard Time",
+    "controller_machine_id": "DA03",
+    "timezone": "SE Asia Standard Time",
     "orgatex_paths": [
       "\\OT\\PROCEDUR",
       "\\OT\\REPORTS",
@@ -23,11 +22,11 @@
     "min_liquor_ratio": 0,
     "max_liquor_ratio": 9,
     "winch_min_speed": 0,
-    "winch_max_speed": 350,
+    "winch_max_speed": 550,
     "max_diff_pressure_bar": 3,
     "max_temp_c": 135,
     "depressure_temp_c": 85,
-    "ht_enable_temp_c": 90,
+    "ht_enable_temp_c": 100,
     "pressurize_temp_c": 90,
     "seam_quantity": 2,
     "addition_tanks_count": 2,
@@ -40,15 +39,15 @@
         "batch_fill_level_l": 6600,
         "filling_valves": 4,
         "draining_types": 4,
-        "level_min_pct": 10,
-        "level_mid_pct": 45,
+        "level_min_pct": 5,
+        "level_mid_pct": 50,
         "level_rinse_pct": 60,
         "level_max_pct": 100,
-        "power_drain_level_pct": 20
+        "power_drain_level_pct": 10
       },
       "dt1": {
         "max_fill_l": 450,
-        "max_temp_c": 70,
+        "max_temp_c": 65,
         "filling_valves": 2,
         "stirrer_level_pct": 30,
         "level_min_pct": 2,
@@ -57,7 +56,7 @@
       },
       "dt2": {
         "max_fill_l": 450,
-        "max_temp_c": 70,
+        "max_temp_c": 65,
         "filling_valves": 2,
         "stirrer_level_pct": 30,
         "level_min_pct": 3,
@@ -67,11 +66,11 @@
       "stock_tank": {
         "enabled": true,
         "max_fill_l": 3000,
-        "max_temp_c": 60,
-        "filling_valves": 5,
+        "max_temp_c": 40,
+        "filling_valves": 1,
         "level_min_pct": 3,
         "level_mid_pct": 40,
-        "level_max_pct": 100
+        "level_max_pct": 90
       }
     }
   },
@@ -114,7 +113,7 @@
     "8": {
       "id": 8,
       "name": "Winch max. speed",
-      "value": 350
+      "value": 550
     },
     "9": {
       "id": 9,
@@ -149,7 +148,7 @@
     "15": {
       "id": 15,
       "name": "limit temp. HT enab.",
-      "value": 90
+      "value": 100
     },
     "16": {
       "id": 16,
@@ -174,17 +173,17 @@
     "22": {
       "id": 22,
       "name": "PowerDrn Lev, MT",
-      "value": 20
+      "value": 10
     },
     "23": {
       "id": 23,
       "name": "level min, MT",
-      "value": 10
+      "value": 5
     },
     "24": {
       "id": 24,
       "name": "level mid, MT",
-      "value": 45
+      "value": 50
     },
     "25": {
       "id": 25,
@@ -244,7 +243,7 @@
     "38": {
       "id": 38,
       "name": "max temperature DT1",
-      "value": 70
+      "value": 65
     },
     "39": {
       "id": 39,
@@ -294,7 +293,7 @@
     "48": {
       "id": 48,
       "name": "max temperature DT2",
-      "value": 70
+      "value": 65
     },
     "49": {
       "id": 49,
@@ -314,7 +313,7 @@
     "52": {
       "id": 52,
       "name": "filling valves ST",
-      "value": 5
+      "value": 1
     },
     "53": {
       "id": 53,
@@ -324,7 +323,7 @@
     "54": {
       "id": 54,
       "name": "max. level ST",
-      "value": 3000
+      "value": 3
     },
     "55": {
       "id": 55,
@@ -339,7 +338,7 @@
     "57": {
       "id": 57,
       "name": "level max, ST1",
-      "value": 100
+      "value": 90
     },
     "58": {
       "id": 58,
@@ -349,7 +348,7 @@
     "59": {
       "id": 59,
       "name": "max. temp. ST",
-      "value": 60
+      "value": 40
     },
     "60": {
       "id": 60,
@@ -521,7 +520,7 @@
     "14": {
       "id": 14,
       "name": "Winch start delay",
-      "value": 5
+      "value": 10
     },
     "15": {
       "id": 15,
@@ -551,27 +550,27 @@
     "21": {
       "id": 21,
       "name": "1.remaintime DT1",
-      "value": 5
+      "value": 10
     },
     "22": {
       "id": 22,
       "name": "1.time cleaning DT1",
-      "value": 3
+      "value": 5
     },
     "23": {
       "id": 23,
       "name": "2.remaintime DT1",
-      "value": 7
+      "value": 2
     },
     "24": {
       "id": 24,
       "name": "2.time cleaning DT1",
-      "value": 3
+      "value": 5
     },
     "25": {
       "id": 25,
       "name": "3.remaintime DT1",
-      "value": 7
+      "value": 15
     },
     "26": {
       "id": 26,
@@ -591,7 +590,7 @@
     "29": {
       "id": 29,
       "name": "2.time cleaning DT2",
-      "value": 3
+      "value": 5
     },
     "30": {
       "id": 30,
@@ -611,7 +610,7 @@
     "33": {
       "id": 33,
       "name": "2.remaintime ST",
-      "value": 10
+      "value": 8
     },
     "34": {
       "id": 34,
@@ -621,7 +620,7 @@
     "35": {
       "id": 35,
       "name": "3.remaintime ST",
-      "value": 10
+      "value": 15
     },
     "36": {
       "id": 36,
@@ -823,7 +822,7 @@
     "1": {
       "id": 1,
       "name": "max. no of batches",
-      "value": 5
+      "value": 10
     },
     "2": {
       "id": 2,
@@ -848,22 +847,22 @@
     "6": {
       "id": 6,
       "name": "program selection",
-      "value": 0
+      "value": 2
     },
     "7": {
       "id": 7,
       "name": "batch mode",
-      "value": 0
+      "value": 1
     },
     "8": {
       "id": 8,
       "name": "data logging",
-      "value": 1
+      "value": 4
     },
     "9": {
       "id": 9,
       "name": "host report",
-      "value": 0
+      "value": 2
     },
     "10": {
       "id": 10,
@@ -898,7 +897,7 @@
     "16": {
       "id": 16,
       "name": "max no alarm changes",
-      "value": 1
+      "value": 5
     },
     "18": {
       "id": 18,
@@ -933,7 +932,7 @@
     "24": {
       "id": 24,
       "name": "max. logging time",
-      "value": 24
+      "value": 0
     },
     "25": {
       "id": 25,
@@ -963,7 +962,7 @@
     "30": {
       "id": 30,
       "name": "host mode",
-      "value": 0
+      "value": 2
     },
     "31": {
       "id": 31,
@@ -1213,12 +1212,12 @@
     "100": {
       "id": 100,
       "name": "OT-DRQ communication",
-      "value": 0
+      "value": 1
     },
     "101": {
       "id": 101,
       "name": "recipe display",
-      "value": 0
+      "value": 1
     },
     "102": {
       "id": 102,
@@ -1245,7 +1244,7 @@
       ],
       "name": "Niveaumat No. 1",
       "values": [
-        12.0,
+        11.0,
         10000.0,
         600.0,
         0.0
@@ -1361,7 +1360,7 @@
         1.0,
         1.0,
         2.0,
-        0.5,
+        0.1,
         8.0,
         1.0,
         1.0
@@ -1487,47 +1486,47 @@
         },
         {
           "volume_l": 600.0,
-          "raw_adc": 4000.0
+          "raw_adc": 4017.0
         },
         {
           "volume_l": 1200.0,
-          "raw_adc": 4808.0
+          "raw_adc": 4814.0
         },
         {
           "volume_l": 1800.0,
-          "raw_adc": 5473.0
+          "raw_adc": 5488.0
         },
         {
           "volume_l": 2400.0,
-          "raw_adc": 6148.0
+          "raw_adc": 6162.0
         },
         {
           "volume_l": 3000.0,
-          "raw_adc": 6680.0
+          "raw_adc": 6685.0
         },
         {
           "volume_l": 3600.0,
-          "raw_adc": 7212.0
+          "raw_adc": 7214.0
         },
         {
           "volume_l": 4200.0,
-          "raw_adc": 7621.0
+          "raw_adc": 7623.0
         },
         {
           "volume_l": 4800.0,
-          "raw_adc": 8163.0
+          "raw_adc": 8144.0
         },
         {
           "volume_l": 5400.0,
-          "raw_adc": 8694.0
+          "raw_adc": 8553.0
         },
         {
           "volume_l": 6000.0,
-          "raw_adc": 9098.0
+          "raw_adc": 9084.0
         },
         {
           "volume_l": 6600.0,
-          "raw_adc": 9635.0
+          "raw_adc": 9615.0
         }
       ]
     },
@@ -1542,11 +1541,11 @@
       "points": [
         {
           "volume_l": 0.0,
-          "raw_adc": 2100.0
+          "raw_adc": 2000.0
         },
         {
           "volume_l": 3500.0,
-          "raw_adc": 4736.0
+          "raw_adc": 4520.0
         }
       ]
     },
@@ -1565,7 +1564,7 @@
         },
         {
           "volume_l": 450.0,
-          "raw_adc": 7323.0
+          "raw_adc": 7305.0
         }
       ]
     },
@@ -1579,12 +1578,12 @@
       "points_count": 2,
       "points": [
         {
-          "volume_l": 2.0,
+          "volume_l": 0.0,
           "raw_adc": 2080.0
         },
         {
           "volume_l": 450.0,
-          "raw_adc": 7261.0
+          "raw_adc": 7361.0
         }
       ]
     }
@@ -1655,42 +1654,45 @@
     "#=|",
     "%OTypeTan",
     "DEFAULT",
-    "MA01",
+    "DA03",
     "F:",
-    "OTSERVER",
-    "ORGATEX",
-    "SECOM737",
+    "SETEX-SERVER-DA",
+    "OrgATEX",
+    "setex",
+    "37",
     "\\OT\\PROCEDUR",
     "\\OT\\REPORTS",
     "\\OT\\MACHINES",
     "\\OT\\BATCH",
     "\\OT\\DOSING",
     "\\OT\\OPTIDYE",
-    "SECOM",
-    "SECOM-",
-    "oP",
-    "proxy",
-    "China Standard Time",
+    "11111111",
+    "C797DA",
+    "roxy",
+    "ECOM",
+    "SE Asia Standard Time",
+    "SETEX DA03",
     "\\OT\\CFG\\USER"
   ],
   "metadata_strings": [
     "%OTypeTan",
     "DEFAULT",
-    "MA01",
-    "OTSERVER",
-    "ORGATEX",
-    "SECOM737",
+    "DA03",
+    "SETEX-SERVER-DA",
+    "OrgATEX",
+    "setex",
     "\\OT\\PROCEDUR",
     "\\OT\\REPORTS",
     "\\OT\\MACHINES",
     "\\OT\\BATCH",
     "\\OT\\DOSING",
     "\\OT\\OPTIDYE",
-    "SECOM",
-    "SECOM-",
-    "proxy",
-    "China Standard Time",
+    "C797DA",
+    "roxy",
+    "ECOM",
+    "SE Asia Standard Time",
+    "SETEX DA03",
     "\\OT\\CFG\\USER"
   ],
-  "generated_at": "2026-11-28T11:28:48.908910"
+  "generated_at": "2026-11-30T17:00:06.235528"
 }

@@ -1,7 +1,7 @@
 {
-  "machine_no": "DONPRO",
-  "folder_name": "MESIN_DONPRO",
-  "ip_address": "",
+  "machine_no": "DA03",
+  "folder_name": "MESIN_DA03",
+  "ip_address": "169.254.150.141",
   "has_custom_hmi_config": true,
   "has_typeconf": true,
   "has_conftext": true,
@@ -26,11 +26,12 @@
     ]
   },
   "status": "ready",
-  "last_synced_at": "2026-11-28T11:25:34.287799",
+  "last_synced_at": "2026-11-30T17:00:06.262893",
   "files_in_hmi_dir": [
     "CONFTEXT.CNF",
     "FNLEGEND.CNF",
     "MACHCONF.CNF",
+    "PETUNJUK_DOWNLOAD_DARI_HMI.txt",
     "SC26.AWL",
     "TYPECONF.CNF",
     "TYPECONT.CNF",
@@ -47,9 +48,9 @@
   ],
   "awl_sha256": "d00e0ab6c041b86d79ef3fcdeb99646cb04eaa55b1d80cd69811e04f00c1eeee",
   "registers_count": 72,
-  "controller_machine_id": "MA01",
+  "controller_machine_id": "DA03",
   "controller_label": "SECOM737",
-  "timezone": "China Standard Time",
+  "timezone": "SE Asia Standard Time",
   "min_load_kg": 150,
   "capacity_kg": 600,
   "min_fill_l": 500,
@@ -57,11 +58,11 @@
   "min_liquor_ratio": 0,
   "max_liquor_ratio": 9,
   "winch_min_speed": 0,
-  "winch_max_speed": 350,
+  "winch_max_speed": 550,
   "max_diff_pressure_bar": 3,
   "max_temp_c": 135,
   "depressure_temp_c": 85,
-  "ht_enable_temp_c": 90,
+  "ht_enable_temp_c": 100,
   "pressurize_temp_c": 90,
   "seam_quantity": 2,
   "addition_tanks_count": 2,
@@ -74,15 +75,15 @@
       "batch_fill_level_l": 6600,
       "filling_valves": 4,
       "draining_types": 4,
-      "level_min_pct": 10,
-      "level_mid_pct": 45,
+      "level_min_pct": 5,
+      "level_mid_pct": 50,
       "level_rinse_pct": 60,
       "level_max_pct": 100,
-      "power_drain_level_pct": 20
+      "power_drain_level_pct": 10
     },
     "dt1": {
       "max_fill_l": 450,
-      "max_temp_c": 70,
+      "max_temp_c": 65,
       "filling_valves": 2,
       "stirrer_level_pct": 30,
       "level_min_pct": 2,
@@ -91,7 +92,7 @@
     },
     "dt2": {
       "max_fill_l": 450,
-      "max_temp_c": 70,
+      "max_temp_c": 65,
       "filling_valves": 2,
       "stirrer_level_pct": 30,
       "level_min_pct": 3,
@@ -101,11 +102,11 @@
     "stock_tank": {
       "enabled": true,
       "max_fill_l": 3000,
-      "max_temp_c": 60,
-      "filling_valves": 5,
+      "max_temp_c": 40,
+      "filling_valves": 1,
       "level_min_pct": 3,
       "level_mid_pct": 40,
-      "level_max_pct": 100
+      "level_max_pct": 90
     }
   }
 }

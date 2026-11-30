@@ -8645,5 +8645,5 @@
   "cnf_sha256": "68f002aa495847688101ad41f7e53b7924506a2bb8a7962d90ee142a675fc50a",
   "source": "TYPECONF.CNF",
   "source_policy": "Function ID & parameters strictly decoded from Config/TYPECONF.CNF (never from .AWL PLC logic).",
-  "generated_at": "2026-11-28T11:25:34.216445"
+  "generated_at": "2026-11-30T17:00:06.160780"
 }

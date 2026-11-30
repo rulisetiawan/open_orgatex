@@ -67,7 +67,7 @@ const Sidebar = ({ sidebarOpen, setSidebarOpen }) => {
       groupTitle: 'MONITORING',
       items: [
         { name: 'Process Picture', path: '/', icon: Tv },
-        { name: 'Process Analyser', path: '/process-analyser', icon: LineChart },
+        // { name: 'Process Analyser', path: '/process-analyser', icon: LineChart },
         { name: 'Riwayat Batch', path: '/batch-history', icon: Clock },
         { name: 'Alarm Monitor', path: '/alarms', icon: Bell },
         // Sementara disembunyikan agar tidak membuka koneksi FTP langsung ke kontroler
