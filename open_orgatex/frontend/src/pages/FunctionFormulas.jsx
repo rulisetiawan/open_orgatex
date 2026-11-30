@@ -135,14 +135,24 @@ export default function FunctionFormulas() {
     return map;
   }, [formulas]);
 
+  const mergedTcFunctions = useMemo(() => {
+    const machineFns = machineConfig?.typeconf?.functions;
+    return machineFns && Object.keys(machineFns).length > 0 ? machineFns : ALL_TC_FUNCTIONS;
+  }, [machineConfig]);
+
+  const mergedTcParameters = useMemo(() => {
+    const machineParams = machineConfig?.typeconf?.parameters;
+    return machineParams && Object.keys(machineParams).length > 0 ? machineParams : ALL_TC_PARAMETERS;
+  }, [machineConfig]);
+
   const functionRows = useMemo(() => {
     const q = searchTerm.trim().toLowerCase();
-    return Object.values(ALL_TC_FUNCTIONS)
+    return Object.values(mergedTcFunctions)
       .filter((fn) => fn && fn.id && (fn.parameters?.length || 0) > 0)
       .map((fn) => {
         const mapped = formulasByFunction[String(fn.id)] || [];
         const params = (fn.parameters || []).slice(0, 6).map((pm, idx) => {
-          const pd = ALL_TC_PARAMETERS[String(pm.definition_id)] || {};
+          const pd = mergedTcParameters[String(pm.definition_id)] || {};
           return {
             slot: idx + 1,
             name: pd.name || `Parameter ${idx + 1}`,
@@ -166,7 +176,7 @@ export default function FunctionFormulas() {
         if (b.mapped.length !== a.mapped.length) return b.mapped.length - a.mapped.length;
         return Number(a.id) - Number(b.id);
       });
-  }, [formulasByFunction, searchTerm, onlyMapped]);
+  }, [mergedTcFunctions, mergedTcParameters, formulasByFunction, searchTerm, onlyMapped]);
 
   const handleCreateForFunction = (fn) => {
     const autoOuts = fn.params.slice(0, Math.min(3, fn.params.length)).map((tp) => ({

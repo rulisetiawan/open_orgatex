@@ -1,5 +1,5 @@
 {
-  "999": {
+  "DA01:999": {
     "program_no": 999,
     "program_name": "PRG 999",
     "machine_code": "DA01",
@@ -850,7 +850,7 @@
       }
     ]
   },
-  "140": {
+  "6C:140": {
     "program_no": 140,
     "program_name": "VINYIL  MIGRASII",
     "total_steps": 67,
@@ -4536,7 +4536,7 @@
     "filename": "M_0140.PRG",
     "source": "FTP_HMI"
   },
-  "141": {
+  "5A:141": {
     "program_no": 141,
     "program_name": "VINYL MD",
     "total_steps": 60,
@@ -7820,7 +7820,7 @@
     "filename": "M_0141.PRG",
     "source": "FTP_HMI"
   },
-  "142": {
+  "5A:142": {
     "program_no": 142,
     "program_name": "VINYL TUA SDG",
     "total_steps": 70,
@@ -11669,7 +11669,7 @@
     "filename": "M_0142.PRG",
     "source": "FTP_HMI"
   },
-  "143": {
+  "5A:143": {
     "program_no": 143,
     "program_name": "MERAH HATI COTTON",
     "total_steps": 77,
@@ -15907,7 +15907,7 @@
     "filename": "M_0143.PRG",
     "source": "FTP_HMI"
   },
-  "144": {
+  "5A:144": {
     "program_no": 144,
     "program_name": "BLACK/NAVY",
     "total_steps": 61,
@@ -19280,7 +19280,7 @@
     "filename": "M_0144.PRG",
     "source": "FTP_HMI"
   },
-  "145": {
+  "5A:145": {
     "program_no": 145,
     "program_name": "DEEP/JET BLACK",
     "total_steps": 64,
@@ -22816,7 +22816,7 @@
     "filename": "M_0145.PRG",
     "source": "FTP_HMI"
   },
-  "146": {
+  "5A:146": {
     "program_no": 146,
     "program_name": "BAMBOO VINYL",
     "total_steps": 64,
@@ -26313,7 +26313,7 @@
     "filename": "M_0146.PRG",
     "source": "FTP_HMI"
   },
-  "147": {
+  "5A:147": {
     "program_no": 147,
     "program_name": "MCT MUDA",
     "total_steps": 60,
@@ -29571,7 +29571,7 @@
     "filename": "M_0147.PRG",
     "source": "FTP_HMI"
   },
-  "150": {
+  "5A:150": {
     "program_no": 150,
     "program_name": "PROGRAM 14",
     "total_steps": 81,
@@ -34009,7 +34009,7 @@
     "filename": "M_0150.PRG",
     "source": "FTP_HMI"
   },
-  "151": {
+  "5A:151": {
     "program_no": 151,
     "program_name": "PROGRAM 34",
     "total_steps": 81,
@@ -38447,7 +38447,7 @@
     "filename": "M_0151.PRG",
     "source": "FTP_HMI"
   },
-  "154": {
+  "5A:154": {
     "program_no": 154,
     "program_name": "PROGRAM 34 MIGRASI",
     "total_steps": 82,
@@ -42935,7 +42935,7 @@
     "filename": "M_0154.PRG",
     "source": "FTP_HMI"
   },
-  "155": {
+  "5A:155": {
     "program_no": 155,
     "program_name": "PROGRAM 36",
     "total_steps": 68,
@@ -46645,7 +46645,7 @@
     "filename": "M_0155.PRG",
     "source": "FTP_HMI"
   },
-  "156": {
+  "5A:156": {
     "program_no": 156,
     "program_name": "AVITERA MUDA",
     "total_steps": 59,
@@ -49866,7 +49866,7 @@
     "filename": "M_0156.PRG",
     "source": "FTP_HMI"
   },
-  "157": {
+  "5A:157": {
     "program_no": 157,
     "program_name": "AVITERA TUA",
     "total_steps": 59,
@@ -53087,7 +53087,7 @@
     "filename": "M_0157.PRG",
     "source": "FTP_HMI"
   },
-  "158": {
+  "5A:158": {
     "program_no": 158,
     "program_name": "PROGRAM 29 VINYL",
     "total_steps": 71,
@@ -56947,7 +56947,7 @@
     "filename": "M_0158.PRG",
     "source": "FTP_HMI"
   },
-  "159": {
+  "5A:159": {
     "program_no": 159,
     "program_name": "PROGRAM 29 MCT",
     "total_steps": 71,
@@ -60807,7 +60807,7 @@
     "filename": "M_0159.PRG",
     "source": "FTP_HMI"
   },
-  "160": {
+  "5A:160": {
     "program_no": 160,
     "program_name": "PROGRAM 29 P 11",
     "total_steps": 70,
@@ -64617,7 +64617,7 @@
     "filename": "M_0160.PRG",
     "source": "FTP_HMI"
   },
-  "161": {
+  "5A:161": {
     "program_no": 161,
     "program_name": "PROGRAM 29 P31",
     "total_steps": 70,
@@ -68427,7 +68427,7 @@
     "filename": "M_0161.PRG",
     "source": "FTP_HMI"
   },
-  "162": {
+  "5A:162": {
     "program_no": 162,
     "program_name": "PROGRAM 30 VINYL",
     "total_steps": 74,
@@ -72437,7 +72437,7 @@
     "filename": "M_0162.PRG",
     "source": "FTP_HMI"
   },
-  "163": {
+  "5A:163": {
     "program_no": 163,
     "program_name": "PROGRAM 30  MCT",
     "total_steps": 71,
@@ -76284,7 +76284,7 @@
     "filename": "M_0163.PRG",
     "source": "FTP_HMI"
   },
-  "164": {
+  "5A:164": {
     "program_no": 164,
     "program_name": "PROGRAM 30 RC VINYL",
     "total_steps": 81,
@@ -80683,7 +80683,7 @@
     "filename": "M_0164.PRG",
     "source": "FTP_HMI"
   },
-  "165": {
+  "5A:165": {
     "program_no": 165,
     "program_name": "PROGRAM 30 RC  MCT",
     "total_steps": 78,
@@ -84919,7 +84919,7 @@
     "filename": "M_0165.PRG",
     "source": "FTP_HMI"
   },
-  "166": {
+  "5A:166": {
     "program_no": 166,
     "program_name": "PROGRAM 30 P 14",
     "total_steps": 73,
@@ -88879,7 +88879,7 @@
     "filename": "M_0166.PRG",
     "source": "FTP_HMI"
   },
-  "167": {
+  "5A:167": {
     "program_no": 167,
     "program_name": "PROGRAM 30 P 36",
     "total_steps": 71,
@@ -92726,7 +92726,7 @@
     "filename": "M_0167.PRG",
     "source": "FTP_HMI"
   },
-  "168": {
+  "5A:168": {
     "program_no": 168,
     "program_name": "PROGRAM 30 P34",
     "total_steps": 75,
@@ -96799,7 +96799,7 @@
     "filename": "M_0168.PRG",
     "source": "FTP_HMI"
   },
-  "169": {
+  "5A:169": {
     "program_no": 169,
     "program_name": "PROG 16 CARRIER",
     "total_steps": 22,
@@ -98014,7 +98014,7 @@
     "filename": "M_0169.PRG",
     "source": "FTP_HMI"
   },
-  "170": {
+  "5A:170": {
     "program_no": 170,
     "program_name": "DISPERS",
     "total_steps": 25,
@@ -99366,7 +99366,7 @@
     "filename": "M_0170.PRG",
     "source": "FTP_HMI"
   },
-  "171": {
+  "5A:171": {
     "program_no": 171,
     "program_name": "DISPRS RC",
     "total_steps": 40,
@@ -101572,7 +101572,7 @@
     "filename": "M_0171.PRG",
     "source": "FTP_HMI"
   },
-  "172": {
+  "5A:172": {
     "program_no": 172,
     "program_name": "PROGRAM 25",
     "total_steps": 27,
@@ -103011,7 +103011,7 @@
     "filename": "M_0172.PRG",
     "source": "FTP_HMI"
   },
-  "173": {
+  "5A:173": {
     "program_no": 173,
     "program_name": "CUCI ENZIM",
     "total_steps": 18,
@@ -103987,7 +103987,7 @@
     "filename": "M_0173.PRG",
     "source": "FTP_HMI"
   },
-  "174": {
+  "5A:174": {
     "program_no": 174,
     "program_name": "CUCIMESIN",
     "total_steps": 17,
@@ -104926,7 +104926,7 @@
     "filename": "M_0174.PRG",
     "source": "FTP_HMI"
   },
-  "175": {
+  "5A:175": {
     "program_no": 175,
     "program_name": "COSTIK SABUN",
     "total_steps": 52,
@@ -107849,7 +107849,7 @@
     "filename": "M_0175.PRG",
     "source": "FTP_HMI"
   },
-  "176": {
+  "5A:176": {
     "program_no": 176,
     "program_name": "BUANG RESIN",
     "total_steps": 18,
@@ -108864,7 +108864,7 @@
     "filename": "M_0176.PRG",
     "source": "FTP_HMI"
   },
-  "179": {
+  "13B:179": {
     "program_no": 179,
     "program_name": "UNGU ROYAL SAM",
     "total_steps": 63,
@@ -112259,7 +112259,7 @@
     "filename": "M_0179.PRG",
     "source": "FTP_HMI"
   },
-  "180": {
+  "11B:180": {
     "program_no": 180,
     "program_name": "BAMBOO VINYL",
     "total_steps": 65,
@@ -115767,7 +115767,7 @@
     "filename": "M_0180.PRG",
     "source": "FTP_HMI"
   },
-  "181": {
+  "11B:181": {
     "program_no": 181,
     "program_name": "UNGU ROYAL SAM",
     "total_steps": 63,
@@ -119136,7 +119136,7 @@
     "filename": "M_0181.PRG",
     "source": "FTP_HMI"
   },
-  "182": {
+  "11B:182": {
     "program_no": 182,
     "program_name": "PRG 47 DYLON",
     "total_steps": 58,
@@ -122268,7 +122268,7 @@
     "filename": "M_0182.PRG",
     "source": "FTP_HMI"
   },
-  "1": {
+  "5A:1": {
     "program_no": 1,
     "program_name": "TEST HEATING",
     "total_steps": 7,
@@ -122603,7 +122603,7 @@
     "filename": "M_0001.PRG",
     "source": "FTP_HMI"
   },
-  "2": {
+  "5A:2": {
     "program_no": 2,
     "program_name": "TEST",
     "total_steps": 6,
@@ -122927,7 +122927,7 @@
     "filename": "M_0002.PRG",
     "source": "FTP_HMI"
   },
-  "148": {
+  "5A:148": {
     "program_no": 148,
     "program_name": "MCT TUA SDG",
     "total_steps": 67,
@@ -126574,7 +126574,7 @@
     "filename": "M_0148.PRG",
     "source": "FTP_HMI"
   },
-  "149": {
+  "5A:149": {
     "program_no": 149,
     "program_name": "PROGRAM 11",
     "total_steps": 66,
@@ -130158,7 +130158,7 @@
     "filename": "M_0149.PRG",
     "source": "FTP_HMI"
   },
-  "152": {
+  "5A:152": {
     "program_no": 152,
     "program_name": "PROGRAM 31",
     "total_steps": 69,
@@ -133931,7 +133931,7 @@
     "filename": "M_0152.PRG",
     "source": "FTP_HMI"
   },
-  "153": {
+  "5A:153": {
     "program_no": 153,
     "program_name": "PROGRAM 14 MIGRASI",
     "total_steps": 82,
@@ -138419,7 +138419,7 @@
     "filename": "M_0153.PRG",
     "source": "FTP_HMI"
   },
-  "177": {
+  "5A:177": {
     "program_no": 177,
     "program_name": "UNGU ROYAL SAM",
     "total_steps": 69,
@@ -142192,7 +142192,7 @@
     "filename": "M_0177.PRG",
     "source": "FTP_HMI"
   },
-  "28": {
+  "6C:28": {
     "program_no": 28,
     "program_name": "TEST SCOURING",
     "total_steps": 27,
@@ -143644,7 +143644,7 @@
     "filename": "M_0028.PRG",
     "source": "FTP_HMI"
   },
-  "101": {
+  "6C:101": {
     "program_no": 101,
     "program_name": "VINYIL MUDA",
     "total_steps": 60,
@@ -146954,7 +146954,7 @@
     "filename": "M_0101.PRG",
     "source": "FTP_HMI"
   },
-  "102": {
+  "6C:102": {
     "program_no": 102,
     "program_name": "VINYIL TUA SDG",
     "total_steps": 67,
@@ -150666,7 +150666,7 @@
     "filename": "M_0102.PRG",
     "source": "FTP_HMI"
   },
-  "103": {
+  "6C:103": {
     "program_no": 103,
     "program_name": "VINYL ONE BATH",
     "total_steps": 61,
@@ -154052,7 +154052,7 @@
     "filename": "M_0103.PRG",
     "source": "FTP_HMI"
   },
-  "104": {
+  "6C:104": {
     "program_no": 104,
     "program_name": "MCT MUDA",
     "total_steps": 60,
@@ -157336,7 +157336,7 @@
     "filename": "M_0104.PRG",
     "source": "FTP_HMI"
   },
-  "105": {
+  "6C:105": {
     "program_no": 105,
     "program_name": "MCT TUA SDG",
     "total_steps": 67,
@@ -161022,7 +161022,7 @@
     "filename": "M_0105.PRG",
     "source": "FTP_HMI"
   },
-  "106": {
+  "6C:106": {
     "program_no": 106,
     "program_name": "PROGRAM 11",
     "total_steps": 62,
@@ -164432,7 +164432,7 @@
     "filename": "M_0106.PRG",
     "source": "FTP_HMI"
   },
-  "107": {
+  "6C:107": {
     "program_no": 107,
     "program_name": "PROGRAM 14",
     "total_steps": 78,
@@ -168733,7 +168733,7 @@
     "filename": "M_0107.PRG",
     "source": "FTP_HMI"
   },
-  "108": {
+  "6C:108": {
     "program_no": 108,
     "program_name": "PROGRAM 14 MIGRASI",
     "total_steps": 79,
@@ -173084,7 +173084,7 @@
     "filename": "M_0108.PRG",
     "source": "FTP_HMI"
   },
-  "109": {
+  "6C:109": {
     "program_no": 109,
     "program_name": "PROGRAM 36",
     "total_steps": 68,
@@ -176820,7 +176820,7 @@
     "filename": "M_0109.PRG",
     "source": "FTP_HMI"
   },
-  "110": {
+  "6C:110": {
     "program_no": 110,
     "program_name": "PROGRAM 31",
     "total_steps": 62,
@@ -180217,7 +180217,7 @@
     "filename": "M_0110.PRG",
     "source": "FTP_HMI"
   },
-  "111": {
+  "6C:111": {
     "program_no": 111,
     "program_name": "PROGRAM 34",
     "total_steps": 78,
@@ -184518,7 +184518,7 @@
     "filename": "M_0111.PRG",
     "source": "FTP_HMI"
   },
-  "112": {
+  "6C:112": {
     "program_no": 112,
     "program_name": "PROGRAM 34 MIGRASI",
     "total_steps": 79,
@@ -188869,7 +188869,7 @@
     "filename": "M_0112.PRG",
     "source": "FTP_HMI"
   },
-  "113": {
+  "6C:113": {
     "program_no": 113,
     "program_name": "VINYIL BAMBOO 38",
     "total_steps": 68,
@@ -192618,7 +192618,7 @@
     "filename": "M_0113.PRG",
     "source": "FTP_HMI"
   },
-  "114": {
+  "6C:114": {
     "program_no": 114,
     "program_name": "AVITERA MUDA",
     "total_steps": 59,
@@ -195878,7 +195878,7 @@
     "filename": "M_0114.PRG",
     "source": "FTP_HMI"
   },
-  "115": {
+  "6C:115": {
     "program_no": 115,
     "program_name": "AVITERA TUA SDG",
     "total_steps": 62,
@@ -199301,7 +199301,7 @@
     "filename": "M_0115.PRG",
     "source": "FTP_HMI"
   },
-  "116": {
+  "6C:116": {
     "program_no": 116,
     "program_name": "PROG 29 VINYIL",
     "total_steps": 72,
@@ -203237,7 +203237,7 @@
     "filename": "M_0116.PRG",
     "source": "FTP_HMI"
   },
-  "117": {
+  "6C:117": {
     "program_no": 117,
     "program_name": "PROG 29 MCT",
     "total_steps": 71,
@@ -207123,7 +207123,7 @@
     "filename": "M_0117.PRG",
     "source": "FTP_HMI"
   },
-  "118": {
+  "6C:118": {
     "program_no": 118,
     "program_name": "PROG 29 P11",
     "total_steps": 76,
@@ -211285,7 +211285,7 @@
     "filename": "M_0118.PRG",
     "source": "FTP_HMI"
   },
-  "119": {
+  "6C:119": {
     "program_no": 119,
     "program_name": "PROG 29 P31",
     "total_steps": 74,
@@ -215321,7 +215321,7 @@
     "filename": "M_0119.PRG",
     "source": "FTP_HMI"
   },
-  "120": {
+  "6C:120": {
     "program_no": 120,
     "program_name": "PROG 30 VINYIL",
     "total_steps": 77,
@@ -219546,7 +219546,7 @@
     "filename": "M_0120.PRG",
     "source": "FTP_HMI"
   },
-  "121": {
+  "6C:121": {
     "program_no": 121,
     "program_name": "PROG 30 RC VINYIL",
     "total_steps": 87,
@@ -224323,7 +224323,7 @@
     "filename": "M_0121.PRG",
     "source": "FTP_HMI"
   },
-  "123": {
+  "6C:123": {
     "program_no": 123,
     "program_name": "PROG 30 MCT",
     "total_steps": 77,
@@ -228535,7 +228535,7 @@
     "filename": "M_0123.PRG",
     "source": "FTP_HMI"
   },
-  "124": {
+  "6C:124": {
     "program_no": 124,
     "program_name": "PROG 30 RC MCT",
     "total_steps": 84,
@@ -233136,7 +233136,7 @@
     "filename": "M_0124.PRG",
     "source": "FTP_HMI"
   },
-  "125": {
+  "6C:125": {
     "program_no": 125,
     "program_name": "PROG 30 P 36",
     "total_steps": 78,
@@ -237398,7 +237398,7 @@
     "filename": "M_0125.PRG",
     "source": "FTP_HMI"
   },
-  "126": {
+  "6C:126": {
     "program_no": 126,
     "program_name": "PROG 30 P14",
     "total_steps": 88,
@@ -242238,7 +242238,7 @@
     "filename": "M_0126.PRG",
     "source": "FTP_HMI"
   },
-  "127": {
+  "6C:127": {
     "program_no": 127,
     "program_name": "PROG 30 P34",
     "total_steps": 85,
@@ -246876,7 +246876,7 @@
     "filename": "M_0127.PRG",
     "source": "FTP_HMI"
   },
-  "128": {
+  "6C:128": {
     "program_no": 128,
     "program_name": "PROGRAM 35",
     "total_steps": 61,
@@ -250184,7 +250184,7 @@
     "filename": "M_0128.PRG",
     "source": "FTP_HMI"
   },
-  "129": {
+  "6C:129": {
     "program_no": 129,
     "program_name": "P 16 CARRIER",
     "total_steps": 23,
@@ -251423,7 +251423,7 @@
     "filename": "M_0129.PRG",
     "source": "FTP_HMI"
   },
-  "130": {
+  "6C:130": {
     "program_no": 130,
     "program_name": "PROGRAM 25",
     "total_steps": 24,
@@ -252738,7 +252738,7 @@
     "filename": "M_0130.PRG",
     "source": "FTP_HMI"
   },
-  "131": {
+  "6C:131": {
     "program_no": 131,
     "program_name": "CUCI ENZIM",
     "total_steps": 19,
@@ -253777,7 +253777,7 @@
     "filename": "M_0131.PRG",
     "source": "FTP_HMI"
   },
-  "132": {
+  "6C:132": {
     "program_no": 132,
     "program_name": "FIXING",
     "total_steps": 16,
@@ -254640,7 +254640,7 @@
     "filename": "M_0132.PRG",
     "source": "FTP_HMI"
   },
-  "133": {
+  "6C:133": {
     "program_no": 133,
     "program_name": "COSTIK SABUN",
     "total_steps": 53,
@@ -257678,7 +257678,7 @@
     "filename": "M_0133.PRG",
     "source": "FTP_HMI"
   },
-  "134": {
+  "6C:134": {
     "program_no": 134,
     "program_name": "DIPERSS",
     "total_steps": 21,
@@ -258791,7 +258791,7 @@
     "filename": "M_0134.PRG",
     "source": "FTP_HMI"
   },
-  "135": {
+  "6C:135": {
     "program_no": 135,
     "program_name": "DISPERS RC",
     "total_steps": 35,
@@ -260682,7 +260682,7 @@
     "filename": "M_0135.PRG",
     "source": "FTP_HMI"
   },
-  "136": {
+  "6C:136": {
     "program_no": 136,
     "program_name": "VINYIL 16SS",
     "total_steps": 72,
@@ -264657,7 +264657,7 @@
     "filename": "M_0136.PRG",
     "source": "FTP_HMI"
   },
-  "30": {
+  "DA01:30": {
     "program_no": 30,
     "program_name": "RESEP MESIN DA01",
     "machine_code": "DA01",
@@ -264962,7 +264962,7 @@
       }
     ]
   },
-  "80": {
+  "13B:80": {
     "program_no": 80,
     "program_name": "PROGRAM TES UNGU R&D",
     "total_steps": 52,
@@ -267781,7 +267781,7 @@
     "filename": "M_0080.PRG",
     "source": "FTP_HMI"
   },
-  "138": {
+  "13B:138": {
     "program_no": 138,
     "program_name": "TES VINYL ONE ERION",
     "total_steps": 57,
@@ -270850,7 +270850,7 @@
     "filename": "M_0138.PRG",
     "source": "FTP_HMI"
   },
-  "139": {
+  "13B:139": {
     "program_no": 139,
     "program_name": "TES VINYL FORMULA",
     "total_steps": 51,
@@ -273580,7 +273580,7 @@
     "filename": "M_0139.PRG",
     "source": "FTP_HMI"
   },
-  "178": {
+  "13B:178": {
     "program_no": 178,
     "program_name": "PRG 47  DYLON",
     "total_steps": 59,
@@ -276761,5 +276761,583 @@
     "machine_code": "13B",
     "filename": "M_0178.PRG",
     "source": "FTP_HMI"
+  },
+  "DA03:1504": {
+    "program_no": 1504,
+    "program_name": "RESEP MESIN DA03",
+    "machine_code": "DA03",
+    "sub_programs": [
+      {
+        "position": 1,
+        "treatment_id": null,
+        "treatment_number": "TR-MOD-1",
+        "treatment_name": "Modul Proses",
+        "parameters": {},
+        "steps": [
+          {
+            "step_no": 2,
+            "label": "Fill Air",
+            "functions": [
+              {
+                "function_id": 702,
+                "name": "",
+                "column": 1,
+                "flags": 0,
+                "params": [
+                  2.0,
+                  0.0,
+                  0.0,
+                  0.0,
+                  0.0,
+                  0.0
+                ],
+                "param_formulas": {}
+              }
+            ],
+            "summary_temp": null,
+            "summary_time_min": 0,
+            "summary_pump_pct": 85.0,
+            "summary_reel_speed": 200.0,
+            "summary_water_l": 0
+          },
+          {
+            "step_no": 3,
+            "label": "tese",
+            "functions": [
+              {
+                "function_id": 737,
+                "name": "",
+                "column": 1,
+                "flags": 0,
+                "params": [
+                  0.0,
+                  0.0,
+                  0.0,
+                  0.0,
+                  0.0,
+                  0.0
+                ],
+                "param_formulas": {
+                  "1": {
+                    "formula_id": 5,
+                    "output_key": "p2"
+                  }
+                }
+              },
+              {
+                "function_id": 746,
+                "name": "",
+                "column": 5,
+                "flags": 0,
+                "params": [
+                  0.0,
+                  0.0,
+                  0.0,
+                  0.0,
+                  0.0,
+                  0.0
+                ],
+                "param_formulas": {}
+              },
+              {
+                "function_id": 734,
+                "name": "",
+                "column": 4,
+                "flags": 0,
+                "params": [
+                  2.0,
+                  0.0,
+                  0.0,
+                  0.0,
+                  0.0,
+                  0.0
+                ],
+                "param_formulas": {}
+              }
+            ],
+            "summary_temp": null,
+            "summary_time_min": 0,
+            "summary_pump_pct": 85.0,
+            "summary_reel_speed": 200.0,
+            "summary_water_l": 0
+          },
+          {
+            "step_no": 4,
+            "label": "tunggu",
+            "functions": [
+              {
+                "function_id": 810,
+                "name": "",
+                "column": 1,
+                "flags": 0,
+                "params": [
+                  1.0,
+                  0.0,
+                  0.0,
+                  0.0,
+                  0.0,
+                  0.0
+                ],
+                "param_formulas": {}
+              },
+              {
+                "function_id": 734,
+                "name": "",
+                "column": 4,
+                "flags": 0,
+                "params": [
+                  2.0,
+                  0.0,
+                  0.0,
+                  0.0,
+                  0.0,
+                  0.0
+                ],
+                "param_formulas": {}
+              }
+            ],
+            "summary_temp": null,
+            "summary_time_min": 0,
+            "summary_pump_pct": 85.0,
+            "summary_reel_speed": 200.0,
+            "summary_water_l": 0
+          }
+        ]
+      }
+    ],
+    "steps": [
+      {
+        "step_no": 1,
+        "label": "Program Start",
+        "functions": [
+          {
+            "function_id": 1,
+            "name": "Program Start",
+            "column": 1,
+            "flags": 0,
+            "params": [
+              0.0,
+              0.0,
+              0.0,
+              0.0,
+              0.0,
+              0.0
+            ],
+            "param_formulas": {}
+          }
+        ],
+        "summary_temp": null,
+        "summary_time_min": 0,
+        "summary_pump_pct": 85.0,
+        "summary_reel_speed": 200.0,
+        "summary_water_l": 0
+      },
+      {
+        "step_no": 2,
+        "label": "Fill Air",
+        "functions": [
+          {
+            "function_id": 702,
+            "name": "Fill Quantity",
+            "column": 1,
+            "flags": 0,
+            "params": [
+              2.0,
+              0.0,
+              0.0,
+              0.0,
+              0.0,
+              0.0
+            ],
+            "param_formulas": {}
+          }
+        ],
+        "summary_temp": null,
+        "summary_time_min": 0,
+        "summary_pump_pct": 85.0,
+        "summary_reel_speed": 200.0,
+        "summary_water_l": 0
+      },
+      {
+        "step_no": 3,
+        "label": "tese",
+        "functions": [
+          {
+            "function_id": 737,
+            "name": "Inj  DT1",
+            "column": 1,
+            "flags": 0,
+            "params": [
+              0.0,
+              0.0,
+              0.0,
+              0.0,
+              0.0,
+              0.0
+            ],
+            "param_formulas": {
+              "1": {
+                "formula_id": 5,
+                "output_key": "p2"
+              }
+            }
+          },
+          {
+            "function_id": 746,
+            "name": "Drain DT2",
+            "column": 5,
+            "flags": 0,
+            "params": [
+              0.0,
+              0.0,
+              0.0,
+              0.0,
+              0.0,
+              0.0
+            ],
+            "param_formulas": {}
+          },
+          {
+            "function_id": 734,
+            "name": "Mixing AT1",
+            "column": 4,
+            "flags": 0,
+            "params": [
+              2.0,
+              0.0,
+              0.0,
+              0.0,
+              0.0,
+              0.0
+            ],
+            "param_formulas": {}
+          }
+        ],
+        "summary_temp": null,
+        "summary_time_min": 0,
+        "summary_pump_pct": 85.0,
+        "summary_reel_speed": 200.0,
+        "summary_water_l": 0
+      },
+      {
+        "step_no": 4,
+        "label": "tunggu",
+        "functions": [
+          {
+            "function_id": 810,
+            "name": "Run time",
+            "column": 1,
+            "flags": 0,
+            "params": [
+              1.0,
+              0.0,
+              0.0,
+              0.0,
+              0.0,
+              0.0
+            ],
+            "param_formulas": {}
+          },
+          {
+            "function_id": 734,
+            "name": "Mixing AT1",
+            "column": 4,
+            "flags": 0,
+            "params": [
+              2.0,
+              0.0,
+              0.0,
+              0.0,
+              0.0,
+              0.0
+            ],
+            "param_formulas": {}
+          }
+        ],
+        "summary_temp": null,
+        "summary_time_min": 0,
+        "summary_pump_pct": 85.0,
+        "summary_reel_speed": 200.0,
+        "summary_water_l": 0
+      },
+      {
+        "step_no": 5,
+        "label": "Program End",
+        "functions": [
+          {
+            "function_id": 2,
+            "name": "Program End",
+            "column": 1,
+            "flags": 0,
+            "params": [
+              0.0,
+              0.0,
+              0.0,
+              0.0,
+              0.0,
+              0.0
+            ],
+            "param_formulas": {}
+          }
+        ],
+        "summary_temp": null,
+        "summary_time_min": 0,
+        "summary_pump_pct": 85.0,
+        "summary_reel_speed": 200.0,
+        "summary_water_l": 0
+      }
+    ]
+  },
+  "DA02:1505": {
+    "program_no": 1505,
+    "program_name": "RESEP MESIN DA02",
+    "machine_code": "DA02",
+    "sub_programs": [
+      {
+        "position": 1,
+        "treatment_id": null,
+        "treatment_number": "TR-MOD-1",
+        "treatment_name": "Prapengolahan / Persiapan",
+        "parameters": {},
+        "steps": [
+          {
+            "step_no": 2,
+            "label": "runtime",
+            "functions": [
+              {
+                "function_id": 810,
+                "name": "",
+                "column": 1,
+                "flags": 0,
+                "params": [
+                  1.0,
+                  0.0,
+                  0.0,
+                  0.0,
+                  0.0,
+                  0.0
+                ],
+                "param_formulas": {
+                  "0": {
+                    "formula_id": 6,
+                    "output_key": "p1"
+                  },
+                  "1": {
+                    "formula_id": 6,
+                    "output_key": "p2"
+                  }
+                }
+              }
+            ],
+            "summary_temp": null,
+            "summary_time_min": 0,
+            "summary_pump_pct": 85.0,
+            "summary_reel_speed": 200.0,
+            "summary_water_l": 0
+          },
+          {
+            "step_no": 3,
+            "label": "cek PH",
+            "functions": [
+              {
+                "function_id": 782,
+                "name": "",
+                "column": 1,
+                "flags": 0,
+                "params": [
+                  2.0,
+                  0.0,
+                  0.0,
+                  0.0,
+                  0.0,
+                  0.0
+                ],
+                "param_formulas": {}
+              },
+              {
+                "function_id": 736,
+                "name": "",
+                "column": 4,
+                "flags": 0,
+                "params": [
+                  0.0,
+                  0.0,
+                  0.0,
+                  0.0,
+                  0.0,
+                  0.0
+                ],
+                "param_formulas": {}
+              },
+              {
+                "function_id": 760,
+                "name": "",
+                "column": 2,
+                "flags": 0,
+                "params": [
+                  12.0,
+                  180.0,
+                  50.0,
+                  90.0,
+                  0.0,
+                  0.0
+                ],
+                "param_formulas": {}
+              }
+            ],
+            "summary_temp": null,
+            "summary_time_min": 0,
+            "summary_pump_pct": 85.0,
+            "summary_reel_speed": 200.0,
+            "summary_water_l": 0
+          }
+        ]
+      }
+    ],
+    "steps": [
+      {
+        "step_no": 1,
+        "label": "Program Start",
+        "functions": [
+          {
+            "function_id": 1,
+            "name": "Program Start",
+            "column": 1,
+            "flags": 0,
+            "params": [
+              0.0,
+              0.0,
+              0.0,
+              0.0,
+              0.0,
+              0.0
+            ],
+            "param_formulas": {}
+          }
+        ],
+        "summary_temp": null,
+        "summary_time_min": 0,
+        "summary_pump_pct": 85.0,
+        "summary_reel_speed": 200.0,
+        "summary_water_l": 0
+      },
+      {
+        "step_no": 2,
+        "label": "runtime",
+        "functions": [
+          {
+            "function_id": 810,
+            "name": "Run time",
+            "column": 1,
+            "flags": 0,
+            "params": [
+              1.0,
+              0.0,
+              0.0,
+              0.0,
+              0.0,
+              0.0
+            ],
+            "param_formulas": {
+              "0": {
+                "formula_id": 6,
+                "output_key": "p1"
+              },
+              "1": {
+                "formula_id": 6,
+                "output_key": "p2"
+              }
+            }
+          }
+        ],
+        "summary_temp": null,
+        "summary_time_min": 0,
+        "summary_pump_pct": 85.0,
+        "summary_reel_speed": 200.0,
+        "summary_water_l": 0
+      },
+      {
+        "step_no": 3,
+        "label": "cek PH",
+        "functions": [
+          {
+            "function_id": 782,
+            "name": "Check pH",
+            "column": 1,
+            "flags": 0,
+            "params": [
+              2.0,
+              0.0,
+              0.0,
+              0.0,
+              0.0,
+              0.0
+            ],
+            "param_formulas": {}
+          },
+          {
+            "function_id": 736,
+            "name": "Drain AT1",
+            "column": 4,
+            "flags": 0,
+            "params": [
+              0.0,
+              0.0,
+              0.0,
+              0.0,
+              0.0,
+              0.0
+            ],
+            "param_formulas": {}
+          },
+          {
+            "function_id": 760,
+            "name": "Pump",
+            "column": 2,
+            "flags": 0,
+            "params": [
+              12.0,
+              180.0,
+              50.0,
+              90.0,
+              0.0,
+              0.0
+            ],
+            "param_formulas": {}
+          }
+        ],
+        "summary_temp": null,
+        "summary_time_min": 0,
+        "summary_pump_pct": 85.0,
+        "summary_reel_speed": 200.0,
+        "summary_water_l": 0
+      },
+      {
+        "step_no": 4,
+        "label": "Program End",
+        "functions": [
+          {
+            "function_id": 2,
+            "name": "Program End",
+            "column": 1,
+            "flags": 0,
+            "params": [
+              0.0,
+              0.0,
+              0.0,
+              0.0,
+              0.0,
+              0.0
+            ],
+            "param_formulas": {}
+          }
+        ],
+        "summary_temp": null,
+        "summary_time_min": 0,
+        "summary_pump_pct": 85.0,
+        "summary_reel_speed": 200.0,
+        "summary_water_l": 0
+      }
+    ]
   }
 }

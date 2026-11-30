@@ -871,14 +871,28 @@ def get_machine_formula_config(machine_no: str):
 
     typeconf_fn_count = 0
     typeconf_param_count = 0
+    typeconf_functions: Dict[str, Any] = {}
+    typeconf_parameters: Dict[str, Any] = {}
     if os.path.exists(tc_json_path):
         try:
             with open(tc_json_path, "r", encoding="utf-8") as f:
                 tc_json = json.load(f)
-            typeconf_fn_count = len(tc_json.get("functions") or {})
-            typeconf_param_count = len(tc_json.get("parameters") or {})
+            typeconf_functions = tc_json.get("functions") or {}
+            typeconf_parameters = tc_json.get("parameters") or {}
         except Exception:
             pass
+
+    if not typeconf_functions:
+        try:
+            from .programs import load_machine_config_bundle
+            bundle = load_machine_config_bundle(machine_no)
+            typeconf_functions = bundle.get("functions") or {}
+            typeconf_parameters = bundle.get("parameters") or {}
+        except Exception:
+            pass
+
+    typeconf_fn_count = len(typeconf_functions)
+    typeconf_param_count = len(typeconf_parameters)
 
     from ..services.formula_engine import load_machine_config_vars, load_machine_config_catalog
     config_vars = load_machine_config_vars(machine_no)
@@ -905,6 +919,8 @@ def get_machine_formula_config(machine_no: str):
         "typeconf": {
             "functions_count": typeconf_fn_count,
             "parameters_count": typeconf_param_count,
+            "functions": typeconf_functions,
+            "parameters": typeconf_parameters,
             "controller_params": controller_params[:80],
             "controller_params_total": len(controller_params),
         },

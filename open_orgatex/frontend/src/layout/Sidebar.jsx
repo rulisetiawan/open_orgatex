@@ -93,8 +93,7 @@ const Sidebar = ({ sidebarOpen, setSidebarOpen }) => {
       groupTitle: 'PROGRAM',
       items: [
         { name: 'Program Studio', path: '/programs', icon: FileCode },
-        { name: 'Formula Global', path: '/formulas', icon: Calculator },
-        { name: 'Function Formula', path: '/function-formulas', icon: Sliders },
+        { name: 'Formula', path: '/formulas', icon: Calculator },
       ]
     },
     {
@@ -119,9 +118,8 @@ const Sidebar = ({ sidebarOpen, setSidebarOpen }) => {
 
       <aside
         aria-label="Navigasi Utama"
-        className={`fixed lg:static top-0 left-0 z-50 lg:z-30 flex h-screen w-72 flex-col overflow-y-hidden border-r border-stroke bg-white dark:border-strokedark dark:bg-[#0c1520] transition-transform duration-300 ease-in-out ${
-          sidebarOpen ? 'translate-x-0 shadow-2xl' : '-translate-x-full lg:translate-x-0'
-        }`}
+        className={`fixed lg:static top-0 left-0 z-50 lg:z-30 flex h-screen w-72 flex-col overflow-y-hidden border-r border-stroke bg-white dark:border-strokedark dark:bg-[#0c1520] transition-transform duration-300 ease-in-out ${sidebarOpen ? 'translate-x-0 shadow-2xl' : '-translate-x-full lg:translate-x-0'
+          }`}
       >
         {/* SIDEBAR HEADER */}
         <div className="flex items-center justify-between gap-3 px-6 py-4.5 border-b border-stroke dark:border-strokedark">
@@ -165,29 +163,26 @@ const Sidebar = ({ sidebarOpen, setSidebarOpen }) => {
                         <NavLink
                           to={item.path}
                           aria-current={isActive ? 'page' : undefined}
-                          className={`group relative flex items-center gap-3 rounded-lg px-3 py-2 text-xs font-semibold transition-all duration-150 ${
-                            isActive
-                              ? 'bg-primary text-white shadow-xs font-bold'
-                              : 'text-body dark:text-bodydark hover:bg-gray dark:hover:bg-meta-4/60 hover:text-black dark:hover:text-white'
-                          }`}
+                          className={`group relative flex items-center gap-3 rounded-lg px-3 py-2 text-xs font-semibold transition-all duration-150 ${isActive
+                            ? 'bg-primary text-white shadow-xs font-bold'
+                            : 'text-body dark:text-bodydark hover:bg-gray dark:hover:bg-meta-4/60 hover:text-black dark:hover:text-white'
+                            }`}
                         >
                           <Icon
-                            className={`h-4.5 w-4.5 shrink-0 transition-colors ${
-                              isActive
-                                ? 'text-white'
-                                : 'text-body dark:text-bodydark group-hover:text-primary dark:group-hover:text-secondary'
-                            }`}
+                            className={`h-4.5 w-4.5 shrink-0 transition-colors ${isActive
+                              ? 'text-white'
+                              : 'text-body dark:text-bodydark group-hover:text-primary dark:group-hover:text-secondary'
+                              }`}
                           />
                           <span className="truncate flex-1">{item.name}</span>
                           {item.badgeCount > 0 && (
                             <span
                               title={item.badgeTitle}
                               aria-label={item.badgeTitle}
-                              className={`ml-auto inline-flex min-w-[20px] items-center justify-center rounded-full px-1.5 py-0.5 text-[10px] font-bold leading-none tabular-nums ${
-                                isActive
-                                  ? 'bg-red-500 text-white ring-1 ring-white/50 shadow-xs'
-                                  : 'bg-red-500 text-white shadow-xs'
-                              }`}
+                              className={`ml-auto inline-flex min-w-[20px] items-center justify-center rounded-full px-1.5 py-0.5 text-[10px] font-bold leading-none tabular-nums ${isActive
+                                ? 'bg-red-500 text-white ring-1 ring-white/50 shadow-xs'
+                                : 'bg-red-500 text-white shadow-xs'
+                                }`}
                             >
                               {item.badgeCount}
                             </span>

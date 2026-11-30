@@ -172,6 +172,34 @@ const BatchListView = () => {
     fetchPrograms();
   }, []);
 
+  // Filter programs strictly for the given machine (handles DA01 / M_95 alias)
+  const getProgramsForMachine = (machineNo) => {
+    const norm = String(machineNo || '').trim().toUpperCase();
+    return programList.filter((p) => {
+      const pMach = String(p.machine_code || '').trim().toUpperCase();
+      const isDaMatch = (norm === 'M_95' || norm === 'DA01') && (pMach === 'DA01' || pMach === 'M_95');
+      return isDaMatch || pMach === norm;
+    });
+  };
+
+  const handleOpenCreateModal = () => {
+    const targetMach = selectedMachine !== 'SEMUA' ? selectedMachine : (form.machine_no || 'DA01');
+    const machProgs = getProgramsForMachine(targetMach);
+    const currentInMach = machProgs.find((p) => (p.program_number || p.program_no) === form.program_no);
+    const picked = currentInMach || machProgs[0];
+    setForm((prev) => ({
+      ...prev,
+      machine_no: targetMach,
+      ...(picked
+        ? {
+            program_no: picked.program_number || picked.program_no,
+            recipe_name: picked.program_name || picked.name || prev.recipe_name,
+          }
+        : {}),
+    }));
+    setIsModalOpen(true);
+  };
+
   // Compute machine options list with M_95 and DA01 at top
   const machineOptions = React.useMemo(() => {
     const list = ['SEMUA', 'M_95', 'DA01'];
@@ -299,7 +327,17 @@ const BatchListView = () => {
       setFtpDispatchModalOpen(false);
       fetchBatches();
     } catch (err) {
-      const msg = err.response?.data?.detail || (typeof err.response?.data === 'string' ? err.response.data : err.message);
+      const rawData = err.response?.data;
+      const isHtml = typeof rawData === 'string' && rawData.trim().startsWith('<');
+      const msg =
+        rawData?.detail ||
+        (err.response?.status === 504 || (isHtml && rawData.includes('504'))
+          ? `Koneksi ke kontroler FTP (${dispatchIp.trim()}:21) timeout (504). Pastikan IP mesin benar dan kontroler terhubung ke jaringan.`
+          : isHtml
+            ? `Server proxy mengembalikan error (${err.response?.status || 'HTTP Error'}). Periksa koneksi ke ${dispatchIp.trim()}.`
+            : typeof rawData === 'string'
+              ? rawData
+              : err.message);
       toast.error('Gagal mengirim batch via FTP: ' + msg);
     } finally {
       setIsDispatching(false);
@@ -334,7 +372,7 @@ const BatchListView = () => {
         {/* TOP BUTTONS */}
         <div className="flex flex-wrap items-center gap-2.5">
           <button
-            onClick={() => setIsModalOpen(true)}
+            onClick={handleOpenCreateModal}
             className="flex items-center gap-2 bg-primary hover:bg-opacity-90 text-white text-xs font-semibold px-4 py-2 rounded shadow transition"
           >
             <Plus className="h-4 w-4" />
@@ -641,7 +679,21 @@ const BatchListView = () => {
                   <label className="block text-gray-700 dark:text-gray-300 font-medium mb-1">Target Mesin Celup:</label>
                   <select
                     value={form.machine_no}
-                    onChange={(e) => setForm({ ...form, machine_no: e.target.value })}
+                    onChange={(e) => {
+                      const nextMach = e.target.value;
+                      const machProgs = getProgramsForMachine(nextMach);
+                      const firstProg = machProgs[0];
+                      setForm((prev) => ({
+                        ...prev,
+                        machine_no: nextMach,
+                        ...(firstProg
+                          ? {
+                              program_no: firstProg.program_number || firstProg.program_no,
+                              recipe_name: firstProg.program_name || firstProg.name || prev.recipe_name,
+                            }
+                          : {}),
+                      }));
+                    }}
                     className="w-full bg-white dark:bg-slate-900 border border-stroke dark:border-gray-700 text-black dark:text-white px-3 py-2 rounded font-mono outline-none focus:border-primary font-bold"
                   >
                     <optgroup label="⭐ SETEX 797CE Controllers (Prioritas)">
@@ -671,7 +723,8 @@ const BatchListView = () => {
                       value={form.program_no}
                       onChange={(e) => {
                         const val = parseInt(e.target.value, 10) || 1;
-                        const match = programList.find(p => (p.program_number || p.program_no) === val);
+                        const machProgs = getProgramsForMachine(form.machine_no);
+                        const match = machProgs.find(p => (p.program_number || p.program_no) === val);
                         setForm({
                           ...form,
                           program_no: val,
@@ -685,7 +738,8 @@ const BatchListView = () => {
                       value={form.program_no}
                       onChange={(e) => {
                         const val = parseInt(e.target.value, 10) || 1;
-                        const match = programList.find(p => (p.program_number || p.program_no) === val);
+                        const machProgs = getProgramsForMachine(form.machine_no);
+                        const match = machProgs.find(p => (p.program_number || p.program_no) === val);
                         setForm({
                           ...form,
                           program_no: val,
@@ -694,52 +748,36 @@ const BatchListView = () => {
                       }}
                       className="flex-1 bg-white dark:bg-slate-900 border border-stroke dark:border-gray-700 text-black dark:text-white px-2 py-2 rounded font-mono text-xs outline-none focus:border-primary"
                     >
-                      {/* Priority: Mesin Terpilih (DA01 / M_95) */}
-                      {programList.filter(p => {
-                        const isDaMatch = (form.machine_no === 'M_95' || form.machine_no === 'DA01') && (p.machine_code === 'DA01' || p.machine_code === 'M_95');
-                        const isMachMatch = p.machine_code === form.machine_no;
-                        return isDaMatch || isMachMatch;
-                      }).length > 0 && (
-                        <optgroup label={`⭐ Program Mesin ${form.machine_no} (${form.machine_no === 'M_95' || form.machine_no === 'DA01' ? 'DA01 / 797CE' : form.machine_no})`}>
-                          {programList
-                            .filter(p => {
-                              const isDaMatch = (form.machine_no === 'M_95' || form.machine_no === 'DA01') && (p.machine_code === 'DA01' || p.machine_code === 'M_95');
-                              return isDaMatch || p.machine_code === form.machine_no;
-                            })
-                            .map(p => {
-                              const pNo = p.program_number || p.program_no;
-                              const pName = p.program_name || p.name || 'Program';
-                              return (
-                                <option key={`mach-${pNo}`} value={pNo}>
-                                  M_{String(pNo).padStart(4, '0')}.PRG - {pName} ({p.total_steps || 0} Step)
-                                </option>
-                              );
-                            })}
-                        </optgroup>
-                      )}
-
-                      {/* Katalog Program Mesin Lainnya */}
-                      <optgroup label="Daftar Program Mesin Lainnya / Katalog OrgaTEX">
-                        {programList
-                          .filter(p => {
-                            const isDaMatch = (form.machine_no === 'M_95' || form.machine_no === 'DA01') && (p.machine_code === 'DA01' || p.machine_code === 'M_95');
-                            return !(isDaMatch || p.machine_code === form.machine_no);
-                          })
-                          .map(p => {
-                            const pNo = p.program_number || p.program_no;
-                            const pName = p.program_name || p.name || 'Program';
-                            return (
-                              <option key={`other-${pNo}`} value={pNo}>
-                                M_{String(pNo).padStart(4, '0')}.PRG - {pName} ({p.machine_code || 'SETEX'} · {p.total_steps || 0} Step)
+                      {(() => {
+                        const machProgs = getProgramsForMachine(form.machine_no);
+                        if (machProgs.length === 0) {
+                          return (
+                            <>
+                              <option value={form.program_no}>
+                                -- Belum ada program untuk mesin {form.machine_no} (Prog #{form.program_no}) --
                               </option>
-                            );
-                          })}
-                      </optgroup>
-
-                      {/* Fallback jika program_no belum ada di list */}
-                      {!programList.some(p => (p.program_number || p.program_no) === form.program_no) && (
-                        <option value={form.program_no}>Custom Prog #{form.program_no}</option>
-                      )}
+                            </>
+                          );
+                        }
+                        return (
+                          <>
+                            <optgroup label={`Program Mesin ${form.machine_no}`}>
+                              {machProgs.map(p => {
+                                const pNo = p.program_number || p.program_no;
+                                const pName = p.program_name || p.name || 'Program';
+                                return (
+                                  <option key={`mach-${pNo}`} value={pNo}>
+                                    M_{String(pNo).padStart(4, '0')}.PRG - {pName} ({p.total_steps || 0} Step)
+                                  </option>
+                                );
+                              })}
+                            </optgroup>
+                            {!machProgs.some(p => (p.program_number || p.program_no) === form.program_no) && (
+                              <option value={form.program_no}>Custom Prog #{form.program_no}</option>
+                            )}
+                          </>
+                        );
+                      })()}
                     </select>
                   </div>
                 </div>

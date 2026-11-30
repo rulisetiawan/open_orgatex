@@ -338,176 +338,207 @@ export default function Formulas() {
           </div>
         </div>
       ) : (
-        <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4">
-          {filteredFormulas.map((f) => {
-            const tb = TYPE_BADGE[f.formula_type] || TYPE_BADGE.MATH;
-            const TypeIcon = tb.icon;
-            const isSelected = selectedIds.includes(f.id);
-            return (
-              <div
-                key={f.id}
-                className={`rounded-xl border bg-white dark:bg-boxdark p-4 flex flex-col justify-between gap-3 shadow-xs transition ${
-                  isSelected
-                    ? 'border-primary ring-2 ring-primary/20'
-                    : 'border-stroke dark:border-strokedark hover:border-primary/40'
-                }`}
-              >
-                <div className="space-y-2.5">
-                  {/* Top row: checkbox + badges */}
-                  <div className="flex items-start justify-between gap-2">
+        <div className="bg-white dark:bg-boxdark border border-stroke dark:border-strokedark rounded-xl shadow-xs overflow-hidden">
+          <div className="overflow-x-auto">
+            <table className="w-full text-left border-collapse">
+              <thead>
+                <tr className="border-b border-stroke dark:border-strokedark bg-gray-50 dark:bg-meta-4/40 text-[11px] font-bold uppercase tracking-wider text-gray-500 dark:text-gray-400">
+                  <th className="py-3 px-3 w-10 text-center">
                     <button
                       type="button"
-                      onClick={() => toggleSelect(f.id)}
-                      className="flex items-center gap-1.5 text-left group"
+                      onClick={() => {
+                        const allIds = filteredFormulas.map((f) => f.id);
+                        const allChecked = allIds.length > 0 && allIds.every((id) => selectedIds.includes(id));
+                        setSelectedIds(allChecked ? [] : allIds);
+                      }}
+                      title="Pilih semua formula yang tampil"
+                      className="inline-flex items-center justify-center text-gray-400 hover:text-primary"
                     >
-                      {isSelected ? (
-                        <CheckSquare className="h-4 w-4 text-primary shrink-0" />
+                      {filteredFormulas.length > 0 && filteredFormulas.every((f) => selectedIds.includes(f.id)) ? (
+                        <CheckSquare className="h-4 w-4 text-primary" />
                       ) : (
-                        <Square className="h-4 w-4 text-gray-300 group-hover:text-primary shrink-0" />
+                        <Square className="h-4 w-4" />
                       )}
-                      <span className="text-[11px] font-mono font-bold text-primary">{f.code}</span>
                     </button>
-                    <div className="flex flex-wrap items-center gap-1 justify-end">
-                      <span className={`inline-flex items-center gap-1 text-[10px] font-bold px-2 py-0.5 rounded-full ${tb.cls}`}>
-                        <TypeIcon className="h-3 w-3" />
-                        {tb.label}
-                      </span>
-                      {f.output_mode === 'MULTI' && (
-                        <span className="inline-flex items-center gap-1 text-[10px] font-bold px-2 py-0.5 rounded-full bg-indigo-100 text-indigo-700 dark:bg-indigo-950/50 dark:text-indigo-300">
-                          <Sliders className="h-2.5 w-2.5" />
-                          {f.outputs?.length || 0} Param
-                        </span>
-                      )}
-                    </div>
-                  </div>
+                  </th>
+                  <th className="py-3 px-3">Kode & Nama Formula</th>
+                  <th className="py-3 px-3 whitespace-nowrap">Tipe</th>
+                  <th className="py-3 px-3">Ringkasan Aturan</th>
+                  <th className="py-3 px-3">Grup / Mesin Tujuan</th>
+                  <th className="py-3 px-3 text-right whitespace-nowrap">Aksi</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-stroke dark:divide-strokedark text-xs">
+                {filteredFormulas.map((f) => {
+                  const tb = TYPE_BADGE[f.formula_type] || TYPE_BADGE.MATH;
+                  const TypeIcon = tb.icon;
+                  const isSelected = selectedIds.includes(f.id);
 
-                  {/* Title & target */}
-                  <div>
-                    <h3 className="text-sm font-bold text-black dark:text-white leading-snug">{f.name}</h3>
-                    {(() => {
-                      const fnBadges = Array.isArray(f.outputs)
-                        ? Array.from(
-                            new Map(
-                              f.outputs
-                                .filter((o) => o?.target_function_id)
-                                .map((o) => [String(o.target_function_id), `F${o.target_function_id}${o.target_function_name ? ` · ${o.target_function_name}` : ''}`])
-                            ).values()
-                          )
-                        : [];
-                      if (fnBadges.length > 1) {
-                        return (
-                          <span className="text-[10px] font-semibold text-indigo-600 dark:text-indigo-400">
-                            Target Campuran: {fnBadges.join(', ')}
-                          </span>
-                        );
-                      }
-                      if (f.target_function_id) {
-                        return (
-                          <span className="text-[10px] font-semibold text-indigo-600 dark:text-indigo-400">
-                            Target: F{f.target_function_id} · {f.target_function_name}
-                          </span>
-                        );
-                      }
-                      if (fnBadges.length === 1) {
-                        return (
-                          <span className="text-[10px] font-semibold text-indigo-600 dark:text-indigo-400">
-                            Target: {fnBadges[0]}
-                          </span>
-                        );
-                      }
-                      return null;
-                    })()}
-                    {f.description && (
-                      <p className="text-[11px] text-gray-500 dark:text-gray-400 mt-0.5 line-clamp-2">
-                        {f.description}
-                      </p>
-                    )}
-                  </div>
+                  const fnBadges = Array.isArray(f.outputs)
+                    ? Array.from(
+                        new Map(
+                          f.outputs
+                            .filter((o) => o?.target_function_id)
+                            .map((o) => [
+                              String(o.target_function_id),
+                              `F${o.target_function_id}${o.target_function_name ? ` · ${o.target_function_name}` : ''}`,
+                            ])
+                        ).values()
+                      )
+                    : [];
 
-                  {/* Rule Summary */}
-                  <div className="p-2 rounded-lg bg-gray-50 dark:bg-meta-4/40 border border-stroke dark:border-strokedark text-[11px] font-mono text-gray-700 dark:text-gray-200 line-clamp-2">
-                    {summarizeFormulaIndonesian(f)}
-                  </div>
+                  const targetLabel =
+                    fnBadges.length > 1
+                      ? `Target Campuran: ${fnBadges.join(', ')}`
+                      : f.target_function_id
+                        ? `Target: F${f.target_function_id} · ${f.target_function_name}`
+                        : fnBadges.length === 1
+                          ? `Target: ${fnBadges[0]}`
+                          : null;
 
-                  {/* Deployed Machine Groups & Specific Machines */}
-                  <div className="flex flex-wrap items-center gap-1.5">
-                    {f.apply_all_groups ? (
-                      <span className="inline-flex items-center gap-1 px-2 py-0.5 text-[10px] font-bold rounded-full bg-emerald-100 text-emerald-800 dark:bg-emerald-950/50 dark:text-emerald-300">
-                        <Globe className="h-3 w-3" /> Semua Grup & Mesin
-                      </span>
-                    ) : (
-                      <>
-                        {(f.machine_groups || []).map((gn) => (
-                          <span
-                            key={`grp-${gn}`}
-                            className="inline-flex items-center gap-1 px-2 py-0.5 text-[10px] font-semibold rounded-full bg-slate-100 text-slate-700 dark:bg-slate-800 dark:text-slate-300"
-                          >
-                            <Layers className="h-2.5 w-2.5" /> {gn}
-                          </span>
-                        ))}
-                        {(f.machine_nos || []).slice(0, 6).map((mn) => (
-                          <span
-                            key={`mach-${mn}`}
-                            className="inline-flex items-center gap-1 px-2 py-0.5 text-[10px] font-mono font-bold rounded-full bg-cyan-100 text-cyan-800 dark:bg-cyan-950/50 dark:text-cyan-300"
-                          >
-                            <Cpu className="h-2.5 w-2.5" /> {mn}
-                          </span>
-                        ))}
-                        {(f.machine_nos || []).length > 6 && (
-                          <span className="text-[10px] font-bold text-cyan-700 dark:text-cyan-400">
-                            +{f.machine_nos.length - 6} mesin
-                          </span>
+                  return (
+                    <tr
+                      key={f.id}
+                      className={`transition ${
+                        isSelected
+                          ? 'bg-primary/5 dark:bg-primary/10'
+                          : 'hover:bg-gray-50/80 dark:hover:bg-meta-4/30'
+                      }`}
+                    >
+                      <td className="py-3 px-3 text-center align-top">
+                        <button
+                          type="button"
+                          onClick={() => toggleSelect(f.id)}
+                          className="inline-flex items-center justify-center mt-0.5 text-gray-300 hover:text-primary"
+                        >
+                          {isSelected ? (
+                            <CheckSquare className="h-4 w-4 text-primary" />
+                          ) : (
+                            <Square className="h-4 w-4" />
+                          )}
+                        </button>
+                      </td>
+
+                      <td className="py-3 px-3 align-top min-w-[220px] max-w-[300px]">
+                        <div className="font-mono text-[11px] font-bold text-primary">{f.code}</div>
+                        <div className="text-sm font-bold text-black dark:text-white leading-snug">
+                          {f.name}
+                        </div>
+                        {targetLabel && (
+                          <div className="text-[10px] font-semibold text-indigo-600 dark:text-indigo-400 mt-0.5">
+                            {targetLabel}
+                          </div>
                         )}
-                        {(f.machine_groups || []).length === 0 && (f.machine_nos || []).length === 0 && (
-                          <span className="text-[10px] italic text-amber-600 dark:text-amber-400">
-                            Belum dikirim ke grup / mesin
-                          </span>
+                        {f.description && (
+                          <p className="text-[11px] text-gray-500 dark:text-gray-400 mt-0.5 line-clamp-2">
+                            {f.description}
+                          </p>
                         )}
-                      </>
-                    )}
-                  </div>
-                </div>
+                      </td>
 
-                {/* Actions Footer */}
-                <div className="flex items-center justify-between pt-2.5 border-t border-stroke dark:border-strokedark">
-                  <button
-                    type="button"
-                    onClick={() => handleOpenAssignSingle(f)}
-                    className="flex items-center gap-1 px-2.5 py-1 text-[11px] font-bold rounded-lg bg-emerald-50 hover:bg-emerald-100 text-emerald-700 dark:bg-emerald-950/40 dark:text-emerald-300 transition"
-                  >
-                    <Send className="h-3 w-3" />
-                    <span>Kirim ke Grup / Mesin</span>
-                  </button>
-                  <div className="flex items-center gap-1">
-                    <button
-                      type="button"
-                      onClick={() => handleEdit(f)}
-                      className="p-1.5 rounded-lg text-gray-500 hover:text-primary hover:bg-gray-100 dark:hover:bg-meta-4 transition"
-                      title="Edit formula"
-                    >
-                      <Edit3 className="h-3.5 w-3.5" />
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => handleDuplicate(f)}
-                      className="p-1.5 rounded-lg text-gray-500 hover:text-primary hover:bg-gray-100 dark:hover:bg-meta-4 transition"
-                      title="Duplikat formula"
-                    >
-                      <Copy className="h-3.5 w-3.5" />
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => handleDelete(f)}
-                      className="p-1.5 rounded-lg text-gray-500 hover:text-rose-600 hover:bg-rose-50 dark:hover:bg-rose-950/40 transition"
-                      title="Hapus formula"
-                    >
-                      <Trash2 className="h-3.5 w-3.5" />
-                    </button>
-                  </div>
-                </div>
-              </div>
-            );
-          })}
+                      <td className="py-3 px-3 align-top whitespace-nowrap">
+                        <div className="flex flex-col items-start gap-1">
+                          <span className={`inline-flex items-center gap-1 text-[10px] font-bold px-2 py-0.5 rounded-full ${tb.cls}`}>
+                            <TypeIcon className="h-3 w-3" />
+                            {tb.label}
+                          </span>
+                          {f.output_mode === 'MULTI' && (
+                            <span className="inline-flex items-center gap-1 text-[10px] font-bold px-2 py-0.5 rounded-full bg-indigo-100 text-indigo-700 dark:bg-indigo-950/50 dark:text-indigo-300">
+                              <Sliders className="h-2.5 w-2.5" />
+                              {f.outputs?.length || 0} Param
+                            </span>
+                          )}
+                        </div>
+                      </td>
+
+                      <td className="py-3 px-3 align-top min-w-[220px] max-w-[340px]">
+                        <div className="p-2 rounded-lg bg-gray-50 dark:bg-meta-4/40 border border-stroke dark:border-strokedark text-[11px] font-mono text-gray-700 dark:text-gray-200 line-clamp-3">
+                          {summarizeFormulaIndonesian(f)}
+                        </div>
+                      </td>
+
+                      <td className="py-3 px-3 align-top min-w-[180px] max-w-[260px]">
+                        <div className="flex flex-wrap items-center gap-1">
+                          {f.apply_all_groups ? (
+                            <span className="inline-flex items-center gap-1 px-2 py-0.5 text-[10px] font-bold rounded-full bg-emerald-100 text-emerald-800 dark:bg-emerald-950/50 dark:text-emerald-300">
+                              <Globe className="h-3 w-3" /> Semua Grup & Mesin
+                            </span>
+                          ) : (
+                            <>
+                              {(f.machine_groups || []).map((gn) => (
+                                <span
+                                  key={`grp-${gn}`}
+                                  className="inline-flex items-center gap-1 px-2 py-0.5 text-[10px] font-semibold rounded-full bg-slate-100 text-slate-700 dark:bg-slate-800 dark:text-slate-300"
+                                >
+                                  <Layers className="h-2.5 w-2.5" /> {gn}
+                                </span>
+                              ))}
+                              {(f.machine_nos || []).slice(0, 6).map((mn) => (
+                                <span
+                                  key={`mach-${mn}`}
+                                  className="inline-flex items-center gap-1 px-2 py-0.5 text-[10px] font-mono font-bold rounded-full bg-cyan-100 text-cyan-800 dark:bg-cyan-950/50 dark:text-cyan-300"
+                                >
+                                  <Cpu className="h-2.5 w-2.5" /> {mn}
+                                </span>
+                              ))}
+                              {(f.machine_nos || []).length > 6 && (
+                                <span className="text-[10px] font-bold text-cyan-700 dark:text-cyan-400">
+                                  +{f.machine_nos.length - 6} mesin
+                                </span>
+                              )}
+                              {(f.machine_groups || []).length === 0 && (f.machine_nos || []).length === 0 && (
+                                <span className="text-[10px] italic text-amber-600 dark:text-amber-400">
+                                  Belum dikirim ke grup / mesin
+                                </span>
+                              )}
+                            </>
+                          )}
+                        </div>
+                      </td>
+
+                      <td className="py-3 px-3 align-top text-right whitespace-nowrap">
+                        <div className="inline-flex items-center justify-end gap-1">
+                          <button
+                            type="button"
+                            onClick={() => handleOpenAssignSingle(f)}
+                            className="inline-flex items-center gap-1 px-2 py-1 text-[11px] font-bold rounded-lg bg-emerald-50 hover:bg-emerald-100 text-emerald-700 dark:bg-emerald-950/40 dark:text-emerald-300 transition"
+                            title="Kirim ke Grup / Mesin"
+                          >
+                            <Send className="h-3 w-3" />
+                            <span>Kirim</span>
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => handleEdit(f)}
+                            className="p-1.5 rounded-lg text-gray-500 hover:text-primary hover:bg-gray-100 dark:hover:bg-meta-4 transition"
+                            title="Edit formula"
+                          >
+                            <Edit3 className="h-3.5 w-3.5" />
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => handleDuplicate(f)}
+                            className="p-1.5 rounded-lg text-gray-500 hover:text-primary hover:bg-gray-100 dark:hover:bg-meta-4 transition"
+                            title="Duplikat formula"
+                          >
+                            <Copy className="h-3.5 w-3.5" />
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => handleDelete(f)}
+                            className="p-1.5 rounded-lg text-gray-500 hover:text-rose-600 hover:bg-rose-50 dark:hover:bg-rose-950/40 transition"
+                            title="Hapus formula"
+                          >
+                            <Trash2 className="h-3.5 w-3.5" />
+                          </button>
+                        </div>
+                      </td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          </div>
         </div>
       )}
 

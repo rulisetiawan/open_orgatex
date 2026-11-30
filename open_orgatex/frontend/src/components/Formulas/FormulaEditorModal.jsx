@@ -4,8 +4,6 @@ import {
   Save,
   Calculator,
   GitBranch,
-  Table2,
-  ListChecks,
   Plus,
   Trash2,
   Play,
@@ -37,9 +35,7 @@ const ALL_TC_CHOICES = typeconfData.text_choices || {};
 
 const FORMULA_TYPE_TABS = [
   { id: 'MATH', label: 'Rumus Matematika', desc: 'Hitung langsung (+ − × ÷)', icon: Calculator },
-  { id: 'IF_ELSE', label: 'Logika IF–ELSE', desc: 'Aturan JIKA / MAKA fleksibel', icon: GitBranch },
-  { id: 'RANGE_TABLE', label: 'Tabel Rentang', desc: 'Kelas angka (seperti Excel)', icon: Table2 },
-  { id: 'LOOKUP_TABLE', label: 'Tabel Pemetaan', desc: 'Mapping Jenis Kain / Warna', icon: ListChecks },
+  { id: 'IF_ELSE', label: 'Kondisi', desc: 'Aturan JIKA / MAKA fleksibel', icon: GitBranch },
 ];
 
 const QUICK_MATH_TOKENS = [
@@ -327,6 +323,200 @@ function ValueOrConfigInput({
 }
 
 /**
+ * Combobox Autocomplete untuk memilih Target Fungsi Mesin (F141, F227, F703, dll.)
+ * agar user dapat mengetik kode/nama fungsi tanpa scroll dropdown panjang.
+ */
+function FunctionAutocomplete({
+  value,
+  onChange,
+  options = [],
+  className = '',
+  title = 'Target Fungsi Mesin',
+}) {
+  const [open, setOpen] = useState(false);
+  const [query, setQuery] = useState('');
+  const [highlightIdx, setHighlightIdx] = useState(0);
+  const boxRef = useRef(null);
+
+  useEffect(() => {
+    if (!open) return;
+    const handleOutside = (e) => {
+      if (boxRef.current && !boxRef.current.contains(e.target)) {
+        setOpen(false);
+      }
+    };
+    document.addEventListener('mousedown', handleOutside);
+    return () => document.removeEventListener('mousedown', handleOutside);
+  }, [open]);
+
+  const selectedLabel = useMemo(() => {
+    const cur = String(value ?? '').trim();
+    if (!cur) return 'Umum / Bebas';
+    const hit = options.find((fn) => String(fn.id) === cur);
+    return hit ? `F${hit.id} · ${hit.name}` : `F${cur}`;
+  }, [value, options]);
+
+  const filteredOptions = useMemo(() => {
+    const q = query.trim().toLowerCase();
+    const list = q
+      ? options.filter((fn) => {
+          const code = `f${fn.id}`.toLowerCase();
+          const name = String(fn.name || '').toLowerCase();
+          return code.includes(q) || String(fn.id).includes(q) || name.includes(q);
+        })
+      : options;
+    return list;
+  }, [options, query]);
+
+  // All selectable entries: index 0 = Umum / Bebas, index 1..N = orderedOptions
+  const mainOptions = useMemo(() => filteredOptions.filter((fn) => fn.isMain), [filteredOptions]);
+  const parallelOptions = useMemo(
+    () => filteredOptions.filter((fn) => !fn.isMain && fn.isParallel),
+    [filteredOptions]
+  );
+  const otherOptions = useMemo(
+    () => filteredOptions.filter((fn) => !fn.isMain && !fn.isParallel),
+    [filteredOptions]
+  );
+  const orderedOptions = useMemo(
+    () => [...mainOptions, ...parallelOptions, ...otherOptions],
+    [mainOptions, parallelOptions, otherOptions]
+  );
+
+  const pickItem = (fnId) => {
+    onChange(fnId);
+    setOpen(false);
+    setQuery('');
+  };
+
+  const handleKeyDown = (e) => {
+    const total = 1 + orderedOptions.length;
+    if (e.key === 'ArrowDown') {
+      e.preventDefault();
+      setHighlightIdx((prev) => (prev + 1) % total);
+    } else if (e.key === 'ArrowUp') {
+      e.preventDefault();
+      setHighlightIdx((prev) => (prev - 1 + total) % total);
+    } else if (e.key === 'Enter') {
+      e.preventDefault();
+      if (highlightIdx === 0) {
+        pickItem('');
+      } else {
+        const picked = orderedOptions[highlightIdx - 1];
+        if (picked) pickItem(String(picked.id));
+      }
+    } else if (e.key === 'Escape') {
+      setOpen(false);
+    }
+  };
+
+  const renderFnButton = (fn, flatIdx) => {
+    const isActive = String(value ?? '') === String(fn.id);
+    const isHl = highlightIdx === flatIdx + 1;
+    return (
+      <button
+        key={fn.id}
+        type="button"
+        onClick={() => pickItem(String(fn.id))}
+        className={`w-full text-left px-2.5 py-1.5 flex items-center justify-between gap-2 text-[11px] hover:bg-indigo-50 dark:hover:bg-indigo-950/40 ${
+          isActive || isHl
+            ? 'bg-indigo-100/80 dark:bg-indigo-950/70 font-bold text-indigo-900 dark:text-indigo-200'
+            : 'text-black dark:text-white'
+        }`}
+      >
+        <span className="truncate">
+          <span className="font-mono font-bold text-indigo-600 dark:text-indigo-400">F{fn.id}</span> · {fn.name}
+        </span>
+        <span className="text-[10px] font-mono text-gray-400 shrink-0">
+          {fn.parameters?.length || 0}P
+        </span>
+      </button>
+    );
+  };
+
+  return (
+    <div ref={boxRef} className={`relative ${className}`}>
+      <button
+        type="button"
+        title={title}
+        onClick={() => {
+          setOpen((prev) => !prev);
+          setHighlightIdx(0);
+        }}
+        className="w-full flex items-center justify-between gap-1 text-left text-[11px] font-semibold rounded border border-indigo-200 dark:border-indigo-800 bg-indigo-50/70 dark:bg-indigo-950/40 px-2 py-1 text-indigo-800 dark:text-indigo-200 hover:bg-indigo-100/70 transition"
+      >
+        <span className="truncate">{selectedLabel}</span>
+        <ChevronDown className={`h-3 w-3 shrink-0 transition-transform ${open ? 'rotate-180' : ''}`} />
+      </button>
+      {open && (
+        <div className="absolute left-0 z-50 mt-1 w-72 sm:w-80 rounded-lg border border-stroke dark:border-strokedark bg-white dark:bg-boxdark shadow-xl text-xs overflow-hidden">
+          <div className="p-1.5 border-b border-stroke dark:border-strokedark bg-gray-50 dark:bg-slate-900">
+            <input
+              type="text"
+              autoFocus
+              value={query}
+              onChange={(e) => {
+                setQuery(e.target.value);
+                setHighlightIdx(0);
+              }}
+              onKeyDown={handleKeyDown}
+              placeholder={`Ketik kode/nama fungsi (${options.length})...`}
+              className="w-full text-xs rounded border border-stroke dark:border-gray-700 bg-white dark:bg-slate-800 px-2 py-1 text-black dark:text-white outline-none focus:border-indigo-500"
+            />
+          </div>
+          <div className="max-h-60 overflow-y-auto py-1">
+            <button
+              type="button"
+              onClick={() => pickItem('')}
+              className={`w-full text-left px-2.5 py-1.5 flex items-center justify-between gap-2 text-[11px] hover:bg-indigo-50 dark:hover:bg-indigo-950/40 ${
+                highlightIdx === 0 || !value
+                  ? 'bg-indigo-50/80 dark:bg-indigo-950/50 font-bold text-indigo-700 dark:text-indigo-300'
+                  : 'text-gray-700 dark:text-gray-200'
+              }`}
+            >
+              <span>Umum / Bebas</span>
+              <span className="text-[10px] text-gray-400">Default</span>
+            </button>
+            {orderedOptions.length === 0 ? (
+              <div className="px-2.5 py-2 text-[11px] text-gray-400">Fungsi tidak ditemukan.</div>
+            ) : (
+              <>
+                {mainOptions.length > 0 && (
+                  <>
+                    <div className="px-2.5 py-1 text-[10px] font-extrabold uppercase tracking-wider text-indigo-600 dark:text-indigo-400 bg-indigo-50/50 dark:bg-indigo-950/30 border-y border-indigo-100 dark:border-indigo-900/50">
+                      Fungsi Utama (Slot 1)
+                    </div>
+                    {mainOptions.map((fn, i) => renderFnButton(fn, i))}
+                  </>
+                )}
+                {parallelOptions.length > 0 && (
+                  <>
+                    <div className="px-2.5 py-1 text-[10px] font-extrabold uppercase tracking-wider text-teal-600 dark:text-teal-400 bg-teal-50/50 dark:bg-teal-950/30 border-y border-teal-100 dark:border-teal-900/50">
+                      Fungsi Paralel (Slot 2+)
+                    </div>
+                    {parallelOptions.map((fn, i) => renderFnButton(fn, mainOptions.length + i))}
+                  </>
+                )}
+                {otherOptions.length > 0 && (
+                  <>
+                    <div className="px-2.5 py-1 text-[10px] font-extrabold uppercase tracking-wider text-gray-500 dark:text-gray-400 bg-gray-50 dark:bg-slate-900 border-y border-stroke dark:border-strokedark">
+                      Fungsi Lainnya
+                    </div>
+                    {otherOptions.map((fn, i) =>
+                      renderFnButton(fn, mainOptions.length + parallelOptions.length + i)
+                    )}
+                  </>
+                )}
+              </>
+            )}
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}
+
+/**
  * Editor Visual 2-Kolom untuk membuat/mengedit Formula Parameter:
  * - Kiri: Visual Builder No-Code (4 tipe + Single/Multi-Parameter + Dropdown TYPECONF & Variabel Batch)
  * - Kanan: Simulator Uji Coba Instan (Real-Time 0ms)
@@ -379,6 +569,8 @@ export default function FormulaEditorModal({
   const [simMachineNo, setSimMachineNo] = useState('DONPRO');
   const [loadingSimMachine, setLoadingSimMachine] = useState(false);
   const [machconfCatalog, setMachconfCatalog] = useState([]);
+  const [machineTcFunctions, setMachineTcFunctions] = useState({});
+  const [machineTcParameters, setMachineTcParameters] = useState({});
   const [simCtx, setSimCtx] = useState({
     fabric_weight_kg: 350,
     liquor_ratio: 8,
@@ -434,7 +626,11 @@ export default function FormulaEditorModal({
       const res = await api.get(`/formulas/machine-config/${encodeURIComponent(machNo)}`);
       const cv = res?.data?.config_vars || {};
       const cat = res?.data?.machconf_catalog || [];
+      const tcFns = res?.data?.typeconf?.functions || {};
+      const tcParams = res?.data?.typeconf?.parameters || {};
       if (cat.length > 0) setMachconfCatalog(cat);
+      if (Object.keys(tcFns).length > 0) setMachineTcFunctions(tcFns);
+      if (Object.keys(tcParams).length > 0) setMachineTcParameters(tcParams);
       if (Object.keys(cv).length > 0) {
         setSimCtx((prev) => ({ ...prev, ...cv }));
       }
@@ -445,9 +641,9 @@ export default function FormulaEditorModal({
     }
   };
 
-  // Auto-load full MACHCONF catalog when modal opens so dropdown is immediately populated
+  // Auto-load full MACHCONF & TYPECONF catalog when modal opens or selected machine changes
   useEffect(() => {
-    if (!isOpen || machconfCatalog.length > 0) return;
+    if (!isOpen) return;
     const defaultMach = selectedMachines?.[0] || simMachineOptions?.[0]?.no || 'DONPRO';
     if (!defaultMach) return;
     setSimMachineNo(defaultMach);
@@ -456,31 +652,52 @@ export default function FormulaEditorModal({
       .then((res) => {
         const cat = res?.data?.machconf_catalog || [];
         const cv = res?.data?.config_vars || {};
-        if (cat.length > 0) setMachconfCatalog(cat);
+        const tcFns = res?.data?.typeconf?.functions || {};
+        const tcParams = res?.data?.typeconf?.parameters || {};
+        setMachconfCatalog(cat);
+        setMachineTcFunctions(tcFns);
+        setMachineTcParameters(tcParams);
         if (Object.keys(cv).length > 0) {
           setSimCtx((prev) => ({ ...prev, ...cv }));
         }
       })
       .catch(() => {});
-  }, [isOpen, simMachineOptions]);
+  }, [isOpen, selectedMachines, simMachineOptions]);
 
   const [saving, setSaving] = useState(false);
   const [showAdvanced, setShowAdvanced] = useState(false);
   const [showChipBar, setShowChipBar] = useState(false);
   const [showExtraSim, setShowExtraSim] = useState(false);
 
-  // Sorted list of TYPECONF functions for target dropdown
+  const mergedTcFunctions = useMemo(
+    () => (machineTcFunctions && Object.keys(machineTcFunctions).length > 0 ? machineTcFunctions : ALL_TC_FUNCTIONS),
+    [machineTcFunctions]
+  );
+  const mergedTcParameters = useMemo(
+    () => (machineTcParameters && Object.keys(machineTcParameters).length > 0 ? machineTcParameters : ALL_TC_PARAMETERS),
+    [machineTcParameters]
+  );
+
+  // Sorted list of TYPECONF functions for target autocomplete (grouped into Utama Slot 1 & Paralel Slot 2+)
   const tcFunctionOptions = useMemo(() => {
-    return Object.values(ALL_TC_FUNCTIONS)
+    return Object.values(mergedTcFunctions)
       .filter((f) => f && f.id && (f.parameters?.length || 0) > 0)
+      .map((f) => {
+        const lines = Array.isArray(f.lines)
+          ? f.lines
+          : (ALL_TC_FUNCTIONS[String(f.id)]?.lines || []);
+        const isMain = lines.includes(1);
+        const isParallel = lines.some((l) => Number(l) >= 2);
+        return { ...f, lines, isMain, isParallel };
+      })
       .sort((a, b) => (a.name || '').localeCompare(b.name || ''));
-  }, []);
+  }, [mergedTcFunctions]);
 
   const getTcFunctionParams = (fnId) => {
-    const fnObj = fnId ? ALL_TC_FUNCTIONS[String(fnId)] : null;
+    const fnObj = fnId ? mergedTcFunctions[String(fnId)] : null;
     if (!fnObj?.parameters) return [];
     return fnObj.parameters.slice(0, 6).map((pMeta, idx) => {
-      const pDef = ALL_TC_PARAMETERS[String(pMeta.definition_id)] || {};
+      const pDef = mergedTcParameters[String(pMeta.definition_id)] || {};
       return {
         slot: idx + 1,
         name: pDef.name || `Parameter ${idx + 1}`,
@@ -493,9 +710,9 @@ export default function FormulaEditorModal({
     });
   };
 
-  const selectedTcFunction = targetFunctionId ? ALL_TC_FUNCTIONS[String(targetFunctionId)] : null;
+  const selectedTcFunction = targetFunctionId ? mergedTcFunctions[String(targetFunctionId)] : null;
 
-  const tcFunctionParams = useMemo(() => getTcFunctionParams(targetFunctionId), [targetFunctionId]);
+  const tcFunctionParams = useMemo(() => getTcFunctionParams(targetFunctionId), [targetFunctionId, mergedTcFunctions, mergedTcParameters]);
 
   // Initialize state when modal opens
   useEffect(() => {
@@ -734,7 +951,7 @@ export default function FormulaEditorModal({
   // Update target machine function for a specific MULTI output row
   const handleUpdateOutputFunction = (idx, fnIdStr) => {
     const fnIdNum = fnIdStr ? Number(fnIdStr) : null;
-    const fnObj = fnIdStr ? ALL_TC_FUNCTIONS[fnIdStr] : null;
+    const fnObj = fnIdStr ? mergedTcFunctions[fnIdStr] : null;
     const params = getTcFunctionParams(fnIdStr);
     setOutputs((prev) =>
       prev.map((item, i) => {
@@ -875,19 +1092,13 @@ export default function FormulaEditorModal({
       return (
         <div className="flex-1 space-y-1.5">
           <div className="flex flex-wrap items-center gap-1.5">
-            <select
+            <FunctionAutocomplete
               value={targetFunctionId}
-              onChange={(e) => handleSelectTargetFunction(e.target.value)}
+              onChange={(val) => handleSelectTargetFunction(val)}
+              options={tcFunctionOptions}
               title="Target Fungsi Mesin"
-              className="max-w-[175px] text-[11px] font-semibold rounded border border-indigo-200 dark:border-indigo-800 bg-indigo-50/70 dark:bg-indigo-950/40 px-1.5 py-1 text-indigo-800 dark:text-indigo-200"
-            >
-              <option value="">Umum / Bebas</option>
-              {tcFunctionOptions.map((fn) => (
-                <option key={fn.id} value={fn.id}>
-                  F{fn.id} · {fn.name}
-                </option>
-              ))}
-            </select>
+              className="w-[185px]"
+            />
             {targetFunctionId && (
               <select
                 value={singleParamSlot}
@@ -956,19 +1167,13 @@ export default function FormulaEditorModal({
               key={o.key}
               className="flex flex-wrap items-center gap-1.5 p-1.5 rounded-lg bg-white/80 dark:bg-slate-900/60 border border-indigo-200/80 dark:border-indigo-800/60"
             >
-              <select
+              <FunctionAutocomplete
                 value={o.target_function_id ? String(o.target_function_id) : ''}
-                onChange={(e) => handleUpdateOutputFunction(idx, e.target.value)}
+                onChange={(val) => handleUpdateOutputFunction(idx, val)}
+                options={tcFunctionOptions}
                 title="Target Fungsi Mesin"
-                className="max-w-[165px] text-[11px] font-semibold rounded border border-indigo-200 dark:border-indigo-800 bg-indigo-50/70 dark:bg-indigo-950/40 px-1.5 py-1 text-indigo-800 dark:text-indigo-200"
-              >
-                <option value="">Umum / Bebas</option>
-                {tcFunctionOptions.map((fn) => (
-                  <option key={fn.id} value={fn.id}>
-                    F{fn.id} · {fn.name}
-                  </option>
-                ))}
-              </select>
+                className="w-[175px]"
+              />
               <select
                 value={o.default_param_slot || 1}
                 onChange={(e) => handleUpdateOutputSlot(idx, Number(e.target.value))}
@@ -1061,7 +1266,7 @@ export default function FormulaEditorModal({
         );
         if (distinctFnIds.length === 1) {
           resolvedTargetFnId = distinctFnIds[0];
-          resolvedTargetFnName = ALL_TC_FUNCTIONS[String(distinctFnIds[0])]?.name || null;
+          resolvedTargetFnName = mergedTcFunctions[String(distinctFnIds[0])]?.name || null;
         } else {
           resolvedTargetFnId = null;
           resolvedTargetFnName = null;
@@ -1231,12 +1436,11 @@ export default function FormulaEditorModal({
                         const rowFnParams = getTcFunctionParams(o.target_function_id);
                         return (
                           <div key={o.key} className="grid grid-cols-12 gap-1.5 items-center">
-                            <select
+                            <FunctionAutocomplete
                               value={o.target_function_id ? String(o.target_function_id) : ''}
-                              onChange={(e) => {
-                                const fnIdStr = e.target.value;
+                              onChange={(fnIdStr) => {
                                 const fnIdNum = fnIdStr ? Number(fnIdStr) : null;
-                                const fnObj = fnIdStr ? ALL_TC_FUNCTIONS[fnIdStr] : null;
+                                const fnObj = fnIdStr ? mergedTcFunctions[fnIdStr] : null;
                                 const params = getTcFunctionParams(fnIdStr);
                                 const slot = o.default_param_slot || 1;
                                 const tcP = params.find((tp) => tp.slot === slot) || params[0];
@@ -1262,16 +1466,10 @@ export default function FormulaEditorModal({
                                   )
                                 );
                               }}
+                              options={tcFunctionOptions}
                               title="Target Fungsi Mesin untuk output ini"
-                              className="col-span-3 text-[11px] font-semibold rounded border border-stroke dark:border-gray-700 bg-white dark:bg-slate-900 px-1.5 py-1 text-black dark:text-white"
-                            >
-                              <option value="">Umum / Bebas</option>
-                              {tcFunctionOptions.map((fn) => (
-                                <option key={fn.id} value={fn.id}>
-                                  F{fn.id} · {fn.name}
-                                </option>
-                              ))}
-                            </select>
+                              className="col-span-3"
+                            />
                             <select
                               value={o.default_param_slot || 1}
                               onChange={(e) => {
@@ -1517,17 +1715,6 @@ export default function FormulaEditorModal({
                           <span className="px-2 py-0.5 rounded text-[10px] font-black uppercase bg-purple-600 text-white">
                             {rIdx === 0 ? 'JIKA (IF)' : `ELSE IF #${rIdx + 1}`}
                           </span>
-                          <input
-                            type="text"
-                            value={rule.label || ''}
-                            onChange={(e) => {
-                              const rules = [...(definition.rules || [])];
-                              rules[rIdx] = { ...rules[rIdx], label: e.target.value };
-                              setDefinition({ ...definition, rules });
-                            }}
-                            placeholder="Nama aturan (opsional)"
-                            className="text-xs font-semibold bg-transparent border-b border-dashed border-gray-300 dark:border-gray-600 text-black dark:text-white outline-none focus:border-primary"
-                          />
                         </div>
                         <button
                           type="button"

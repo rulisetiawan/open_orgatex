@@ -100,10 +100,10 @@ MACHINES_DATA = [
     {"no": "DA01", "ip": "192.168.1.95", "name": "SETEX 797CE", "type": "SETEX 797CE (Windows CE)", "group": "Dyeing Sample / DA", "share_folder_path": "/Flashdisk/SC797CE"},
 
     # ==========================================
-    # Bagian DONPRO (Controller SETEX SECOM 757)
+    # Bagian DONPRO (Controller SETEX 797CE)
     # ==========================================
-    {"no": "DA02", "ip": "169.254.150.140", "name": "DONPRO", "type": "SETEX SECOM 757 (Windows CE)", "group": "Bagian DONPRO", "share_folder_path": "/Storage/SC757CE", "capacity_kg": 600.0, "tanks_count": 3},
-    {"no": "DA03", "ip": "169.254.150.141", "name": "DONPRO", "type": "SETEX SECOM 757 (Windows CE)", "group": "Bagian DONPRO", "share_folder_path": "/Storage/SC757CE", "capacity_kg": 600.0, "tanks_count": 3},
+    {"no": "DA02", "ip": "169.254.150.140", "name": "DONPRO", "type": "SETEX 797CE (Windows CE)", "group": "Bagian DONPRO", "share_folder_path": "/Flashdisk/SC797CE", "capacity_kg": 600.0, "tanks_count": 3},
+    {"no": "DA03", "ip": "169.254.150.141", "name": "DONPRO", "type": "SETEX 797CE (Windows CE)", "group": "Bagian DONPRO", "share_folder_path": "/Flashdisk/SC797CE", "capacity_kg": 600.0, "tanks_count": 3},
 ]
 
 def run(db=None):

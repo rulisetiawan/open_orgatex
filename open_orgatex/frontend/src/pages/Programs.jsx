@@ -192,7 +192,8 @@ export default function Programs() {
     return localStorage.getItem('selected_dyeing_machine') || 'TD12';
   });
   const [controllerModel, setControllerModel] = useState(() => {
-    const savedM = localStorage.getItem('selected_dyeing_machine') || 'TD12';
+    const savedM = (localStorage.getItem('selected_dyeing_machine') || 'TD12').trim().toUpperCase();
+    if (savedM.startsWith('DA') || savedM === 'M_95' || savedM.includes('797')) return '797';
     return localStorage.getItem('controller_model_' + savedM) || '777';
   });
   const [filterMachineScope, setFilterMachineScope] = useState('ACTIVE'); // 'ACTIVE' (Hanya Mesin Terpilih) | 'ALL' (Semua Mesin)
@@ -206,6 +207,11 @@ export default function Programs() {
 
   // Create New Program Modal State
   const [showCreateModal, setShowCreateModal] = useState(false);
+
+  // Add Step Modal State
+  const [showAddStepModal, setShowAddStepModal] = useState(false);
+  const [newStepLabel, setNewStepLabel] = useState('');
+  const [newStepFuncId, setNewStepFuncId] = useState('');
   const [createProgramNo, setCreateProgramNo] = useState(1);
   const [createProgramName, setCreateProgramName] = useState('PROGRAM RESEP BARU');
   const [createMachineCode, setCreateMachineCode] = useState(() => {
@@ -400,6 +406,11 @@ export default function Programs() {
       const res = await axios.get('/api/machines/');
       if (Array.isArray(res.data) && res.data.length > 0) {
         setMachineList(res.data);
+        const curM = (localStorage.getItem('selected_dyeing_machine') || activeMachine || 'TD12').trim().toUpperCase();
+        const curObj = res.data.find(m => m.machine_no?.toUpperCase() === curM);
+        if (curObj && ((curObj.controller_type || '').includes('797') || (curObj.share_folder_path || '').toUpperCase().includes('SC797'))) {
+          setControllerModel('797');
+        }
       }
     } catch (err) {
       console.error('Gagal mengambil daftar mesin:', err);
@@ -423,18 +434,19 @@ export default function Programs() {
 
   // Close open modals on Escape key
   useEffect(() => {
-    if (!showCreateModal && !ftpTransferModal && !showTemplateModal && !showEditorImportModal) return;
+    if (!showCreateModal && !ftpTransferModal && !showTemplateModal && !showEditorImportModal && !showAddStepModal) return;
     const onKey = (e) => {
       if (e.key === 'Escape') {
         setShowCreateModal(false);
         setFtpTransferModal(null);
         setShowTemplateModal(false);
         setShowEditorImportModal(false);
+        setShowAddStepModal(false);
       }
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [showCreateModal, ftpTransferModal, showTemplateModal, showEditorImportModal]);
+  }, [showCreateModal, ftpTransferModal, showTemplateModal, showEditorImportModal, showAddStepModal]);
 
   useEffect(() => {
     fetchProgramList();
@@ -570,7 +582,12 @@ export default function Programs() {
     localStorage.setItem('selected_dyeing_machine', clean);
 
     const mObj = availableMachines.find(m => m.machine_no.toUpperCase() === clean);
-    const is797Machine = (mObj?.ip_address === '192.168.1.95') || clean.includes('797') || clean.startsWith('DA');
+    const is797Machine =
+      (mObj?.ip_address === '192.168.1.95') ||
+      (mObj?.controller_type || '').includes('797') ||
+      (mObj?.share_folder_path || '').toUpperCase().includes('SC797') ||
+      clean.includes('797') ||
+      clean.startsWith('DA');
     const savedModel = is797Machine ? '797' : (localStorage.getItem('controller_model_' + clean) || '777');
     setControllerModel(savedModel);
   };
@@ -598,11 +615,19 @@ export default function Programs() {
     const targetM = (mCode || activeMachine).trim().toUpperCase();
     const targetObj = availableMachines.find(m => m.machine_no.toUpperCase() === targetM) || selectedMachineObj;
     const targetIp = targetObj?.ip_address || '-';
+    const isTarget797 =
+      (targetObj?.controller_type || '').includes('797') ||
+      (targetObj?.share_folder_path || '').toUpperCase().includes('SC797') ||
+      targetM.startsWith('DA') ||
+      targetM === 'M_95' ||
+      controllerModel === '797';
+    const resolvedModel = isTarget797 ? '797' : controllerModel;
+    const resolvedDir = customDir || (resolvedModel === '797' ? '/Flashdisk/SC797CE/Programs' : '/Storage/sc777ce/Programs');
     const prgFileName = `M_${String(num).padStart(4, '0')}.PRG`;
 
     const approved = await confirmTwice({
       title1: `Konfirmasi 1/2 — Kirim Resep ke HMI ${targetM}`,
-      message1: `Anda akan mengirim file program ${prgFileName} ke kontroler HMI Mesin ${targetM} (IP: ${targetIp}:21, Direktori: ${customDir || currentRemoteDir}).\n\nPastikan nomor mesin dan program sudah benar.`,
+      message1: `Anda akan mengirim file program ${prgFileName} ke kontroler HMI Mesin ${targetM} (IP: ${targetIp}:21, Direktori: ${resolvedDir}).\n\nPastikan nomor mesin dan program sudah benar.`,
       confirmText1: 'Lanjut ke Konfirmasi Akhir (1/2)',
       title2: `⚠️ KONFIRMASI AKHIR (2/2) — Tulis ke HMI ${targetM}`,
       message2: `PERINGATAN: Tindakan ini akan menulis langsung ${prgFileName} ke storage kontroler HMI Mesin ${targetM} (${targetIp}) dan dapat menimpa program dengan nomor yang sama.\n\nApakah Anda YAKIN ingin mengirim sekarang?`,
@@ -615,8 +640,8 @@ export default function Programs() {
       const res = await axios.post(`/api/programs/transfer-ftp/${pNo}`, {
         machine_code: targetM,
         ip_address: targetObj?.ip_address,
-        controller_type: controllerModel,
-        target_dir: customDir || currentRemoteDir,
+        controller_type: resolvedModel,
+        target_dir: resolvedDir,
         timeout: 6.0
       });
       setNotification({
@@ -1290,24 +1315,40 @@ export default function Programs() {
   const currentStep = steps[selectedStepIdx] || null;
   const isBoundaryStep = selectedStepIdx === 0 || selectedStepIdx === steps.length - 1;
 
-  // Add Step: Sisipkan tepat setelah langkah yang dipilih (atau sebelum End jika di akhir), sesuai Editor_PRG.html
+  // Add Step: Buka modal agar user bisa tulis nama langkah & pilih fungsi utama (tidak langsung Runtime)
   const handleAddStep = () => {
-    // Seperti di Editor_PRG.html: const at = Math.min(Math.max(1, selected + 1), model.steps.length - 1);
+    const line1Opts = getFunctionOptionsForLine(1, machineFunctions);
+    setNewStepLabel('');
+    setNewStepFuncId(line1Opts[0]?.id ? String(line1Opts[0].id) : '144');
+    setShowAddStepModal(true);
+  };
+
+  const handleConfirmAddStep = (e) => {
+    if (e) e.preventDefault();
+    const fid = Number(newStepFuncId) || 144;
+    const fDef = (machineFunctions && machineFunctions[String(fid)]) || ALL_FUNCTIONS[String(fid)];
+    const defParams = [0, 0, 0, 0, 0, 0];
+    if (fDef?.parameters) {
+      fDef.parameters.forEach((p, i) => {
+        if (i < 6) defParams[i] = p.default ?? 0;
+      });
+    }
+
     const insertIdx = Math.min(Math.max(1, selectedStepIdx + 1), Math.max(1, steps.length - 1));
     const newStepObj = {
       step_no: insertIdx + 1,
-      label: '',
+      label: newStepLabel.trim(),
       functions: [
-        { function_id: 144, column: 1, flags: 0, params: [1.0, 0, 0, 0, 0, 0] }
+        { function_id: fid, column: 1, flags: 0, params: defParams }
       ]
     };
     const updated = [...steps];
     updated.splice(insertIdx, 0, newStepObj);
-    // Renumber seluruh langkah 1..N
     updated.forEach((s, idx) => { s.step_no = idx + 1; });
     setSteps(updated);
     setSelectedStepIdx(insertIdx);
     setSubPrograms(autoPartitionStepsToSubPrograms(updated));
+    setShowAddStepModal(false);
   };
 
   // Duplicate Step: Duplikasi tepat di bawah langkah saat ini
@@ -1474,6 +1515,21 @@ export default function Programs() {
     });
     setSteps(updated);
     toast.success(`Paket formula "${fObj.name}" dipasang ke ${applied} parameter sekaligus!`);
+  };
+
+  // Cek apakah formula cocok dengan salah satu Function ID (atau formula Umum/Bebas tanpa target ID)
+  const formulaMatchesFunctionIds = (f, fnIds) => {
+    const idSet = new Set((fnIds || []).map((id) => Number(id)).filter((id) => !Number.isNaN(id)));
+    const topTarget = f.target_function_id ? Number(f.target_function_id) : null;
+    if (f.output_mode === 'MULTI' && Array.isArray(f.outputs) && f.outputs.length > 0) {
+      const outTargets = f.outputs
+        .map((o) => (o?.target_function_id ? Number(o.target_function_id) : topTarget))
+        .filter((id) => id !== null && !Number.isNaN(id));
+      if (outTargets.length === 0) return true;
+      return outTargets.some((id) => idSet.has(id));
+    }
+    if (!topTarget) return true;
+    return idSet.has(topTarget);
   };
 
   // Apply any Formula (SINGLE or MULTI, including mixed target_function_id) directly to the current Program Step
@@ -2591,7 +2647,7 @@ export default function Programs() {
                 title="Sisipkan langkah tepat setelah langkah aktif (seperti Editor_PRG.html)"
               >
                 <Plus className="h-3.5 w-3.5" />
-                <span>+ Tambah Langkah</span>
+                <span>Tambah Langkah</span>
               </button>
             </div>
           </div>
@@ -2838,11 +2894,13 @@ export default function Programs() {
             <div className="divide-y divide-stroke dark:divide-strokedark max-h-[650px] overflow-y-auto">
               {steps.map((s, idx) => {
                 const mFn = s.functions?.find(f => f.column === 1);
-                const meta = mFn ? getFunctionMeta(mFn.function_id) : null;
+                const meta = mFn ? getFunctionMeta(mFn.function_id, machineFunctions) : null;
                 const isSelected = selectedStepIdx === idx;
                 const isStart = idx === 0;
                 const isEnd = idx === steps.length - 1;
                 const summary = getStepSummary(s);
+                const stepTitle = s.label?.trim() || meta?.name || `Fungsi ${mFn?.function_id || idx + 1}`;
+                const fnSubLabel = s.label?.trim() ? `${meta?.name || `Fungsi #${mFn?.function_id || '-'}`}${summary ? ` · ${summary}` : ''}` : summary;
 
                 return (
                   <div
@@ -2850,7 +2908,7 @@ export default function Programs() {
                     ref={isSelected ? selectedStepRef : null}
                     onClick={() => setSelectedStepIdx(idx)}
                     className={`p-3 cursor-pointer transition flex items-center justify-between ${isSelected
-                      ? 'bg-teal-50 dark:bg-teal-950/40 border-l-4 border-teal-600 dark:border-teal-400 shadow-xs'
+                      ? 'bg-primary/5 dark:bg-primary/15 border-l-4 border-primary shadow-xs'
                       : 'hover:bg-gray-50 dark:hover:bg-meta-4/30'
                       }`}
                   >
@@ -2858,7 +2916,7 @@ export default function Programs() {
                       <span
                         className={`w-7 h-7 rounded-md flex items-center justify-center font-mono text-xs font-bold shrink-0 ${
                           isSelected
-                            ? 'bg-teal-600 text-white'
+                            ? 'bg-primary text-white'
                             : isStart || isEnd
                             ? 'bg-gray-200 dark:bg-meta-4 text-gray-700 dark:text-gray-300'
                             : 'bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300 border border-slate-200 dark:border-slate-700'
@@ -2870,7 +2928,7 @@ export default function Programs() {
                       <div className="min-w-0">
                         <div className="flex items-center gap-2">
                           <span className="text-xs font-bold text-black dark:text-white truncate">
-                            {meta?.name || `Fungsi ${mFn?.function_id || idx + 1}`}
+                            {stepTitle}
                           </span>
                           {isStart && (
                             <span className="text-[9px] font-mono px-1.5 py-0.2 rounded bg-emerald-100 text-emerald-800 dark:bg-emerald-950/80 dark:text-emerald-300 border border-emerald-300">
@@ -2883,9 +2941,9 @@ export default function Programs() {
                             </span>
                           )}
                         </div>
-                        {summary && (
+                        {fnSubLabel && (
                           <p className="text-[11px] text-gray-500 dark:text-gray-400 truncate mt-0.5 font-medium">
-                            {summary}
+                            {fnSubLabel}
                           </p>
                         )}
                       </div>
@@ -2979,70 +3037,6 @@ export default function Programs() {
                 </span>
               </div>
 
-              {/* STEP-LEVEL FORMULA SELECTOR (fx) */}
-              {!isBoundaryStep && (() => {
-                const activeStepFormulaCount = (currentStep.functions || []).reduce(
-                  (acc, fn) => acc + Object.keys(fn.param_formulas || {}).length,
-                  0
-                );
-                return (
-                  <div className="p-3 rounded-lg border border-indigo-200 dark:border-indigo-800/70 bg-indigo-50/50 dark:bg-indigo-950/20 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
-                    <div className="flex items-center gap-2 min-w-0">
-                      <Calculator className="h-4 w-4 text-indigo-600 dark:text-indigo-400 shrink-0" />
-                      <div className="min-w-0">
-                        <div className="text-xs font-bold text-indigo-900 dark:text-indigo-200">
-                          Pilih Formula untuk Langkah Ini (fx)
-                        </div>
-                        <div className="text-[10px] text-indigo-700/80 dark:text-indigo-300/80">
-                          {activeStepFormulaCount > 0
-                            ? `${activeStepFormulaCount} parameter di langkah ini sudah memakai formula otomatis.`
-                            : 'Terapkan Formula Global / Function Formula langsung ke parameter langkah ini (Slot 1 & Paralel).'}
-                        </div>
-                      </div>
-                    </div>
-                    <div className="flex items-center gap-2 shrink-0">
-                      <select
-                        value=""
-                        onChange={(e) => {
-                          if (e.target.value) handleApplyFormulaToStep(Number(e.target.value));
-                        }}
-                        disabled={availableFormulas.length === 0}
-                        className="min-w-[230px] max-w-[320px] text-xs font-bold rounded-lg border border-indigo-300 dark:border-indigo-700 bg-white dark:bg-slate-900 text-indigo-900 dark:text-indigo-100 px-2.5 py-1.5 outline-none focus:border-primary cursor-pointer disabled:opacity-60"
-                      >
-                        <option value="">
-                          {availableFormulas.length > 0
-                            ? '-- Pilih Formula untuk Diterapkan --'
-                            : '-- Belum ada formula untuk mesin/grup ini --'}
-                        </option>
-                        {availableFormulas.map((f) => {
-                          const tag =
-                            f.output_mode === 'MULTI'
-                              ? `${f.outputs?.length || 0} param`
-                              : f.target_function_id
-                                ? `F${f.target_function_id}`
-                                : 'Tunggal';
-                          return (
-                            <option key={f.id} value={f.id}>
-                              {f.code} · {f.name} ({tag})
-                            </option>
-                          );
-                        })}
-                      </select>
-                      {activeStepFormulaCount > 0 && (
-                        <button
-                          type="button"
-                          onClick={handleClearStepFormulas}
-                          className="px-2.5 py-1.5 text-[11px] font-bold rounded-lg border border-rose-300 dark:border-rose-800 bg-white dark:bg-slate-900 text-rose-600 hover:bg-rose-50 dark:hover:bg-rose-950/40 transition"
-                          title="Lepas semua formula di langkah ini"
-                        >
-                          Lepas fx
-                        </button>
-                      )}
-                    </div>
-                  </div>
-                );
-              })()}
-
               {/* FUNGSI UTAMA (SLOT 1) */}
               <div className="bg-gray-50/80 dark:bg-meta-4/30 p-4 rounded-lg border border-stroke dark:border-strokedark space-y-3">
                 <div className="flex flex-wrap items-center justify-between gap-2">
@@ -3051,27 +3045,6 @@ export default function Programs() {
                     Fungsi Utama (Slot 1)
                   </span>
                   <div className="flex items-center gap-2">
-                    {!isBoundaryStep && availableFormulas.some((f) => f.output_mode === 'MULTI') && (
-                      <select
-                        value=""
-                        onChange={(e) => {
-                          if (e.target.value) {
-                            handleApplyMultiFormulaPacket(0, Number(e.target.value), fDef?.parameters?.length || 6);
-                          }
-                        }}
-                        className="text-[11px] font-bold rounded border border-indigo-400 bg-indigo-50 dark:bg-indigo-950/40 text-indigo-700 dark:text-indigo-300 px-2 py-1 outline-none cursor-pointer"
-                        title="Pasang 1 formula paket ke banyak parameter sekaligus"
-                      >
-                        <option value="">⚡ fx Paket Parameter...</option>
-                        {availableFormulas
-                          .filter((f) => f.output_mode === 'MULTI')
-                          .map((f) => (
-                            <option key={f.id} value={f.id}>
-                              {f.code} · {f.name} ({f.outputs?.length || 0} param)
-                            </option>
-                          ))}
-                      </select>
-                    )}
                     {isBoundaryStep && (
                       <span className="text-[10px] bg-amber-50 text-amber-700 font-bold px-2 py-0.5 rounded border border-amber-500/20">
                         Terkunci (Batas Siklus SECOM)
@@ -3111,6 +3084,10 @@ export default function Programs() {
                         ? availableFormulas.find((f) => Number(f.id) === Number(boundFormulaId))
                         : null;
 
+                      const slot1MatchingFormulas = availableFormulas.filter((f) =>
+                        formulaMatchesFunctionIds(f, [mainFn?.function_id])
+                      );
+
                       return (
                         <div
                           key={pIdx}
@@ -3130,11 +3107,11 @@ export default function Programs() {
                                 onClick={() => {
                                   if (boundFormulaId) {
                                     handleBindParamFormula(0, pIdx, null);
-                                  } else if (availableFormulas.length > 0) {
-                                    handleBindParamFormula(0, pIdx, availableFormulas[0].id);
+                                  } else if (slot1MatchingFormulas.length > 0) {
+                                    handleBindParamFormula(0, pIdx, slot1MatchingFormulas[0].id);
                                   } else {
                                     toast.info(
-                                      `Belum ada formula yang dikirim ke grup mesin "${activeMachineGroupName || effectiveConfigMachine}". Buat & kirim di menu Formula Global.`
+                                      `Belum ada formula untuk Fungsi ID ${mainFn?.function_id || '-'} di grup "${activeMachineGroupName || effectiveConfigMachine}".`
                                     );
                                   }
                                 }}
@@ -3158,10 +3135,12 @@ export default function Programs() {
                                 onChange={(e) => handleBindParamFormula(0, pIdx, Number(e.target.value))}
                                 className="w-full text-[11px] font-bold rounded border border-indigo-300 dark:border-indigo-700 bg-white dark:bg-slate-900 py-1 px-1.5 text-indigo-800 dark:text-indigo-200 outline-none"
                               >
-                                {!boundFormula && (
-                                  <option value={boundFormulaId}>Formula #{boundFormulaId}</option>
+                                {(!boundFormula || !slot1MatchingFormulas.some((f) => Number(f.id) === Number(boundFormulaId))) && (
+                                  <option value={boundFormulaId}>
+                                    {boundFormula ? `${boundFormula.code} · ${boundFormula.name}` : `Formula #${boundFormulaId}`}
+                                  </option>
                                 )}
-                                {availableFormulas.map((f) => (
+                                {slot1MatchingFormulas.map((f) => (
                                   <option key={f.id} value={f.id}>
                                     {f.code} · {f.name}
                                   </option>
@@ -3325,6 +3304,10 @@ export default function Programs() {
                                     ? availableFormulas.find((f) => Number(f.id) === Number(boundFormulaId))
                                     : null;
 
+                                  const slotFnMatchingFormulas = availableFormulas.filter((f) =>
+                                    formulaMatchesFunctionIds(f, [fn?.function_id])
+                                  );
+
                                   return (
                                     <div key={pIdx} className={boundFormulaId ? 'p-1.5 rounded bg-indigo-50/60 dark:bg-indigo-950/25 border border-indigo-300 dark:border-indigo-700' : ''}>
                                       <div className="flex items-center justify-between gap-1">
@@ -3333,8 +3316,8 @@ export default function Programs() {
                                           type="button"
                                           onClick={() => {
                                             if (boundFormulaId) handleBindParamFormula(actualIdx, pIdx, null);
-                                            else if (availableFormulas.length > 0) handleBindParamFormula(actualIdx, pIdx, availableFormulas[0].id);
-                                            else toast.info(`Belum ada formula untuk grup mesin "${activeMachineGroupName || effectiveConfigMachine}".`);
+                                            else if (slotFnMatchingFormulas.length > 0) handleBindParamFormula(actualIdx, pIdx, slotFnMatchingFormulas[0].id);
+                                            else toast.info(`Belum ada formula untuk Fungsi ID ${fn?.function_id || '-'} di grup "${activeMachineGroupName || effectiveConfigMachine}".`);
                                           }}
                                           className={`px-1 py-0.5 rounded text-[9px] font-black ${
                                             boundFormulaId
@@ -3352,8 +3335,12 @@ export default function Programs() {
                                             onChange={(e) => handleBindParamFormula(actualIdx, pIdx, Number(e.target.value))}
                                             className="w-full text-[10px] font-bold rounded border border-indigo-300 bg-white dark:bg-slate-900 py-0.5 px-1 text-indigo-800 dark:text-indigo-200"
                                           >
-                                            {!boundFormula && <option value={boundFormulaId}>Formula #{boundFormulaId}</option>}
-                                            {availableFormulas.map((f) => (
+                                            {(!boundFormula || !slotFnMatchingFormulas.some((f) => Number(f.id) === Number(boundFormulaId))) && (
+                                              <option value={boundFormulaId}>
+                                                {boundFormula ? `${boundFormula.code} · ${boundFormula.name}` : `Formula #${boundFormulaId}`}
+                                              </option>
+                                            )}
+                                            {slotFnMatchingFormulas.map((f) => (
                                               <option key={f.id} value={f.id}>{f.code} · {f.name}</option>
                                             ))}
                                           </select>
@@ -3664,6 +3651,90 @@ export default function Programs() {
         onInsertSubProgram={handleInsertSubProgramFromDrawer}
         subProgramsCount={subPrograms.length}
       />
+
+      {/* ADD STEP MODAL */}
+      {showAddStepModal && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 backdrop-blur-sm p-4"
+          onClick={() => setShowAddStepModal(false)}
+        >
+          <form
+            onSubmit={handleConfirmAddStep}
+            onClick={(e) => e.stopPropagation()}
+            className="w-full max-w-md rounded-xl border border-stroke dark:border-strokedark bg-white dark:bg-boxdark shadow-2xl p-5 space-y-4"
+          >
+            <div className="flex items-center justify-between pb-3 border-b border-stroke dark:border-strokedark">
+              <div>
+                <h3 className="text-sm font-bold text-black dark:text-white flex items-center gap-1.5">
+                  <Plus className="h-4 w-4 text-primary" />
+                  Tambah Langkah Baru
+                </h3>
+                <p className="text-[11px] text-gray-500 dark:text-gray-400 mt-0.5">
+                  Disisipkan setelah Langkah #{String(Math.min(Math.max(1, selectedStepIdx + 1), Math.max(1, steps.length - 1))).padStart(2, '0')}
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setShowAddStepModal(false)}
+                className="text-gray-400 hover:text-black dark:hover:text-white p-1"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+
+            <div className="space-y-3">
+              <div>
+                <label className="block text-xs font-bold text-gray-700 dark:text-gray-300 mb-1">
+                  Nama / Keterangan Langkah (Opsional, maks 61 karakter)
+                </label>
+                <input
+                  type="text"
+                  autoFocus
+                  maxLength={61}
+                  value={newStepLabel}
+                  onChange={(e) => setNewStepLabel(e.target.value)}
+                  placeholder="Contoh: ISI AIR DINGIN, NAIK SUHU 60C, DOSING ZAT WARNA"
+                  className="w-full text-xs font-medium rounded-lg border border-stroke dark:border-strokedark bg-transparent py-2 px-3 text-black dark:text-white outline-none focus:border-primary transition"
+                />
+              </div>
+
+              <div>
+                <label className="block text-xs font-bold text-gray-700 dark:text-gray-300 mb-1">
+                  Pilih Fungsi Utama (Slot 1)
+                </label>
+                <select
+                  value={newStepFuncId}
+                  onChange={(e) => setNewStepFuncId(e.target.value)}
+                  className="w-full text-xs font-bold rounded-lg border border-stroke dark:border-strokedark bg-white dark:bg-boxdark py-2 px-3 text-black dark:text-white outline-none focus:border-primary transition"
+                >
+                  {getFunctionOptionsForLine(1, machineFunctions).map((pf) => (
+                    <option key={pf.id} value={pf.id}>
+                      {pf.label}
+                    </option>
+                  ))}
+                </select>
+              </div>
+            </div>
+
+            <div className="flex items-center justify-end gap-2 pt-3 border-t border-stroke dark:border-strokedark">
+              <button
+                type="button"
+                onClick={() => setShowAddStepModal(false)}
+                className="px-3.5 py-1.5 text-xs font-semibold text-gray-600 dark:text-gray-300 bg-gray-100 dark:bg-meta-4 hover:bg-gray-200 rounded-lg transition"
+              >
+                Batal
+              </button>
+              <button
+                type="submit"
+                className="flex items-center gap-1.5 px-4 py-1.5 text-xs font-bold text-white bg-primary hover:bg-primary/90 rounded-lg shadow transition"
+              >
+                <Plus className="h-3.5 w-3.5" />
+                <span>Tambahkan Langkah</span>
+              </button>
+            </div>
+          </form>
+        </div>
+      )}
 
       {/* SMART RECIPE WIZARD MODAL */}
       <SmartRecipeWizardModal
