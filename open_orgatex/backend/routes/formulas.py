@@ -217,9 +217,15 @@ def get_machine_groups(db: Session = Depends(get_db)):
             return {"hmi_controller": "", "hmi_type": ""}
 
     machines = db.query(Machine).order_by(Machine.group_name.asc(), Machine.machine_no.asc()).all()
+    # Sementara fokuskan Formula hanya untuk bagian/mesin DONPRO; mesin lain disembunyikan dulu.
+    donpro_machines = [
+        m for m in machines
+        if "DONPRO" in (m.machine_no or "").upper() or "DONPRO" in (m.group_name or "").upper()
+    ]
+
     groups_map: Dict[str, Dict[str, Any]] = {}
-    for m in machines:
-        g_name = (m.group_name or "Dyeing Section").strip()
+    for m in donpro_machines:
+        g_name = (m.group_name or "Bagian DONPRO").strip()
         if g_name not in groups_map:
             groups_map[g_name] = {
                 "group_name": g_name,
@@ -235,11 +241,47 @@ def get_machine_groups(db: Session = Depends(get_db)):
             "controller_type": m.controller_type or "",
             "hmi_controller": hmi_id["hmi_controller"],
             "hmi_type": hmi_id["hmi_type"],
-            "capacity_kg": float(m.capacity_kg) if m.capacity_kg is not None else 350.0,
+            "capacity_kg": float(m.capacity_kg) if m.capacity_kg is not None else 600.0,
         })
 
-    # Hitung formula terpasang per grup
-    formulas = db.query(ParameterFormula).options(selectinload(ParameterFormula.machine_groups)).filter(
+    # Jika DONPRO belum terdaftar di tabel machines DB, muat otomatis dari WORKSPACE_PROGRAM_MESIN/MESIN_DONPRO
+    if not groups_map:
+        donpro_dir = os.path.join(WORKSPACE_BASE, normalize_folder_name("DONPRO"))
+        if os.path.isdir(donpro_dir):
+            profile_path = os.path.join(donpro_dir, "02_CONFIG_SIAP_PAKAI", "machine_profile.json")
+            cap_kg = 600.0
+            ctrl_type = "SETEX SECOM 757 (Windows CE)"
+            if os.path.exists(profile_path):
+                try:
+                    with open(profile_path, "r", encoding="utf-8") as pf:
+                        prof = json.load(pf)
+                    if prof.get("capacity_kg") is not None:
+                        cap_kg = float(prof["capacity_kg"])
+                    if prof.get("controller_type"):
+                        ctrl_type = str(prof["controller_type"])
+                except Exception:
+                    pass
+            hmi_id = _read_hmi_identity("DONPRO")
+            g_name = "Bagian DONPRO"
+            groups_map[g_name] = {
+                "group_name": g_name,
+                "machine_count": 1,
+                "machines": [{
+                    "machine_no": "DONPRO",
+                    "display_name": "Mesin DONPRO (SECOM 757)",
+                    "controller_type": ctrl_type,
+                    "hmi_controller": hmi_id["hmi_controller"],
+                    "hmi_type": hmi_id["hmi_type"],
+                    "capacity_kg": cap_kg,
+                }],
+                "formula_count": 0,
+            }
+
+    # Hitung formula terpasang untuk grup DONPRO
+    formulas = db.query(ParameterFormula).options(
+        selectinload(ParameterFormula.machine_groups),
+        selectinload(ParameterFormula.machines),
+    ).filter(
         ParameterFormula.is_active == True  # noqa: E712
     ).all()
     for f in formulas:
@@ -247,15 +289,18 @@ def get_machine_groups(db: Session = Depends(get_db)):
             for g in groups_map.values():
                 g["formula_count"] += 1
         else:
+            matched_groups = set()
             for mg in (f.machine_groups or []):
                 gn = mg.machine_group_name
-                if gn not in groups_map:
-                    groups_map[gn] = {
-                        "group_name": gn,
-                        "machine_count": 0,
-                        "machines": [],
-                        "formula_count": 0,
-                    }
+                if gn in groups_map:
+                    matched_groups.add(gn)
+            for fm in (f.machines or []):
+                mno = (fm.machine_no or "").upper()
+                if "DONPRO" in mno:
+                    for gn, g in groups_map.items():
+                        if any((gm.get("machine_no") or "").upper() == mno for gm in g["machines"]):
+                            matched_groups.add(gn)
+            for gn in matched_groups:
                 groups_map[gn]["formula_count"] += 1
 
     sorted_groups = sorted(groups_map.values(), key=lambda x: x["group_name"].lower())

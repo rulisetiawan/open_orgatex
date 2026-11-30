@@ -1343,11 +1343,23 @@ class SetexFolderReader:
                     "started_at": s_start.isoformat(),
                     "ended_at": None,
                     "actual_min": 0.0,
+                    "run_count": 0,
+                    "repeat_count": 0,
+                    "runs": [],
                 })
+                entry["run_count"] += 1
+                entry["repeat_count"] = max(0, entry["run_count"] - 1)
+                dur_min = 0.0
                 if s_end is not None:
                     dur_min = max(0.0, (s_end - s_start).total_seconds() / 60.0)
                     entry["actual_min"] = round(entry["actual_min"] + dur_min, 1)
                     entry["ended_at"] = s_end.isoformat()
+                entry["runs"].append({
+                    "run": entry["run_count"],
+                    "started_at": s_start.isoformat(),
+                    "ended_at": s_end.isoformat() if s_end is not None else None,
+                    "actual_min": round(dur_min, 1),
+                })
 
         # Determine HMI.INTERVENT_ST (1 if currently paused/manual or intervention occurred within last 5 min of log)
         intervent_active = 0

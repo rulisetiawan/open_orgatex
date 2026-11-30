@@ -343,7 +343,7 @@ export default function AssignMachineGroupModal({
                         type="text"
                         value={machineSearch}
                         onChange={(e) => setMachineSearch(e.target.value)}
-                        placeholder="Cari kode mesin (mis. DA01, 1B, 12C)..."
+                        placeholder="Cari kode mesin (mis. DONPRO)..."
                         className="w-full pl-8 pr-3 py-1.5 text-xs rounded-lg border border-stroke dark:border-strokedark bg-white dark:bg-slate-900 text-black dark:text-white outline-none focus:border-primary"
                       />
                     </div>

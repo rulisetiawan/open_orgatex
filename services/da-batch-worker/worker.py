@@ -1196,13 +1196,21 @@ def process_single_machine(m: Dict[str, Any]) -> Dict[str, Any]:
         for st_item in steps_list:
             s_no = int(st_item.get("no") or 0)
             act = step_actuals.get(s_no)
-            if act and act.get("ended_at") is not None:
+            if not act:
+                continue
+            if act.get("ended_at") is not None:
                 act_min = act.get("actual_min", 0.0)
                 st_item["actual_min"] = int(round(act_min)) if act_min >= 1.0 else round(act_min, 1)
                 st_item["started_at"] = act.get("started_at")
                 st_item["ended_at"] = act.get("ended_at")
-            elif act:
+            else:
                 st_item["started_at"] = act.get("started_at")
+            run_cnt = int(act.get("run_count") or 1)
+            if run_cnt > 1:
+                st_item["is_repeated"] = True
+                st_item["run_count"] = run_cnt
+                st_item["repeat_count"] = run_cnt - 1
+                st_item["runs"] = act.get("runs") or []
         return steps_list
 
     # 1b. Publish Recipe Steps + Operator Audit Intelligence for SCADA & Open OrgaTEX

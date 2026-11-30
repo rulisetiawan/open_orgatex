@@ -98,6 +98,12 @@ MACHINES_DATA = [
     # Dyeing Sample / DA Area (Controller SETEX 797CE)
     # ==========================================
     {"no": "DA01", "ip": "192.168.1.95", "name": "SETEX 797CE", "type": "SETEX 797CE (Windows CE)", "group": "Dyeing Sample / DA", "share_folder_path": "/Flashdisk/SC797CE"},
+
+    # ==========================================
+    # Bagian DONPRO (Controller SETEX SECOM 757)
+    # ==========================================
+    {"no": "DA02", "ip": "169.254.150.140", "name": "DONPRO", "type": "SETEX SECOM 757 (Windows CE)", "group": "Bagian DONPRO", "share_folder_path": "/Storage/SC757CE", "capacity_kg": 600.0, "tanks_count": 3},
+    {"no": "DA03", "ip": "169.254.150.141", "name": "DONPRO", "type": "SETEX SECOM 757 (Windows CE)", "group": "Bagian DONPRO", "share_folder_path": "/Storage/SC757CE", "capacity_kg": 600.0, "tanks_count": 3},
 ]
 
 def run(db=None):
@@ -112,9 +118,11 @@ def run(db=None):
     # 1. Insert or update the machines first
     for m in MACHINES_DATA:
         no = m["no"]
-        is_setex = "setex" in m["name"].lower() or "797" in m.get("type", "").lower() or "777" in m.get("type", "").lower()
+        is_setex = "setex" in m["name"].lower() or "donpro" in m["name"].lower() or "797" in m.get("type", "").lower() or "777" in m.get("type", "").lower() or "757" in m.get("type", "").lower()
         disp_name = f"Mesin {no} ({m['name']})" if not m["name"].startswith("SETEX") else f"{m['name']} Mesin {no}"
         share_path = m.get("share_folder_path", f"/Network/F/OT/{no}/")
+        cap_kg = float(m.get("capacity_kg", 350.0))
+        tanks_cnt = int(m.get("tanks_count", 2))
 
         existing = db.query(Machine).filter(Machine.machine_no == no).first()
         if existing:
@@ -127,9 +135,9 @@ def run(db=None):
             existing.controller_type = m["type"]
             existing.os_family = "WindowsCE" if is_setex else "EmbeddedLinux"
             existing.group_name = m["group"]
-            existing.capacity_kg = 350.0
+            existing.capacity_kg = cap_kg
             existing.default_liquor_ratio = 8.0
-            existing.tanks_count = 2
+            existing.tanks_count = tanks_cnt
             existing.share_folder_path = share_path
             existing.status = "ONLINE"
         else:
@@ -143,9 +151,9 @@ def run(db=None):
                 controller_type=m["type"],
                 os_family="WindowsCE" if is_setex else "EmbeddedLinux",
                 group_name=m["group"],
-                capacity_kg=350.0,
+                capacity_kg=cap_kg,
                 default_liquor_ratio=8.0,
-                tanks_count=2,
+                tanks_count=tanks_cnt,
                 share_folder_path=share_path,
                 polling_interval_sec=5,
                 is_active=True,

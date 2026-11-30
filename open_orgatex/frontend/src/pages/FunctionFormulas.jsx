@@ -28,7 +28,7 @@ export default function FunctionFormulas() {
   const [activeTab, setActiveTab] = useState('mapping'); // 'mapping' | 'config'
   const [formulas, setFormulas] = useState([]);
   const [machineGroups, setMachineGroups] = useState([]);
-  const [selectedMachine, setSelectedMachine] = useState('DA01');
+  const [selectedMachine, setSelectedMachine] = useState('DONPRO');
   const [searchTerm, setSearchTerm] = useState('');
   const [onlyMapped, setOnlyMapped] = useState(false);
   const [loading, setLoading] = useState(false);
@@ -189,7 +189,8 @@ export default function FunctionFormulas() {
       target_function_name: fn.name,
       outputs: autoOuts,
       unit: autoOuts[0]?.unit || '',
-      apply_all_groups: true,
+      apply_all_groups: false,
+      machine_nos: ['DONPRO'],
     });
     setEditorIsEdit(false);
     setEditorOpen(true);
@@ -220,7 +221,7 @@ export default function FunctionFormulas() {
               onChange={(e) => setSelectedMachine(e.target.value)}
               className="text-xs font-mono font-bold bg-transparent text-black dark:text-white outline-none"
             >
-              {allMachines.length === 0 && <option value="DA01">DA01</option>}
+              {allMachines.length === 0 && <option value="DONPRO">DONPRO</option>}
               {allMachines.map((m) => (
                 <option key={m.machine_no} value={m.machine_no}>
                   {m.machine_no} · {m.group_id || m.group_name}

@@ -132,6 +132,7 @@ function ValueOrConfigInput({
   onChange,
   onFocus,
   machconfCatalog = [],
+  simCtx = {},
   placeholder = 'Angka / teks / rumus',
   inputClassName = '',
   wrapperClassName = 'flex-1 min-w-[160px]',
@@ -157,11 +158,18 @@ function ValueOrConfigInput({
     const groups = [
       {
         title: 'Ringkasan Utama Mesin',
-        items: MACHINE_NUMERIC_VARS.map((v) => ({
-          key: v.key,
-          label: v.label,
-          meta: v.unit || '',
-        })),
+        items: MACHINE_NUMERIC_VARS.map((v) => {
+          const val = simCtx?.[v.key];
+          const meta =
+            val !== undefined && val !== null && val !== ''
+              ? `= ${val}${v.unit ? ` ${v.unit}` : ''}`
+              : v.unit || '';
+          return {
+            key: v.key,
+            label: v.label,
+            meta,
+          };
+        }),
       },
     ];
     const byGroup = new Map();
@@ -181,21 +189,33 @@ function ValueOrConfigInput({
       .map((g) => ({
         ...g,
         items: g.items.filter(
-          (it) => it.label.toLowerCase().includes(q) || it.key.toLowerCase().includes(q)
+          (it) =>
+            it.label.toLowerCase().includes(q) ||
+            it.key.toLowerCase().includes(q) ||
+            String(it.meta || '').toLowerCase().includes(q)
         ),
       }))
       .filter((g) => g.items.length > 0);
-  }, [machconfCatalog, search]);
+  }, [machconfCatalog, simCtx, search]);
 
   const selectedLabel = useMemo(() => {
     const cur = String(value ?? '').trim();
     if (!cur) return '';
     const sumHit = MACHINE_NUMERIC_VARS.find((v) => v.key === cur);
-    if (sumHit) return `${sumHit.label}${sumHit.unit ? ` (${sumHit.unit})` : ''}`;
+    if (sumHit) {
+      const val = simCtx?.[sumHit.key];
+      const valPart =
+        val !== undefined && val !== null && val !== ''
+          ? ` [= ${val}${sumHit.unit ? ` ${sumHit.unit}` : ''}]`
+          : sumHit.unit
+            ? ` (${sumHit.unit})`
+            : '';
+      return `${sumHit.label}${valPart}`;
+    }
     const mcHit = (machconfCatalog || []).find((it) => it.key === cur);
     if (mcHit) return `${mcHit.label} [= ${mcHit.value}]`;
     return cur;
-  }, [value, machconfCatalog]);
+  }, [value, machconfCatalog, simCtx]);
 
   const handlePick = (varKey) => {
     onChange(varKey);
@@ -259,7 +279,7 @@ function ValueOrConfigInput({
             <ChevronDown className={`h-3.5 w-3.5 shrink-0 transition-transform ${open ? 'rotate-180' : ''}`} />
           </button>
           {open && (
-            <div className="absolute right-0 z-50 mt-1 w-72 rounded-lg border border-stroke dark:border-strokedark bg-white dark:bg-boxdark shadow-xl text-xs overflow-hidden">
+            <div className="absolute right-0 z-50 mt-1 w-80 sm:w-96 rounded-lg border border-stroke dark:border-strokedark bg-white dark:bg-boxdark shadow-xl text-xs overflow-hidden">
               <div className="p-1.5 border-b border-stroke dark:border-strokedark bg-gray-50 dark:bg-slate-900">
                 <input
                   type="text"
@@ -356,7 +376,7 @@ export default function FormulaEditorModal({
   const [activeMathTarget, setActiveMathTarget] = useState(null); // e.g. { kind: 'math', key: 'expression' }
 
   // Live simulator context
-  const [simMachineNo, setSimMachineNo] = useState('');
+  const [simMachineNo, setSimMachineNo] = useState('DONPRO');
   const [loadingSimMachine, setLoadingSimMachine] = useState(false);
   const [machconfCatalog, setMachconfCatalog] = useState([]);
   const [simCtx, setSimCtx] = useState({
@@ -394,14 +414,14 @@ export default function FormulaEditorModal({
     (machineGroups || []).forEach((g) => {
       (g.machines || []).forEach((m) => {
         const no = String(m.machine_no || '').toUpperCase();
-        if (no && !seen.has(no)) {
+        if (no && no.includes('DONPRO') && !seen.has(no)) {
           seen.add(no);
           list.push({ no, label: `${no} (${g.group_name})` });
         }
       });
     });
     if (!seen.has('DONPRO')) {
-      list.push({ no: 'DONPRO', label: 'DONPRO (Config Baru)' });
+      list.push({ no: 'DONPRO', label: 'DONPRO (Bagian DONPRO)' });
     }
     return list;
   }, [machineGroups]);
@@ -411,7 +431,7 @@ export default function FormulaEditorModal({
     if (!machNo) return;
     setLoadingSimMachine(true);
     try {
-      const res = await api.get(`/api/formulas/machine-config/${encodeURIComponent(machNo)}`);
+      const res = await api.get(`/formulas/machine-config/${encodeURIComponent(machNo)}`);
       const cv = res?.data?.config_vars || {};
       const cat = res?.data?.machconf_catalog || [];
       if (cat.length > 0) setMachconfCatalog(cat);
@@ -430,8 +450,9 @@ export default function FormulaEditorModal({
     if (!isOpen || machconfCatalog.length > 0) return;
     const defaultMach = selectedMachines?.[0] || simMachineOptions?.[0]?.no || 'DONPRO';
     if (!defaultMach) return;
+    setSimMachineNo(defaultMach);
     api
-      .get(`/api/formulas/machine-config/${encodeURIComponent(defaultMach)}`)
+      .get(`/formulas/machine-config/${encodeURIComponent(defaultMach)}`)
       .then((res) => {
         const cat = res?.data?.machconf_catalog || [];
         const cv = res?.data?.config_vars || {};
@@ -509,9 +530,15 @@ export default function FormulaEditorModal({
       setDefaultFallback(initialFormula.default_fallback ?? 0);
       setOutputs(initOuts);
       setDefinition(initialFormula.definition ? JSON.parse(JSON.stringify(initialFormula.definition)) : getDefaultDefinition(fType, oMode, initOuts));
-      setApplyAllGroups(isTemplateSeed ? true : Boolean(initialFormula.apply_all_groups));
+      setApplyAllGroups(isTemplateSeed ? false : Boolean(initialFormula.apply_all_groups));
       setSelectedGroups(Array.isArray(initialFormula.machine_groups) ? [...initialFormula.machine_groups] : []);
-      setSelectedMachines(Array.isArray(initialFormula.machine_nos) ? [...initialFormula.machine_nos] : []);
+      setSelectedMachines(
+        isTemplateSeed
+          ? ['DONPRO']
+          : Array.isArray(initialFormula.machine_nos)
+            ? [...initialFormula.machine_nos]
+            : []
+      );
     } else {
       const defOuts = [
         { key: 'p1', label: 'Target Suhu', unit: '°C', decimal_places: 1, min_value: 20, max_value: 140, default_fallback: 60, default_param_slot: 1, target_function_id: null, target_function_name: null },
@@ -531,9 +558,9 @@ export default function FormulaEditorModal({
       setDefaultFallback(0);
       setOutputs(defOuts);
       setDefinition(getDefaultDefinition('MATH', 'SINGLE', defOuts));
-      setApplyAllGroups(true);
+      setApplyAllGroups(false);
       setSelectedGroups([]);
-      setSelectedMachines([]);
+      setSelectedMachines(['DONPRO']);
     }
   }, [isOpen, initialFormula, isTemplateSeed]);
 
@@ -819,6 +846,7 @@ export default function FormulaEditorModal({
           value={cond.value ?? ''}
           onChange={onChange}
           machconfCatalog={machconfCatalog}
+          simCtx={simCtx}
           placeholder="Angka / teks"
           wrapperClassName="flex-1 min-w-[160px]"
           inputClassName="text-xs font-mono rounded border border-stroke dark:border-gray-700 bg-white dark:bg-slate-900 px-2 py-1.5 text-black dark:text-white outline-none focus:border-primary"
@@ -893,6 +921,7 @@ export default function FormulaEditorModal({
               onFocus={() => setActiveMathTarget(() => (tok) => onSingleChange(`${singleVal ?? ''}${tok}`))}
               onChange={(v) => onSingleChange(v)}
               machconfCatalog={machconfCatalog}
+              simCtx={simCtx}
               placeholder="Angka, teks, atau rumus"
               wrapperClassName="flex-1 min-w-[180px]"
               inputClassName="text-xs font-mono font-bold rounded border border-indigo-300 dark:border-indigo-700 bg-white dark:bg-slate-900 px-2.5 py-1.5 text-black dark:text-white outline-none focus:border-primary"
@@ -979,6 +1008,7 @@ export default function FormulaEditorModal({
                 }
                 onChange={(v) => onMultiChange(o.key, v)}
                 machconfCatalog={machconfCatalog}
+                simCtx={simCtx}
                 placeholder="Angka / teks / rumus"
                 wrapperClassName="flex-1 min-w-[170px]"
                 inputClassName="text-xs font-mono font-bold rounded border border-indigo-300 dark:border-indigo-700 bg-white dark:bg-slate-900 px-2 py-1 text-black dark:text-white outline-none focus:border-primary"
@@ -1498,11 +1528,6 @@ export default function FormulaEditorModal({
                             placeholder="Nama aturan (opsional)"
                             className="text-xs font-semibold bg-transparent border-b border-dashed border-gray-300 dark:border-gray-600 text-black dark:text-white outline-none focus:border-primary"
                           />
-                          {isMatched && (
-                            <span className="text-[10px] font-bold text-emerald-700 dark:text-emerald-400 flex items-center gap-1">
-                              <CheckCircle2 className="h-3.5 w-3.5" /> Cocok di Simulator
-                            </span>
-                          )}
                         </div>
                         <button
                           type="button"
@@ -1697,22 +1722,11 @@ export default function FormulaEditorModal({
                 </button>
 
                 {/* ELSE / DEFAULT */}
-                <div
-                  className={`p-3.5 rounded-xl border-2 space-y-2 ${
-                    simResult.ok && simResult.matched_rule_index === -1
-                      ? 'border-emerald-500 bg-emerald-50/50 dark:bg-emerald-950/20'
-                      : 'border-gray-300 dark:border-gray-700 bg-gray-50/70 dark:bg-meta-4/30'
-                  }`}
-                >
+                <div className="p-3.5 rounded-xl border-2 space-y-2 border-gray-300 dark:border-gray-700 bg-gray-50/70 dark:bg-meta-4/30">
                   <div className="flex items-center justify-between">
                     <span className="px-2 py-0.5 rounded text-[10px] font-black uppercase bg-slate-700 text-white">
                       SELAIN ITU (ELSE / DEFAULT)
                     </span>
-                    {simResult.ok && simResult.matched_rule_index === -1 && (
-                      <span className="text-[10px] font-bold text-emerald-700 dark:text-emerald-400 flex items-center gap-1">
-                        <CheckCircle2 className="h-3.5 w-3.5" /> Dipakai di Simulator
-                      </span>
-                    )}
                   </div>
                   <div className="flex flex-col sm:flex-row sm:items-start gap-2">
                     <span className="shrink-0 pt-1 text-[11px] font-bold text-gray-600 dark:text-gray-300">→ HASIL DEFAULT:</span>
@@ -2018,12 +2032,12 @@ export default function FormulaEditorModal({
               </div>
             </div>
 
-            {/* PENGIRIMAN CEPAT KE GRUP MESIN & PER MESIN */}
+            {/* PENGIRIMAN CEPAT PER MESIN */}
             <div className="p-3.5 rounded-lg border border-stroke dark:border-strokedark space-y-2.5">
               <div className="flex items-center justify-between">
                 <span className="text-xs font-bold text-black dark:text-white flex items-center gap-1.5">
                   <Globe className="h-4 w-4 text-emerald-600" />
-                  Kirim Formula ke Grup Mesin / Per Mesin:
+                  Kirim Formula ke Mesin:
                 </span>
                 <label className="flex items-center gap-1.5 text-xs font-bold text-emerald-700 dark:text-emerald-400 cursor-pointer">
                   <input
@@ -2032,89 +2046,53 @@ export default function FormulaEditorModal({
                     onChange={(e) => setApplyAllGroups(e.target.checked)}
                     className="accent-emerald-600"
                   />
-                  <span>Semua Grup & Mesin</span>
+                  <span>Semua Mesin</span>
                 </label>
               </div>
               {!applyAllGroups && (
-                <div className="space-y-2.5">
-                  <div>
-                    <div className="text-[10px] font-bold uppercase tracking-wider text-gray-500 mb-1">
-                      Per Grup Mesin ({selectedGroups.length} dipilih):
-                    </div>
-                    <div className="flex flex-wrap gap-1.5">
-                      {machineGroups.map((grp) => {
-                        const checked = selectedGroups.includes(grp.group_name);
+                <div className="space-y-1.5">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-[10px] font-bold uppercase tracking-wider text-gray-500">
+                      Pilih Mesin ({selectedMachines.length} dipilih):
+                    </span>
+                    <input
+                      type="text"
+                      value={machineFilter}
+                      onChange={(e) => setMachineFilter(e.target.value)}
+                      placeholder="Cari mesin (DONPRO...)"
+                      className="w-44 text-[11px] rounded border border-stroke dark:border-gray-700 bg-white dark:bg-slate-900 px-2 py-0.5 text-black dark:text-white outline-none focus:border-primary"
+                    />
+                  </div>
+                  <div className="flex flex-wrap gap-1 max-h-28 overflow-y-auto">
+                    {simMachineOptions
+                      .filter((m) =>
+                        !machineFilter.trim() ||
+                        String(m.no).toLowerCase().includes(machineFilter.trim().toLowerCase())
+                      )
+                      .map((m) => {
+                        const checked = selectedMachines.includes(m.no);
                         return (
                           <button
-                            key={grp.group_name}
+                            key={m.no}
                             type="button"
                             onClick={() =>
-                              setSelectedGroups((prev) =>
-                                prev.includes(grp.group_name)
-                                  ? prev.filter((x) => x !== grp.group_name)
-                                  : [...prev, grp.group_name]
+                              setSelectedMachines((prev) =>
+                                prev.includes(m.no)
+                                  ? prev.filter((x) => x !== m.no)
+                                  : [...prev, m.no]
                               )
                             }
-                            className={`px-2.5 py-1 rounded-full text-[11px] font-bold border transition ${
+                            className={`px-2 py-0.5 rounded text-[10px] font-mono font-bold border transition ${
                               checked
-                                ? 'bg-primary text-white border-primary'
-                                : 'bg-white dark:bg-slate-900 text-gray-600 dark:text-gray-300 border-stroke dark:border-gray-700 hover:border-primary'
+                                ? 'bg-cyan-600 text-white border-cyan-600'
+                                : 'bg-white dark:bg-slate-900 text-gray-600 dark:text-gray-300 border-stroke dark:border-gray-700 hover:border-cyan-500'
                             }`}
                           >
                             {checked ? '✓ ' : '+ '}
-                            {grp.group_id ? `${grp.group_id} · ` : ''}{grp.group_name} ({grp.machine_count})
+                            {m.no}
                           </button>
                         );
                       })}
-                    </div>
-                  </div>
-
-                  <div className="pt-2 border-t border-stroke dark:border-strokedark space-y-1.5">
-                    <div className="flex items-center justify-between gap-2">
-                      <span className="text-[10px] font-bold uppercase tracking-wider text-gray-500">
-                        Atau Pilih Per Mesin Spesifik ({selectedMachines.length} dipilih):
-                      </span>
-                      <input
-                        type="text"
-                        value={machineFilter}
-                        onChange={(e) => setMachineFilter(e.target.value)}
-                        placeholder="Cari mesin (DA01, 1B...)"
-                        className="w-40 text-[11px] rounded border border-stroke dark:border-gray-700 bg-white dark:bg-slate-900 px-2 py-0.5 text-black dark:text-white outline-none focus:border-primary"
-                      />
-                    </div>
-                    <div className="flex flex-wrap gap-1 max-h-24 overflow-y-auto">
-                      {machineGroups
-                        .flatMap((g) => g.machines || [])
-                        .filter((m, idx, arr) => arr.findIndex((x) => x.machine_no === m.machine_no) === idx)
-                        .filter((m) =>
-                          !machineFilter.trim() ||
-                          String(m.machine_no).toLowerCase().includes(machineFilter.trim().toLowerCase())
-                        )
-                        .map((m) => {
-                          const checked = selectedMachines.includes(m.machine_no);
-                          return (
-                            <button
-                              key={m.machine_no}
-                              type="button"
-                              onClick={() =>
-                                setSelectedMachines((prev) =>
-                                  prev.includes(m.machine_no)
-                                    ? prev.filter((x) => x !== m.machine_no)
-                                    : [...prev, m.machine_no]
-                                )
-                              }
-                              className={`px-2 py-0.5 rounded text-[10px] font-mono font-bold border transition ${
-                                checked
-                                  ? 'bg-cyan-600 text-white border-cyan-600'
-                                  : 'bg-white dark:bg-slate-900 text-gray-600 dark:text-gray-300 border-stroke dark:border-gray-700 hover:border-cyan-500'
-                              }`}
-                            >
-                              {checked ? '✓ ' : '+ '}
-                              {m.machine_no}
-                            </button>
-                          );
-                        })}
-                    </div>
                   </div>
                 </div>
               )}

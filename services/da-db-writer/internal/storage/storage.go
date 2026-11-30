@@ -660,7 +660,7 @@ func (s *Storage) ensureScadaBatchAndSnapshot(ctx context.Context, assetID, batc
 		WHERE asset_id = $1 AND run_status = 'RUNNING' AND batch_no <> $2;
 	`, aid, bno)
 
-	// 3. Upsert current RUNNING batch_process_run for (asset_id, batch_no)
+	// 3. Upsert current batch_process_run for (asset_id, batch_no) — never revert COMPLETED back to RUNNING
 	progStr := strings.TrimSpace(programNo)
 	if progStr == "" {
 		progStr = "1"
@@ -669,7 +669,7 @@ func (s *Storage) ensureScadaBatchAndSnapshot(ctx context.Context, assetID, batc
 	_, err = s.scadaPool.Exec(ctx, `
 		WITH updated AS (
 			UPDATE batch_process_run
-			SET run_status = 'RUNNING',
+			SET run_status = CASE WHEN run_status = 'COMPLETED' THEN 'COMPLETED' ELSE 'RUNNING' END,
 			    recipe_code = COALESCE(NULLIF($3, ''), recipe_code),
 			    source_updated_at = NOW(),
 			    updated_at = NOW()
@@ -687,15 +687,64 @@ func (s *Storage) ensureScadaBatchAndSnapshot(ctx context.Context, assetID, batc
 		s.logger.Debug("Error upserting batch_process_run", "asset", aid, "batch", bno, "error", err)
 	}
 
-	// 4. Update asset_snapshot.batch_no & machine_state so :8788 UI shows active batch immediately
+	// 4. Update asset_snapshot.batch_no & machine_state (keep 'idle' if batch is already COMPLETED)
 	_, _ = s.scadaPool.Exec(ctx, `
 		UPDATE asset_snapshot
 		SET batch_no = $2,
-		    machine_state = 'running',
+		    machine_state = CASE
+		        WHEN EXISTS (SELECT 1 FROM batch_process_run WHERE asset_id = $1 AND batch_no = $2 AND run_status = 'COMPLETED')
+		        THEN 'idle'
+		        ELSE 'running'
+		    END,
 		    connected = TRUE,
 		    updated_at = NOW()
 		WHERE asset_id = $1;
 	`, aid, bno)
+}
+
+// markScadaBatchCompleted marks a finished batch as COMPLETED across pt_smm_scada (batch_process_run,
+// production_batch, asset_snapshot) and pt_smm_jetflow (batch_headers) when Program End is detected.
+func (s *Storage) markScadaBatchCompleted(ctx context.Context, assetID, batchNo string, endedAt time.Time) {
+	aid := strings.TrimSpace(assetID)
+	bno := strings.TrimSpace(batchNo)
+	if aid == "" || bno == "" || bno == "000000" {
+		return
+	}
+	if endedAt.IsZero() {
+		endedAt = time.Now()
+	}
+
+	_, _ = s.scadaPool.Exec(ctx, `
+		UPDATE batch_process_run
+		SET run_status = 'COMPLETED',
+		    ended_at = COALESCE(ended_at, $3),
+		    progress_percent = 100.00,
+		    source_updated_at = NOW(),
+		    updated_at = NOW()
+		WHERE asset_id = $1 AND batch_no = $2
+		  AND (run_status <> 'COMPLETED' OR ended_at IS NULL);
+	`, aid, bno, endedAt)
+
+	_, _ = s.scadaPool.Exec(ctx, `
+		UPDATE production_batch
+		SET batch_status = 'COMPLETED',
+		    updated_at = NOW()
+		WHERE batch_no = $1 AND batch_status <> 'COMPLETED';
+	`, bno)
+
+	_, _ = s.scadaPool.Exec(ctx, `
+		UPDATE asset_snapshot
+		SET machine_state = 'idle',
+		    progress_percent = 100.00,
+		    updated_at = NOW()
+		WHERE asset_id = $1;
+	`, aid)
+
+	_, _ = s.jetflowPool.Exec(ctx, `
+		UPDATE batch_headers
+		SET status = 'COMPLETED'
+		WHERE (batch_ref_no = $1 OR batch_no = $1) AND status <> 'COMPLETED';
+	`, bno)
 }
 
 // IngestStatus updates machine status across tables.
@@ -719,21 +768,34 @@ func (s *Storage) IngestStatus(ctx context.Context, p StatusPayload) error {
 	`
 	_, _ = s.jetflowPool.Exec(ctx, queryLive, p.MachineID, p.AssetID, now, p.ConnectionStatus, p.BatchNo, p.StepNo, p.ProgramNo)
 
-	// Update machine current_batch & step in machines table
+	// Update machine current_batch, step & live status in machines table
+	machineStatus := ""
+	if p.IsProgramEnd > 0 {
+		machineStatus = "IDLE"
+	} else if p.IsPaused > 0 {
+		machineStatus = "PAUSED"
+	} else if p.ConnectionStatus == "ONLINE" {
+		machineStatus = "RUNNING"
+	}
 	queryMachine := `
 		UPDATE machines
 		SET current_batch = COALESCE(NULLIF($1, ''), current_batch),
 		    current_step = CASE WHEN $2 > 0 THEN $2 ELSE current_step END,
 		    last_ping_time = $3,
-		    status = CASE WHEN $4 = 'ONLINE' THEN 'RUNNING' ELSE status END
+		    status = COALESCE(NULLIF($4, ''), status)
 		WHERE machine_no = $5;
 	`
-	_, _ = s.jetflowPool.Exec(ctx, queryMachine, p.BatchNo, p.StepNo, now, p.ConnectionStatus, p.MachineID)
+	_, _ = s.jetflowPool.Exec(ctx, queryMachine, p.BatchNo, p.StepNo, now, machineStatus, p.MachineID)
 
 	// Auto-register new batch in batch_headers (pt_smm_jetflow) and SCADA tables (pt_smm_scada)
 	s.ensureBatchHeader(ctx, p.MachineID, p.BatchNo, p.ProgramNo)
 	if p.ConnectionStatus == "ONLINE" {
 		s.ensureScadaBatchAndSnapshot(ctx, p.AssetID, p.BatchNo, p.ProgramNo)
+	}
+
+	// Mark batch COMPLETED immediately when STATUS.ACT reports Program End (0x0018=0x0600 or func_id=2)
+	if p.IsProgramEnd > 0 && p.AssetID != "" && p.BatchNo != "" {
+		s.markScadaBatchCompleted(ctx, p.AssetID, p.BatchNo, now)
 	}
 
 	// Update lightweight SCADA step & machine run-state tags from STATUS.ACT
@@ -938,6 +1000,41 @@ func mergeInterventionsIntoProgram(programRaw json.RawMessage, events []ActInter
 			targetStep["step_interventions"] = append(existingList, entry)
 			targetStep["has_intervention"] = true
 			changedAny = true
+
+			// On STEP_JUMP_BACK, also mark the destination step (to_step) as repeated
+			if ev.Type == "STEP_JUMP_BACK" && ev.ToStep > 0 {
+				for _, destStep := range steps {
+					if toIntVal(destStep["no"]) == ev.ToStep {
+						destIv, _ := destStep["step_interventions"].([]interface{})
+						dupDest := false
+						if len(destIv) > 0 {
+							if last, ok := destIv[len(destIv)-1].(map[string]interface{}); ok {
+								if last["type"] == "STEP_REPEATED" && toIntVal(last["from_step"]) == ev.FromStep && last["detected_at"] == ev.DetectedAt {
+									dupDest = true
+								}
+							}
+						}
+						if !dupDest {
+							destStep["step_interventions"] = append(destIv, map[string]interface{}{
+								"type":        "STEP_REPEATED",
+								"detected_at": ev.DetectedAt,
+								"from_step":   ev.FromStep,
+								"to_step":     ev.ToStep,
+								"alarm_code":  ev.AlarmCode,
+							})
+							prevRep := toIntVal(destStep["repeat_count"])
+							newRep := prevRep + 1
+							destStep["is_repeated"] = true
+							destStep["repeat_count"] = newRep
+							if curRun := toIntVal(destStep["run_count"]); curRun < newRep+1 {
+								destStep["run_count"] = newRep + 1
+							}
+							destStep["has_intervention"] = true
+						}
+						break
+					}
+				}
+			}
 			continue
 		}
 
@@ -1091,6 +1188,23 @@ func preserveProgramInterventions(existingProgramRaw, incomingProgramRaw json.Ra
 			incSt["has_intervention"] = true
 			mergedAny = true
 		}
+		if exRep := toIntVal(exSt["repeat_count"]); exRep > 0 {
+			incRep := toIntVal(incSt["repeat_count"])
+			if exRep > incRep {
+				incSt["is_repeated"] = true
+				incSt["repeat_count"] = exRep
+				if curRun := toIntVal(incSt["run_count"]); curRun < exRep+1 {
+					incSt["run_count"] = exRep + 1
+				}
+				mergedAny = true
+			}
+			if _, hasRuns := incSt["runs"]; !hasRuns {
+				if exRuns, ok := exSt["runs"]; ok {
+					incSt["runs"] = exRuns
+					mergedAny = true
+				}
+			}
+		}
 
 		// Index existing slots by slot number
 		exSlotsRaw, _ := exSt["slots"].([]interface{})
@@ -1157,6 +1271,46 @@ func preserveProgramInterventions(existingProgramRaw, incomingProgramRaw json.Ra
 	return json.RawMessage(outBytes), totalCount
 }
 
+func extractRepeatedSteps(programRaw json.RawMessage) ([]map[string]interface{}, int) {
+	if len(programRaw) == 0 {
+		return nil, 0
+	}
+	var steps []map[string]interface{}
+	if err := json.Unmarshal(programRaw, &steps); err != nil {
+		return nil, 0
+	}
+	var repeated []map[string]interface{}
+	totalRepeats := 0
+	for _, st := range steps {
+		repCnt := toIntVal(st["repeat_count"])
+		runCnt := toIntVal(st["run_count"])
+		if repCnt <= 0 && runCnt > 1 {
+			repCnt = runCnt - 1
+		}
+		if repCnt <= 0 {
+			continue
+		}
+		if runCnt <= repCnt {
+			runCnt = repCnt + 1
+		}
+		item := map[string]interface{}{
+			"step_no":      toIntVal(st["no"]),
+			"step_name":    fmt.Sprint(st["step"]),
+			"run_count":    runCnt,
+			"repeat_count": repCnt,
+		}
+		if actMin, ok := st["actual_min"]; ok {
+			item["total_actual_min"] = actMin
+		}
+		if runs, ok := st["runs"]; ok {
+			item["runs"] = runs
+		}
+		repeated = append(repeated, item)
+		totalRepeats += repCnt
+	}
+	return repeated, totalRepeats
+}
+
 // syncScadaBatchMetaAndInterventions updates batch_process_run.payload_json with program_code/program_name
 // and embeds operator intervention events directly inside program[].slots[].params[] ONLY when changes occur.
 func (s *Storage) syncScadaBatchMetaAndInterventions(ctx context.Context, p StatusPayload, now time.Time) {
@@ -1203,6 +1357,10 @@ func (s *Storage) syncScadaBatchMetaAndInterventions(ctx context.Context, p Stat
 			patch["program"] = updatedProg
 			patch["intervent_active"] = 1
 			patch["intervention_count"] = totalCount
+			if repSteps, totalRep := extractRepeatedSteps(updatedProg); totalRep > 0 {
+				patch["repeated_steps"] = repSteps
+				patch["total_step_repeats"] = totalRep
+			}
 			newInterventAdded = true
 		}
 	}
@@ -1410,6 +1568,10 @@ func (s *Storage) IngestBatchProgram(ctx context.Context, p BatchProgramPayload)
 	if preservedIvCount > 0 {
 		payloadObj["intervention_count"] = preservedIvCount
 	}
+	if repSteps, totalRep := extractRepeatedSteps(mergedProgram); totalRep > 0 {
+		payloadObj["repeated_steps"] = repSteps
+		payloadObj["total_step_repeats"] = totalRep
+	}
 	if len(p.OperatorTimeline) > 0 {
 		payloadObj["operator_timeline"] = p.OperatorTimeline
 	}
@@ -1453,6 +1615,11 @@ func (s *Storage) IngestBatchProgram(ctx context.Context, p BatchProgramPayload)
 		    updated_at = NOW()
 		WHERE asset_id = $1;
 	`, aid, progress)
+
+	// If PR<batch>.LOG indicates batch has ended, mark batch_process_run & production_batch COMPLETED
+	if p.BatchSummary != nil && p.BatchSummary.BatchEnded {
+		s.markScadaBatchCompleted(ctx, aid, bno, time.Now())
+	}
 
 	if p.CurrentStep > 0 {
 		s.upsertScadaStepTag(ctx, aid, p.CurrentStep, time.Now())

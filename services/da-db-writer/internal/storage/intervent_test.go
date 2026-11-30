@@ -8,6 +8,14 @@ import (
 func sampleProgramJSON() json.RawMessage {
 	return json.RawMessage(`[
 		{
+			"no": 25,
+			"sv": 50,
+			"min": 10,
+			"step": "Fill Level",
+			"func_id": 713,
+			"slots": []
+		},
+		{
 			"no": 28,
 			"sv": 60,
 			"min": 25,
@@ -103,19 +111,25 @@ func TestMergeAndPreserveInterventions(t *testing.T) {
 		},
 	}
 	prog2, cnt2, ch2 := mergeInterventionsIntoProgram(progDup, ev2)
-	if !ch2 || cnt2 != 4 {
-		t.Fatalf("expected changed=true count=4, got changed=%v count=%d", ch2, cnt2)
+	// 2 on Temperature MA + 1 on Time MA + 1 STEP_JUMP_BACK on step 28 + 1 STEP_REPEATED on step 25 = 5
+	if !ch2 || cnt2 != 5 {
+		t.Fatalf("expected changed=true count=5, got changed=%v count=%d", ch2, cnt2)
 	}
 
-	// Verify structure inside program[0]
+	// Verify structure inside program[0] (step 25 repeated) and program[1] (step 28)
 	var steps []map[string]interface{}
 	if err := json.Unmarshal(prog2, &steps); err != nil {
 		t.Fatalf("unmarshal updated program: %v", err)
 	}
-	if steps[0]["has_intervention"] != true {
+	step25 := steps[0]
+	step28 := steps[1]
+	if step25["is_repeated"] != true || toIntVal(step25["repeat_count"]) != 1 || toIntVal(step25["run_count"]) != 2 {
+		t.Fatalf("expected step 25 repeated (repeat_count=1, run_count=2), got %+v", step25)
+	}
+	if step28["has_intervention"] != true {
 		t.Fatalf("expected has_intervention=true on step 28")
 	}
-	slots := steps[0]["slots"].([]interface{})
+	slots := step28["slots"].([]interface{})
 	params := slots[0].(map[string]interface{})["params"].([]interface{})
 	tempParam := params[0].(map[string]interface{})
 	gradParam := params[1].(map[string]interface{})
@@ -134,15 +148,19 @@ func TestMergeAndPreserveInterventions(t *testing.T) {
 		t.Fatalf("expected Time MA actual_value='30 min', got %v", timeParam["actual_value"])
 	}
 
-	// 4. Preserve interventions when IngestBatchProgram sends fresh program JSON
+	repSteps, totalRep := extractRepeatedSteps(prog2)
+	if totalRep != 1 || len(repSteps) != 1 || toIntVal(repSteps[0]["step_no"]) != 25 {
+		t.Fatalf("expected 1 repeated step (step 25), got totalRep=%d repSteps=%+v", totalRep, repSteps)
+	}
+
+	// 4. Preserve interventions & repeated step metadata when IngestBatchProgram sends fresh program JSON
 	fresh := sampleProgramJSON()
 	preserved, preservedCnt := preserveProgramInterventions(prog2, fresh)
-	if preservedCnt != 4 {
-		t.Fatalf("expected preserved count=4, got %d", preservedCnt)
+	if preservedCnt != 5 {
+		t.Fatalf("expected preserved count=5, got %d", preservedCnt)
 	}
-	var pSteps []map[string]interface{}
-	_ = json.Unmarshal(preserved, &pSteps)
-	if pSteps[0]["has_intervention"] != true {
-		t.Fatalf("expected preserved has_intervention=true")
+	pRep, pTotalRep := extractRepeatedSteps(preserved)
+	if pTotalRep != 1 || len(pRep) != 1 {
+		t.Fatalf("expected preserved repeated steps=1, got %d", pTotalRep)
 	}
 }

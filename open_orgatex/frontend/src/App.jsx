@@ -4,20 +4,48 @@ import DefaultLayout from './layout/DefaultLayout';
 import ErrorBoundary from './components/UI/ErrorBoundary';
 import NotFound from './components/UI/NotFound';
 
-const Dashboard = lazy(() => import('./pages/Dashboard'));
-const Machines = lazy(() => import('./pages/Machines'));
-const Recipes = lazy(() => import('./pages/Recipes'));
-const Programs = lazy(() => import('./pages/Programs'));
-const Formulas = lazy(() => import('./pages/Formulas'));
-const FunctionFormulas = lazy(() => import('./pages/FunctionFormulas'));
-const KanbanView = lazy(() => import('./pages/Planning/KanbanView'));
-const CalendarView = lazy(() => import('./pages/Planning/CalendarView'));
-const BatchListView = lazy(() => import('./pages/Planning/BatchListView'));
-const FtpManager = lazy(() => import('./pages/Ftp/FtpManager'));
-const FtpHealthMonitor = lazy(() => import('./pages/Ftp/FtpHealthMonitor'));
-const Logs = lazy(() => import('./pages/Logs'));
-const Alarms = lazy(() => import('./pages/Alarms'));
-const TagMapping = lazy(() => import('./pages/TagMapping'));
+function lazyWithRetry(importer) {
+  return lazy(() =>
+    importer().catch((err) => {
+      const msg = String(err?.message || err || '');
+      const isChunkErr =
+        msg.includes('Failed to fetch dynamically imported module') ||
+        msg.includes('Importing a module script failed') ||
+        msg.includes('Loading chunk') ||
+        err?.name === 'ChunkLoadError';
+      if (isChunkErr) {
+        try {
+          const key = 'orgatex_chunk_reload_at';
+          const last = Number(sessionStorage.getItem(key) || 0);
+          if (Date.now() - last > 10000) {
+            sessionStorage.setItem(key, String(Date.now()));
+            window.location.reload();
+            return new Promise(() => {});
+          }
+        } catch {
+          window.location.reload();
+          return new Promise(() => {});
+        }
+      }
+      throw err;
+    })
+  );
+}
+
+const Dashboard = lazyWithRetry(() => import('./pages/Dashboard'));
+const Machines = lazyWithRetry(() => import('./pages/Machines'));
+const Recipes = lazyWithRetry(() => import('./pages/Recipes'));
+const Programs = lazyWithRetry(() => import('./pages/Programs'));
+const Formulas = lazyWithRetry(() => import('./pages/Formulas'));
+const FunctionFormulas = lazyWithRetry(() => import('./pages/FunctionFormulas'));
+const KanbanView = lazyWithRetry(() => import('./pages/Planning/KanbanView'));
+const CalendarView = lazyWithRetry(() => import('./pages/Planning/CalendarView'));
+const BatchListView = lazyWithRetry(() => import('./pages/Planning/BatchListView'));
+const FtpManager = lazyWithRetry(() => import('./pages/Ftp/FtpManager'));
+const FtpHealthMonitor = lazyWithRetry(() => import('./pages/Ftp/FtpHealthMonitor'));
+const Logs = lazyWithRetry(() => import('./pages/Logs'));
+const Alarms = lazyWithRetry(() => import('./pages/Alarms'));
+const TagMapping = lazyWithRetry(() => import('./pages/TagMapping'));
 
 function PageLoader() {
   return (
