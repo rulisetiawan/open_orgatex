@@ -283,7 +283,7 @@ export default function MatrixParameterPanel({
                             )}
                             {choices.map((c) => (
                               <option key={c.value} value={c.value}>
-                                {c.label} ({c.value})
+                                {c.label || c.text || `Opsi ${c.value}`} ({c.value})
                               </option>
                             ))}
                           </select>

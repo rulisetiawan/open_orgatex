@@ -958,8 +958,8 @@ export default function ProgramMatrix() {
               </div>
             </div>
 
-            {/* 2D Scrollable Matrix (All 6 rows clearly visible) */}
-            <div className="overflow-x-auto p-3 bg-slate-50/70 dark:bg-[#0b131e]">
+            {/* 2D Scrollable Matrix (All 6 rows clearly visible, px-0 so sticky left-0 sits flush at x=0) */}
+            <div className="overflow-x-auto py-2 px-0 bg-slate-50/70 dark:bg-[#0b131e]">
               <table className="border-collapse min-w-full">
                 <tbody>
                   {resourceRows.map((row) => {
@@ -979,7 +979,7 @@ export default function ProgramMatrix() {
                         {/* Sticky Left Resource Header (100% opaque + z-20 so scrolled cells never bleed through) */}
                         <th
                           scope="row"
-                          className={`sticky left-0 z-20 w-44 min-w-[176px] border border-stroke dark:border-strokedark px-2.5 py-2 text-left align-middle shadow-[4px_0_8px_-2px_rgba(0,0,0,0.08)] ${
+                          className={`sticky left-0 z-30 w-44 min-w-[176px] border border-stroke dark:border-strokedark px-2.5 py-2 text-left align-middle shadow-[4px_0_8px_-2px_rgba(0,0,0,0.08)] ${
                             row.isMain
                               ? 'bg-emerald-100 dark:bg-emerald-950 border-t-2 border-t-emerald-500'
                               : 'bg-slate-100 dark:bg-slate-900'
@@ -1162,7 +1162,7 @@ export default function ProgramMatrix() {
 
                   {/* Step Number Footer Row */}
                   <tr>
-                    <th className="sticky left-0 z-20 border border-stroke dark:border-strokedark bg-slate-200 dark:bg-slate-800 px-2.5 py-1.5 text-[10px] font-extrabold text-gray-700 dark:text-gray-200 text-left shadow-[4px_0_8px_-2px_rgba(0,0,0,0.08)]">
+                    <th className="sticky left-0 z-30 border border-stroke dark:border-strokedark bg-slate-200 dark:bg-slate-800 px-2.5 py-1.5 text-[10px] font-extrabold text-gray-700 dark:text-gray-200 text-left shadow-[4px_0_8px_-2px_rgba(0,0,0,0.08)]">
                       LANGKAH / STEP
                     </th>
                     {steps.map((step, stepIdx) => {

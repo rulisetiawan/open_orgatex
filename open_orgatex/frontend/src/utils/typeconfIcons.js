@@ -211,7 +211,8 @@ export function getCompactParamBadge(fn, funcDef, parametersMap = {}, textChoice
     if (firstDef?.scale?.mode === 16) {
       const tg = firstDef.scale2?.text_group ?? firstDef.scale?.text_table_id;
       const choice = (textChoices[String(tg)] || []).find((c) => Number(c.value) === Number(params[0]));
-      if (choice?.label) return choice.label.slice(0, 10);
+      const choiceLabel = choice?.label || choice?.text;
+      if (choiceLabel) return choiceLabel.slice(0, 10);
     }
     const unit = firstDef?.unit ? ` ${firstDef.unit}` : '';
     return `${params[0]}${unit}`.trim();
