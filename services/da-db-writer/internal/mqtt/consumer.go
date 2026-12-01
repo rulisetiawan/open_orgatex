@@ -333,6 +333,18 @@ func (c *Consumer) processEvent(workerID int, rm rawMessage) {
 		if err := c.storage.IngestAlarms(wCtx, p); err != nil {
 			c.logger.Error("Failed to ingest alarms", "worker", workerID, "asset", p.AssetID, "error", err)
 		}
+
+	case "machine_config":
+		var p storage.MachineConfigPayload
+		if err := json.Unmarshal(rm.payload, &p); err != nil {
+			c.logger.Debug("Unmarshal machine_config failed", "topic", rm.topic, "error", err)
+			return
+		}
+		if err := c.storage.IngestMachineConfig(wCtx, p); err != nil {
+			c.logger.Error("Failed to ingest machine_config", "worker", workerID, "machine", p.MachineNo, "error", err)
+		} else {
+			c.logger.Info("Machine config synced to pt_smm_jetflow", "machine", p.MachineNo, "asset", p.AssetID, "capacity_kg", p.CapacityKg)
+		}
 	}
 }
 

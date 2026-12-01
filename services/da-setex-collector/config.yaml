@@ -29,11 +29,11 @@ pilot_machine:
   config_base_dir: "WORKSPACE_PROGRAM_MESIN" # Otomatis mencari MESIN_10B/02_CONFIG_SIAP_PAKAI
   
   objects:
-    enable_iw_1025: true      # Sensor PV (up to 200 words)
-    enable_set_1009: true     # Recipe Setpoint SV (40 words)
-    enable_act_1010: true     # Loop Actuals PV (20 words)
-    enable_batch_1035: true   # Water/Steam Totalizer (10 DWORDs)
-    enable_function_6: true   # Active Step Function
+    enable_iw_1025: true      # Sensor PV (filtered to core process tags)
+    enable_set_1009: false    # Nonaktif: kurangi beban DB
+    enable_act_1010: false    # Nonaktif: kurangi beban DB
+    enable_batch_1035: false  # Nonaktif: totalizer batch diambil dari PR.LOG
+    enable_function_6: false  # Nonaktif: recipe function diambil dari PRG/PR.LOG
     enable_status_act: false  # NONAKTIF: Matikan penarikan file STATUS.ACT via FTP
   
   # Polling Intervals

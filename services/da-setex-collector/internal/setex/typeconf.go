@@ -126,12 +126,21 @@ type FunctionConfig struct {
 
 // MachineProfile holds controller profile from machine_profile.json.
 type MachineProfile struct {
-	MachineNo      string  `json:"machine_no"`
-	FolderName     string  `json:"folder_name"`
-	ControllerType string  `json:"controller_type"`
-	IPAddress      string  `json:"ip_address"`
-	AssetID        string  `json:"asset_id"`
-	MaxTempC       float64 `json:"max_temp_c"`
+	MachineNo          string          `json:"machine_no"`
+	FolderName         string          `json:"folder_name"`
+	ControllerType     string          `json:"controller_type"`
+	IPAddress          string          `json:"ip_address"`
+	AssetID            string          `json:"asset_id"`
+	MaxTempC           float64         `json:"max_temp_c"`
+	MinLoadKg          float64         `json:"min_load_kg"`
+	CapacityKg         float64         `json:"capacity_kg"`
+	MinFillL           float64         `json:"min_fill_l"`
+	MaxFillL           float64         `json:"max_fill_l"`
+	MinLiquorRatio     float64         `json:"min_liquor_ratio"`
+	MaxLiquorRatio     float64         `json:"max_liquor_ratio"`
+	MaxDiffPressureBar float64         `json:"max_diff_pressure_bar"`
+	HasStockTank       bool            `json:"has_stock_tank"`
+	Tanks              json.RawMessage `json:"tanks"`
 }
 
 // MachineConfigBundle holds the complete loaded configuration for a machine.

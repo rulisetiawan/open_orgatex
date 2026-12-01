@@ -42,6 +42,24 @@ type StatusPayload struct {
 	ProgramNo        string    `json:"program_no"`
 }
 
+type MachineConfigPayload struct {
+	Timestamp          time.Time       `json:"timestamp"`
+	MachineNo          string          `json:"machine_no"`
+	AssetID            string          `json:"asset_id"`
+	ControllerType     string          `json:"controller_type"`
+	CapacityKg         float64         `json:"capacity_kg"`
+	MinLoadKg          float64         `json:"min_load_kg"`
+	MinFillL           float64         `json:"min_fill_l"`
+	MaxFillL           float64         `json:"max_fill_l"`
+	MinLiquorRatio     float64         `json:"min_liquor_ratio"`
+	MaxLiquorRatio     float64         `json:"max_liquor_ratio"`
+	MaxTempC           float64         `json:"max_temp_c"`
+	MaxDiffPressureBar float64         `json:"max_diff_pressure_bar"`
+	HasStockTank       bool            `json:"has_stock_tank"`
+	TanksJSON          json.RawMessage `json:"tanks_json"`
+	ConfigHash         string          `json:"config_hash"`
+}
+
 func NewPublisher(brokerURL, clientID, user, pass string, logger *slog.Logger) (*Publisher, error) {
 	opts := paho.NewClientOptions()
 	opts.AddBroker(brokerURL)
@@ -96,6 +114,19 @@ func (p *Publisher) PublishStatus(topic string, payload StatusPayload) error {
 	token := p.client.Publish(topic, 1, true, bytes)
 	if token.Wait() && token.Error() != nil {
 		return fmt.Errorf("publish status to topic %s: %w", topic, token.Error())
+	}
+	return nil
+}
+
+func (p *Publisher) PublishMachineConfig(topic string, payload MachineConfigPayload) error {
+	bytes, err := json.Marshal(payload)
+	if err != nil {
+		return fmt.Errorf("marshal machine config payload: %w", err)
+	}
+
+	token := p.client.Publish(topic, 1, true, bytes)
+	if token.Wait() && token.Error() != nil {
+		return fmt.Errorf("publish machine config to topic %s: %w", topic, token.Error())
 	}
 	return nil
 }

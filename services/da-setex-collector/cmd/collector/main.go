@@ -2,6 +2,9 @@ package main
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
+	"encoding/json"
 	"fmt"
 	"log/slog"
 	"math"
@@ -240,6 +243,7 @@ func runMachineCollector(ctx context.Context, mCfg config.PilotMachineConfig, gl
 			"parameters", len(bundle.Parameters),
 			"functions", len(bundle.Functions),
 		)
+		publishMachineConfigOnce(mCfg, bundle, globalCfg, mqttPub, logger)
 	}
 
 	tcpClient := setex.NewTCPClient(mCfg.ControllerIP, mCfg.TCPPort, 2500*time.Millisecond)
@@ -365,8 +369,8 @@ func runMachineCollector(ctx context.Context, mCfg config.PilotMachineConfig, gl
 							if tagName == "" {
 								tagName = fmt.Sprintf("SMM.%s.IW_%d_PV", mCfg.AssetID, regNum)
 							}
-							if regNum == 70 && strings.HasSuffix(tagName, "_ALARM") {
-								tagName = strings.TrimSuffix(tagName, "_ALARM") + "_ALM"
+							if !isAllowedIWTag(tagName) {
+								continue
 							}
 							if regNum == 1 {
 								currentTempPV = calibrated
@@ -585,6 +589,107 @@ func runMachineCollector(ctx context.Context, mCfg config.PilotMachineConfig, gl
 				)
 			}
 		}
+	}
+}
+
+var allowedIWSuffixes = []string{
+	".MAIN_TANK.TEMPERATURE_PV",
+	".MAIN_TANK.LEVEL_PV",
+	".MAIN_TANK.QUANTITY_L_PV",
+	".SERVICE_TANK.LEVEL_PV",
+	".SERVICE_TANK.LEVEL_L_PV",
+	".DOSING_TANK_01.LEVEL_PV",
+	".DOSING_TANK_01.LEVEL_L_PV",
+	".DOSING_TANK_02.LEVEL_PV",
+	".DOSING_TANK_02.LEVEL_L_PV",
+	".ADDITION_TANK.LEVEL_PV",
+	".ADDITION_TANK.LEVEL_L_PV",
+	".MAIN_TANK.CONDUCTIVITY_PV",
+	".WATER_INLET.FLOW_PV",
+}
+
+func isAllowedIWTag(tagName string) bool {
+	upper := strings.ToUpper(strings.TrimSpace(tagName))
+	for _, suffix := range allowedIWSuffixes {
+		if strings.HasSuffix(upper, suffix) {
+			return true
+		}
+	}
+	return false
+}
+
+func publishMachineConfigOnce(
+	mCfg config.PilotMachineConfig,
+	bundle *setex.MachineConfigBundle,
+	globalCfg *config.Config,
+	mqttPub *mqtt.Publisher,
+	logger *slog.Logger,
+) {
+	if bundle == nil || bundle.Profile == nil {
+		return
+	}
+	prof := bundle.Profile
+	tanksRaw := prof.Tanks
+	if len(tanksRaw) == 0 {
+		tanksRaw = json.RawMessage(`{}`)
+	}
+
+	payload := mqtt.MachineConfigPayload{
+		Timestamp:          time.Now().UTC(),
+		MachineNo:          mCfg.MachineID,
+		AssetID:            mCfg.AssetID,
+		ControllerType:     prof.ControllerType,
+		CapacityKg:         prof.CapacityKg,
+		MinLoadKg:          prof.MinLoadKg,
+		MinFillL:           prof.MinFillL,
+		MaxFillL:           prof.MaxFillL,
+		MinLiquorRatio:     prof.MinLiquorRatio,
+		MaxLiquorRatio:     prof.MaxLiquorRatio,
+		MaxTempC:           prof.MaxTempC,
+		MaxDiffPressureBar: prof.MaxDiffPressureBar,
+		HasStockTank:       prof.HasStockTank,
+		TanksJSON:          tanksRaw,
+	}
+
+	hashBytes, err := json.Marshal(struct {
+		MachineNo          string          `json:"machine_no"`
+		AssetID            string          `json:"asset_id"`
+		ControllerType     string          `json:"controller_type"`
+		CapacityKg         float64         `json:"capacity_kg"`
+		MinLoadKg          float64         `json:"min_load_kg"`
+		MinFillL           float64         `json:"min_fill_l"`
+		MaxFillL           float64         `json:"max_fill_l"`
+		MinLiquorRatio     float64         `json:"min_liquor_ratio"`
+		MaxLiquorRatio     float64         `json:"max_liquor_ratio"`
+		MaxTempC           float64         `json:"max_temp_c"`
+		MaxDiffPressureBar float64         `json:"max_diff_pressure_bar"`
+		HasStockTank       bool            `json:"has_stock_tank"`
+		TanksJSON          json.RawMessage `json:"tanks_json"`
+	}{
+		MachineNo:          payload.MachineNo,
+		AssetID:            payload.AssetID,
+		ControllerType:     payload.ControllerType,
+		CapacityKg:         payload.CapacityKg,
+		MinLoadKg:          payload.MinLoadKg,
+		MinFillL:           payload.MinFillL,
+		MaxFillL:           payload.MaxFillL,
+		MinLiquorRatio:     payload.MinLiquorRatio,
+		MaxLiquorRatio:     payload.MaxLiquorRatio,
+		MaxTempC:           payload.MaxTempC,
+		MaxDiffPressureBar: payload.MaxDiffPressureBar,
+		HasStockTank:       payload.HasStockTank,
+		TanksJSON:          payload.TanksJSON,
+	})
+	if err == nil {
+		sum := sha256.Sum256(hashBytes)
+		payload.ConfigHash = hex.EncodeToString(sum[:])
+	}
+
+	topic := fmt.Sprintf("%s/%s/machine_config", globalCfg.EMQX.TopicTelemetryPrefix, mCfg.AssetID)
+	if err := mqttPub.PublishMachineConfig(topic, payload); err != nil {
+		logger.Warn("Failed to publish machine_config to EMQX", "machine", mCfg.MachineID, "error", err)
+	} else {
+		logger.Info("Published machine_config once", "machine", mCfg.MachineID, "asset_id", mCfg.AssetID, "capacity_kg", prof.CapacityKg)
 	}
 }
 

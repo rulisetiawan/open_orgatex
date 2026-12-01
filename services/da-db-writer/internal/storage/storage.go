@@ -186,6 +186,24 @@ type AlarmsPayload struct {
 	Alarms    []AlarmItem `json:"alarms"`
 }
 
+type MachineConfigPayload struct {
+	Timestamp          time.Time       `json:"timestamp"`
+	MachineNo          string          `json:"machine_no"`
+	AssetID            string          `json:"asset_id"`
+	ControllerType     string          `json:"controller_type"`
+	CapacityKg         float64         `json:"capacity_kg"`
+	MinLoadKg          float64         `json:"min_load_kg"`
+	MinFillL           float64         `json:"min_fill_l"`
+	MaxFillL           float64         `json:"max_fill_l"`
+	MinLiquorRatio     float64         `json:"min_liquor_ratio"`
+	MaxLiquorRatio     float64         `json:"max_liquor_ratio"`
+	MaxTempC           float64         `json:"max_temp_c"`
+	MaxDiffPressureBar float64         `json:"max_diff_pressure_bar"`
+	HasStockTank       bool            `json:"has_stock_tank"`
+	TanksJSON          json.RawMessage `json:"tanks_json"`
+	ConfigHash         string          `json:"config_hash"`
+}
+
 func NewStorage(ctx context.Context, jetflowURL, scadaURL string, maxConns, minConns int32, logger *slog.Logger) (*Storage, error) {
 	jfCfg, err := pgxpool.ParseConfig(jetflowURL)
 	if err != nil {
@@ -226,6 +244,77 @@ func NewStorage(ctx context.Context, jetflowURL, scadaURL string, maxConns, minC
 		scadaPool:   scadaPool,
 		logger:      logger,
 	}, nil
+}
+
+// ensureMachineConfigTable creates pt_smm_jetflow.machine_config if it does not exist.
+func (s *Storage) ensureMachineConfigTable(ctx context.Context) error {
+	_, err := s.jetflowPool.Exec(ctx, `
+		CREATE TABLE IF NOT EXISTS machine_config (
+			machine_no            VARCHAR(50) PRIMARY KEY,
+			asset_id              VARCHAR(50) UNIQUE NOT NULL,
+			controller_type       VARCHAR(100),
+			capacity_kg           DOUBLE PRECISION,
+			min_load_kg           DOUBLE PRECISION,
+			min_fill_l            DOUBLE PRECISION,
+			max_fill_l            DOUBLE PRECISION,
+			min_liquor_ratio      DOUBLE PRECISION,
+			max_liquor_ratio      DOUBLE PRECISION,
+			max_temp_c            DOUBLE PRECISION,
+			max_diff_pressure_bar DOUBLE PRECISION,
+			has_stock_tank        BOOLEAN DEFAULT FALSE,
+			tanks_json            JSONB DEFAULT '{}'::jsonb,
+			config_hash           VARCHAR(64),
+			updated_at            TIMESTAMPTZ NOT NULL DEFAULT NOW()
+		);
+	`)
+	return err
+}
+
+// IngestMachineConfig upserts static machine capacity & tank limits into pt_smm_jetflow.machine_config.
+func (s *Storage) IngestMachineConfig(ctx context.Context, p MachineConfigPayload) error {
+	mNo := strings.TrimSpace(p.MachineNo)
+	aid := strings.TrimSpace(p.AssetID)
+	if mNo == "" || aid == "" {
+		return nil
+	}
+	if err := s.ensureMachineConfigTable(ctx); err != nil {
+		return fmt.Errorf("ensure machine_config table: %w", err)
+	}
+
+	tanks := p.TanksJSON
+	if len(tanks) == 0 {
+		tanks = json.RawMessage(`{}`)
+	}
+
+	_, err := s.jetflowPool.Exec(ctx, `
+		INSERT INTO machine_config (
+			machine_no, asset_id, controller_type,
+			capacity_kg, min_load_kg, min_fill_l, max_fill_l,
+			min_liquor_ratio, max_liquor_ratio, max_temp_c, max_diff_pressure_bar,
+			has_stock_tank, tanks_json, config_hash, updated_at
+		)
+		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13::jsonb, $14, NOW())
+		ON CONFLICT (machine_no) DO UPDATE SET
+			asset_id = EXCLUDED.asset_id,
+			controller_type = EXCLUDED.controller_type,
+			capacity_kg = EXCLUDED.capacity_kg,
+			min_load_kg = EXCLUDED.min_load_kg,
+			min_fill_l = EXCLUDED.min_fill_l,
+			max_fill_l = EXCLUDED.max_fill_l,
+			min_liquor_ratio = EXCLUDED.min_liquor_ratio,
+			max_liquor_ratio = EXCLUDED.max_liquor_ratio,
+			max_temp_c = EXCLUDED.max_temp_c,
+			max_diff_pressure_bar = EXCLUDED.max_diff_pressure_bar,
+			has_stock_tank = EXCLUDED.has_stock_tank,
+			tanks_json = EXCLUDED.tanks_json,
+			config_hash = EXCLUDED.config_hash,
+			updated_at = NOW()
+		WHERE machine_config.config_hash IS DISTINCT FROM EXCLUDED.config_hash;
+	`, mNo, aid, p.ControllerType,
+		p.CapacityKg, p.MinLoadKg, p.MinFillL, p.MaxFillL,
+		p.MinLiquorRatio, p.MaxLiquorRatio, p.MaxTempC, p.MaxDiffPressureBar,
+		p.HasStockTank, string(tanks), p.ConfigHash)
+	return err
 }
 
 // IngestTelemetry processes multi-object telemetry payload into live, SCADA, and historian tables.
@@ -478,8 +567,7 @@ func (s *Storage) IngestTelemetryBatch(ctx context.Context, payloads []Telemetry
 		SET current_temp = $1,
 		    current_batch = COALESCE(NULLIF($2, ''), current_batch),
 		    current_step = CASE WHEN $3 > 0 THEN $3 ELSE current_step END,
-		    last_ping_time = $4,
-		    status = 'RUNNING'
+		    last_ping_time = $4
 		WHERE machine_no = $5;
 	`
 
@@ -1750,24 +1838,33 @@ func (s *Storage) persistBatchAuditToJetflow(ctx context.Context, p BatchProgram
 	}
 }
 
-// IngestAlarms stores parsed alarm records into datalog_alarms.
+// IngestAlarms stores parsed alarm records into datalog_alarms and updates cleared_at when alarms clear.
 func (s *Storage) IngestAlarms(ctx context.Context, p AlarmsPayload) error {
 	if len(p.Alarms) == 0 {
 		return nil
 	}
 
-	query := `
-		INSERT INTO datalog_alarms 
-		(batch_ref_no, machine_no, alarm_timestamp, alarm_code, alarm_text, step_no, operator_id, severity, cleared_at)
-		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)
-		ON CONFLICT DO NOTHING;
-	`
 	batch := &pgx.Batch{}
 	for _, a := range p.Alarms {
-		batch.Queue(query,
-			a.BatchRefNo, a.MachineNo, a.AlarmTimestamp,
-			a.AlarmCode, a.AlarmText, a.StepNo, a.OperatorID, a.Severity, a.ClearedAt,
-		)
+		batch.Queue(`
+			INSERT INTO datalog_alarms 
+			(batch_ref_no, machine_no, alarm_timestamp, alarm_code, alarm_text, step_no, operator_id, severity, cleared_at)
+			SELECT $1, $2, $3, $4, $5, $6, $7, $8, $9
+			WHERE NOT EXISTS (
+				SELECT 1 FROM datalog_alarms
+				WHERE batch_ref_no = $1 AND machine_no = $2 AND alarm_timestamp = $3 AND alarm_code = $4
+			);
+		`, a.BatchRefNo, a.MachineNo, a.AlarmTimestamp,
+			a.AlarmCode, a.AlarmText, a.StepNo, a.OperatorID, a.Severity, a.ClearedAt)
+
+		if a.ClearedAt != nil {
+			batch.Queue(`
+				UPDATE datalog_alarms
+				SET cleared_at = COALESCE(cleared_at, $5)
+				WHERE batch_ref_no = $1 AND machine_no = $2 AND alarm_timestamp = $3 AND alarm_code = $4
+				  AND cleared_at IS NULL;
+			`, a.BatchRefNo, a.MachineNo, a.AlarmTimestamp, a.AlarmCode, a.ClearedAt)
+		}
 	}
 
 	br := s.jetflowPool.SendBatch(ctx, batch)
