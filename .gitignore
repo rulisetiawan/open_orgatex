@@ -44,3 +44,6 @@ pnpm-debug.log*
 .DS_Store
 Thumbs.db
 desktop.ini
+
+# Runtime OrgaTEX binary mirror
+open_orgatex/backend/data/OT/

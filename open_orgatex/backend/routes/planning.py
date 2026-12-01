@@ -255,13 +255,12 @@ def sync_local_queue_files(batches_list: List[Dict[str, Any]]):
         print(f"Notice: local QUEUE.BTD / BATCH sync skipped: {e}")
 
 def _sync_planning_json(batches_list: List[Dict[str, Any]]):
-    """Keep local JSON backup and QUEUE.BTD files in sync."""
+    """Keep local JSON backup in sync without generating QUEUE.BTD/batch files on disk."""
     try:
         with open(PLANNING_PATH, "w", encoding="utf-8") as f:
             json.dump(batches_list, f, indent=2, ensure_ascii=False)
     except Exception:
         pass
-    sync_local_queue_files(batches_list)
 
 def _find_batch(db: Session, batch_id: str) -> Optional[BatchHeader]:
     clean_id = str(batch_id).strip()

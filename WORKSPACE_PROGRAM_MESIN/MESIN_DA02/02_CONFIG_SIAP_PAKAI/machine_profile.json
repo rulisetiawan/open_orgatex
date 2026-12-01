@@ -1,7 +1,7 @@
 {
-  "machine_no": "DONPRO",
-  "folder_name": "MESIN_DONPRO",
-  "ip_address": "",
+  "machine_no": "DA02",
+  "folder_name": "MESIN_DA02",
+  "ip_address": "172.16.120.44",
   "has_custom_hmi_config": true,
   "has_typeconf": true,
   "has_conftext": true,
@@ -26,11 +26,12 @@
     ]
   },
   "status": "ready",
-  "last_synced_at": "2026-11-28T11:25:34.287799",
+  "last_synced_at": "2026-12-01T03:08:20.852627",
   "files_in_hmi_dir": [
     "CONFTEXT.CNF",
     "FNLEGEND.CNF",
     "MACHCONF.CNF",
+    "PETUNJUK_DOWNLOAD_DARI_HMI.txt",
     "SC26.AWL",
     "TYPECONF.CNF",
     "TYPECONT.CNF",

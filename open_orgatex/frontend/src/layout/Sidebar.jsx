@@ -18,10 +18,12 @@ import {
   ShieldAlert,
   Calculator,
   Sliders,
+  LayoutGrid,
+  PanelLeftClose,
   X
 } from 'lucide-react';
 
-const Sidebar = ({ sidebarOpen, setSidebarOpen }) => {
+const Sidebar = ({ sidebarOpen, setSidebarOpen, desktopCollapsed = false, setDesktopCollapsed }) => {
   const location = useLocation();
   const { pathname } = location;
   const [ftpUnreadableCount, setFtpUnreadableCount] = useState(0);
@@ -92,7 +94,8 @@ const Sidebar = ({ sidebarOpen, setSidebarOpen }) => {
     {
       groupTitle: 'PROGRAM',
       items: [
-        { name: 'Program Studio', path: '/programs', icon: FileCode },
+        // { name: 'Program Studio', path: '/programs', icon: FileCode },
+        { name: 'Program (DA02/03)', path: '/programs-matrix', icon: LayoutGrid },
         { name: 'Formula', path: '/formulas', icon: Calculator },
       ]
     },
@@ -118,12 +121,13 @@ const Sidebar = ({ sidebarOpen, setSidebarOpen }) => {
 
       <aside
         aria-label="Navigasi Utama"
-        className={`fixed lg:static top-0 left-0 z-50 lg:z-30 flex h-screen w-72 flex-col overflow-y-hidden border-r border-stroke bg-white dark:border-strokedark dark:bg-[#0c1520] transition-transform duration-300 ease-in-out ${sidebarOpen ? 'translate-x-0 shadow-2xl' : '-translate-x-full lg:translate-x-0'
+        className={`fixed lg:static top-0 left-0 z-50 lg:z-30 flex h-screen flex-col overflow-y-hidden border-r border-stroke bg-white dark:border-strokedark dark:bg-[#0c1520] transition-all duration-300 ease-in-out ${sidebarOpen ? 'translate-x-0 shadow-2xl w-72' : '-translate-x-full lg:translate-x-0'
+          } ${desktopCollapsed ? 'lg:w-0 lg:min-w-0 lg:border-r-0 lg:overflow-hidden' : 'lg:w-72'
           }`}
       >
         {/* SIDEBAR HEADER */}
         <div className="flex items-center justify-between gap-3 px-6 py-4.5 border-b border-stroke dark:border-strokedark">
-          <NavLink to="/" className="flex items-center gap-3 group">
+          <NavLink to="/" className="flex items-center gap-3 group min-w-0">
             <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-primary text-white shadow-sm group-hover:scale-105 transition-transform">
               <Layers className="h-5 w-5" />
             </div>
@@ -131,17 +135,30 @@ const Sidebar = ({ sidebarOpen, setSidebarOpen }) => {
               <h1 className="text-sm font-bold tracking-tight text-black dark:text-white leading-tight">
                 SMM
               </h1>
-              <p className="text-[11px] text-body dark:text-bodydark font-medium">Digital Automation</p>
+              <p className="text-[11px] text-body dark:text-bodydark font-medium truncate">Digital Automation</p>
             </div>
           </NavLink>
-          <button
-            type="button"
-            onClick={() => setSidebarOpen(false)}
-            aria-label="Tutup navigasi"
-            className="lg:hidden p-1.5 rounded-lg text-body dark:text-bodydark hover:bg-gray dark:hover:bg-meta-4 transition"
-          >
-            <X className="h-4 w-4" />
-          </button>
+          <div className="flex items-center gap-1">
+            {setDesktopCollapsed && (
+              <button
+                type="button"
+                onClick={() => setDesktopCollapsed(true)}
+                aria-label="Tutup sidebar"
+                title="Tutup Sidebar"
+                className="hidden lg:flex p-1.5 rounded-lg text-body dark:text-bodydark hover:bg-gray dark:hover:bg-meta-4 transition"
+              >
+                <PanelLeftClose className="h-4 w-4" />
+              </button>
+            )}
+            <button
+              type="button"
+              onClick={() => setSidebarOpen(false)}
+              aria-label="Tutup navigasi"
+              className="lg:hidden p-1.5 rounded-lg text-body dark:text-bodydark hover:bg-gray dark:hover:bg-meta-4 transition"
+            >
+              <X className="h-4 w-4" />
+            </button>
+          </div>
         </div>
 
         {/* NAVIGATION GROUPS */}

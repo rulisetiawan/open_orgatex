@@ -36,6 +36,7 @@ const Dashboard = lazyWithRetry(() => import('./pages/Dashboard'));
 const Machines = lazyWithRetry(() => import('./pages/Machines'));
 const Recipes = lazyWithRetry(() => import('./pages/Recipes'));
 const Programs = lazyWithRetry(() => import('./pages/Programs'));
+const ProgramMatrix = lazyWithRetry(() => import('./pages/ProgramMatrix'));
 const Formulas = lazyWithRetry(() => import('./pages/Formulas'));
 const FunctionFormulas = lazyWithRetry(() => import('./pages/FunctionFormulas'));
 const KanbanView = lazyWithRetry(() => import('./pages/Planning/KanbanView'));
@@ -76,6 +77,7 @@ function App() {
               <Route path="/tag-mapping" element={<TagMapping />} />
               <Route path="/recipes" element={<Recipes />} />
               <Route path="/programs" element={<Programs />} />
+              <Route path="/programs-matrix" element={<ProgramMatrix />} />
               <Route path="/formulas" element={<Formulas />} />
               <Route path="/function-formulas" element={<FunctionFormulas />} />
               {/* Sementara dialihkan ke /programs agar tidak bingung */}

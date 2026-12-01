@@ -425,10 +425,6 @@ const KanbanView = () => {
     window.location.href = `${API_BASE}/export-zip/${batchId}`;
   };
 
-  const handleDownloadQueueZip = (machNo) => {
-    window.location.href = `${API_BASE}/export-queue/${machNo}`;
-  };
-
   const handleExecuteDispatch = async () => {
     if (!batchToDispatch) return;
     const machNo = batchToDispatch.machine_no;
@@ -944,17 +940,6 @@ const KanbanView = () => {
                         >
                           <Send className={`h-3 w-3 ${isBulkSending ? 'animate-spin' : ''}`} />
                           <span>Kirim HMI</span>
-                        </button>
-
-                        <button
-                          type="button"
-                          onClick={() => handleDownloadQueueZip(machNo)}
-                          disabled={items.length === 0}
-                          className="w-full flex items-center justify-center gap-1 py-1 px-2 rounded-md border border-stroke dark:border-strokedark bg-white dark:bg-boxdark hover:bg-gray-50 dark:hover:bg-meta-4 text-[10px] font-bold text-gray-600 dark:text-gray-300 disabled:opacity-40 transition leading-none"
-                          title="Unduh QUEUE.BTD"
-                        >
-                          <Download className="h-3 w-3" />
-                          <span>QUEUE</span>
                         </button>
                       </div>
                     </div>

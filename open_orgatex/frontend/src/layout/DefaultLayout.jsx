@@ -6,6 +6,7 @@ import { useTheme } from '../context/ThemeContext';
 
 const DefaultLayout = ({ children }) => {
   const [sidebarOpen, setSidebarOpen] = useState(false);
+  const [desktopCollapsed, setDesktopCollapsed] = useState(false);
   const { theme, toggleTheme } = useTheme();
   const location = useLocation();
 
@@ -20,7 +21,12 @@ const DefaultLayout = ({ children }) => {
 
       <div className="flex h-screen overflow-hidden">
         {/* Sidebar */}
-        <Sidebar sidebarOpen={sidebarOpen} setSidebarOpen={setSidebarOpen} />
+        <Sidebar
+          sidebarOpen={sidebarOpen}
+          setSidebarOpen={setSidebarOpen}
+          desktopCollapsed={desktopCollapsed}
+          setDesktopCollapsed={setDesktopCollapsed}
+        />
 
         {/* Content Area */}
         <div className="relative flex flex-1 flex-col overflow-y-auto overflow-x-hidden">
@@ -28,6 +34,8 @@ const DefaultLayout = ({ children }) => {
           <Header
             sidebarOpen={sidebarOpen}
             setSidebarOpen={setSidebarOpen}
+            desktopCollapsed={desktopCollapsed}
+            setDesktopCollapsed={setDesktopCollapsed}
             darkMode={theme === 'dark'}
             setDarkMode={toggleTheme}
           />

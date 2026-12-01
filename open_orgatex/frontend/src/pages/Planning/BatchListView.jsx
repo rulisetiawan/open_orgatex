@@ -386,16 +386,6 @@ const BatchListView = () => {
             <Download className="h-4 w-4" />
             Unduh Antrean Lengkap (ZIP)
           </button>
-          {selectedMachine !== 'SEMUA' && (
-            <button
-              onClick={() => window.open(`${API_BASE}/export-queue-btd/${selectedMachine}`, '_blank')}
-              className="flex items-center gap-2 bg-blue-600 hover:bg-blue-700 text-white text-xs font-semibold px-3 py-2 rounded shadow transition"
-              title={`Unduh langsung berkas biner QUEUE.BTD (12.288 byte) untuk mesin ${selectedMachine}`}
-            >
-              <FileText className="h-4 w-4" />
-              Unduh QUEUE.BTD ({selectedMachine})
-            </button>
-          )}
           <button
             onClick={() => navigate('/ftp')}
             className="flex items-center gap-2 bg-gray-100 hover:bg-gray-200 dark:bg-[#24303f] dark:hover:bg-[#2d3a4d] border border-stroke dark:border-gray-700 text-gray-700 dark:text-gray-200 text-xs px-3.5 py-2 rounded shadow-xs transition"

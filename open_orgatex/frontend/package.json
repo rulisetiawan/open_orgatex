@@ -9,21 +9,22 @@
     "preview": "vite preview"
   },
   "dependencies": {
-    "react": "^18.3.1",
-    "react-dom": "^18.3.1",
-    "react-router-dom": "^6.26.2",
-    "apexcharts": "^4.0.0",
-    "react-apexcharts": "^1.7.0",
-    "@hello-pangea/dnd": "^16.6.0",
-    "flatpickr": "^4.6.13",
-    "react-flatpickr": "^3.10.13",
     "@fullcalendar/core": "^6.1.15",
-    "@fullcalendar/react": "^6.1.15",
     "@fullcalendar/daygrid": "^6.1.15",
-    "@fullcalendar/timegrid": "^6.1.15",
     "@fullcalendar/interaction": "^6.1.15",
+    "@fullcalendar/react": "^6.1.15",
+    "@fullcalendar/timegrid": "^6.1.15",
+    "@hello-pangea/dnd": "^16.6.0",
+    "@phosphor-icons/react": "^2.1.10",
+    "apexcharts": "^4.0.0",
+    "axios": "^1.7.7",
+    "flatpickr": "^4.6.13",
     "lucide-react": "^0.441.0",
-    "axios": "^1.7.7"
+    "react": "^18.3.1",
+    "react-apexcharts": "^1.7.0",
+    "react-dom": "^18.3.1",
+    "react-flatpickr": "^3.10.13",
+    "react-router-dom": "^6.26.2"
   },
   "devDependencies": {
     "@types/react": "^18.3.5",

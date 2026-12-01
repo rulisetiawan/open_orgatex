@@ -245,10 +245,11 @@ def sync_all_batches_to_ftp(ftp_host: str = FTP_HOST, ftp_port: int = FTP_PORT) 
         if not prg_bytes or len(prg_bytes) < 65:
             prg_bytes = build_minimal_prg(prog_no, recipe_title)
 
-        # 3A. Simpan ke mirror LOKAL: open_orgatex/backend/data/OT/BATCH/<ref_no>/
+        # 3A. Simpan ke mirror LOKAL hanya untuk batch yang akan dikirim ke HMI (DA01)
         local_target_folder = os.path.join(LOCAL_BATCH_DIR, ref_no)
-        _safe_write_file(os.path.join(local_target_folder, "BATCHREF.REF"), batchref_bytes)
-        _safe_write_file(os.path.join(local_target_folder, prg_name), prg_bytes)
+        if mach_no == "DA01" and b_status != "PLANNING":
+            _safe_write_file(os.path.join(local_target_folder, "BATCHREF.REF"), batchref_bytes)
+            _safe_write_file(os.path.join(local_target_folder, prg_name), prg_bytes)
 
         status_item = {
             "batch_ref_no": ref_no,
@@ -366,12 +367,10 @@ def sync_all_batches_to_ftp(ftp_host: str = FTP_HOST, ftp_port: int = FTP_PORT) 
 
         q_bytes = generate_queue_btd(q_records, mach_code)
         if q_bytes:
-            # Simpan cermin lokal
-            local_mach_dir = os.path.join(LOCAL_DATA_DIR, "OT", "MACHINES", mach_code, "BATCHES")
-            _safe_write_file(os.path.join(local_mach_dir, "QUEUE.BTD"), q_bytes)
-
-            # Upload ke FTP Controller - HANYA UNTUK MESIN DA01
+            # Upload ke FTP Controller & simpan mirror lokal HANYA UNTUK MESIN DA01 yang dikirim ke HMI
             if ftp and mach_code == "DA01":
+                local_mach_dir = os.path.join(LOCAL_DATA_DIR, "OT", "MACHINES", mach_code, "BATCHES")
+                _safe_write_file(os.path.join(local_mach_dir, "QUEUE.BTD"), q_bytes)
                 try:
                     ftp_queue_dir = f"/Network/F/OT/MACHINES/{mach_code}/BATCHES"
                     try:

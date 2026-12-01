@@ -1,8 +1,8 @@
 import React, { useState, useEffect } from 'react';
-import { Menu, Sun, Moon, Clock } from 'lucide-react';
+import { Menu, Sun, Moon, Clock, PanelLeftClose, PanelLeftOpen } from 'lucide-react';
 import { useTheme } from '../context/ThemeContext';
 
-const Header = ({ sidebarOpen, setSidebarOpen, darkMode, setDarkMode }) => {
+const Header = ({ sidebarOpen, setSidebarOpen, desktopCollapsed, setDesktopCollapsed, darkMode, setDarkMode }) => {
   const { theme, toggleTheme } = useTheme();
   const [clock, setClock] = useState('');
   const [isOnline, setIsOnline] = useState(() =>
@@ -54,6 +54,24 @@ const Header = ({ sidebarOpen, setSidebarOpen, darkMode, setDarkMode }) => {
           >
             <Menu className="h-5 w-5 text-black dark:text-white" />
           </button>
+
+          {/* Desktop Sidebar Collapse/Expand Toggle */}
+          {setDesktopCollapsed && (
+            <button
+              type="button"
+              onClick={() => setDesktopCollapsed(!desktopCollapsed)}
+              aria-expanded={!desktopCollapsed}
+              aria-label={desktopCollapsed ? 'Buka Sidebar' : 'Tutup Sidebar'}
+              title={desktopCollapsed ? 'Tampilkan Sidebar' : 'Tutup Sidebar'}
+              className="hidden lg:flex items-center justify-center rounded-lg border border-stroke bg-white p-2 shadow-sm dark:border-strokedark dark:bg-meta-4 hover:border-primary hover:text-primary transition-colors text-black dark:text-white"
+            >
+              {desktopCollapsed ? (
+                <PanelLeftOpen className="h-4 w-4" />
+              ) : (
+                <PanelLeftClose className="h-4 w-4" />
+              )}
+            </button>
+          )}
 
           {/* Real-time Network Status Badge */}
           <div

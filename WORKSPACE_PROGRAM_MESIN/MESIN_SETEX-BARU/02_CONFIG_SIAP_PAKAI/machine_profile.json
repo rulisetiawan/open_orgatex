@@ -1,0 +1,28 @@
+{
+  "machine_no": "SETEX-BARU",
+  "folder_name": "MESIN_SETEX-BARU",
+  "controller_type": "SETEX SECOM 777 (Windows CE)",
+  "max_temp_c": 140.0,
+  "has_custom_hmi_config": false,
+  "status": "baseline_ready",
+  "ip_address": "172.16.120.44",
+  "has_typeconf": false,
+  "has_conftext": false,
+  "has_fnlegend": false,
+  "has_userconf": false,
+  "has_machconf": false,
+  "has_awl_plc_program": false,
+  "awl_files": [],
+  "config_sources": {
+    "program_recipes": "PROGRAMS/*.PRG",
+    "function_definitions": "baseline_typeconf",
+    "function_texts_alarms": [],
+    "custom_process_labels": null,
+    "machine_parameters": null,
+    "plc_execution_logic_only": []
+  },
+  "last_synced_at": "2026-12-01T03:04:32.874488",
+  "files_in_hmi_dir": [
+    "PETUNJUK_DOWNLOAD_DARI_HMI.txt"
+  ]
+}

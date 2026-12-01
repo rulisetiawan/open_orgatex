@@ -1,0 +1,1393 @@
+import React, { useState, useEffect, useMemo, useCallback } from 'react';
+import { useNavigate } from 'react-router-dom';
+import axios from 'axios';
+import {
+  Plus,
+  Save,
+  FileCode,
+  Search,
+  Copy,
+  Trash2,
+  Cpu,
+  CheckCircle2,
+  AlertTriangle,
+  LayoutGrid,
+  Download,
+  GripVertical,
+  ArrowLeft,
+  ArrowRight,
+  List,
+  X
+} from 'lucide-react';
+import typeconfFallback from '../data/typeconf_da02_da03.json';
+import { useToast } from '../context/ToastContext';
+import MatrixParameterPanel from '../components/Programs/MatrixParameterPanel';
+import {
+  getFunctionIconMeta,
+  buildDefaultParams,
+  getCompactParamBadge,
+  getOrderedResourceRows
+} from '../utils/typeconfIcons';
+
+const FOCUS_MACHINES = [
+  { code: 'DA02', label: 'Mesin DA02 (SETEX)' },
+  { code: 'DA03', label: 'Mesin DA03 (SETEX)' }
+];
+
+function createDefaultSteps() {
+  return [
+    {
+      step_no: 1,
+      label: 'Mulai Siklus Mesin',
+      functions: [{ function_id: 1, name: 'Program Start', column: 1, flags: 0, params: [], param_formulas: {} }]
+    },
+    {
+      step_no: 2,
+      label: 'Isi Air & Pompa',
+      functions: [
+        { function_id: 707, name: 'Fill Analog Level', column: 1, flags: 0, params: [1, 50, 0], param_formulas: {} },
+        { function_id: 760, name: 'Pump', column: 2, flags: 0, params: [80], param_formulas: {} }
+      ]
+    },
+    {
+      step_no: 3,
+      label: 'Kontrol Suhu',
+      functions: [
+        { function_id: 811, name: 'Temperature Control', column: 1, flags: 0, params: [60, 2, 30], param_formulas: {} }
+      ]
+    },
+    {
+      step_no: 4,
+      label: 'Selesai Siklus',
+      functions: [{ function_id: 2, name: 'Program End', column: 1, flags: 0, params: [], param_formulas: {} }]
+    }
+  ];
+}
+
+function reindexSteps(list) {
+  return (list || []).map((st, idx) => ({
+    ...st,
+    step_no: idx + 1
+  }));
+}
+
+export default function ProgramMatrix() {
+  const toast = useToast();
+  const navigate = useNavigate();
+
+  // View mode: 'LIST' (table list) | 'GRID' (2D matrix editor)
+  const [viewMode, setViewMode] = useState('LIST');
+  const [showCreateChoiceModal, setShowCreateChoiceModal] = useState(false);
+
+  // Machine & Program metadata
+  const [activeMachine, setActiveMachine] = useState('DA02');
+  const [programNo, setProgramNo] = useState('901');
+  const [programName, setProgramName] = useState('PROGRAM BARU DA02');
+  const [steps, setSteps] = useState(createDefaultSteps);
+
+  // Machine-specific TYPECONF state
+  const [machineFunctions, setMachineFunctions] = useState(typeconfFallback.functions || {});
+  const [machineParameters, setMachineParameters] = useState(typeconfFallback.parameters || {});
+  const [machineResources, setMachineResources] = useState(typeconfFallback.resources || {});
+  const [machineTextChoices, setMachineTextChoices] = useState(typeconfFallback.text_choices || {});
+  const [configLoading, setConfigLoading] = useState(false);
+
+  // Formulas & Saved Programs
+  const [availableFormulas, setAvailableFormulas] = useState([]);
+  const [activeMachineGroupName, setActiveMachineGroupName] = useState('');
+  const [programList, setProgramList] = useState([]);
+  const [programSearch, setProgramSearch] = useState('');
+
+  // Selection, Popup & Drag/Drop state
+  const [selectedCell, setSelectedCell] = useState({ stepIdx: 1, slotId: 1 });
+  const [isParamModalOpen, setIsParamModalOpen] = useState(false);
+  const [dragPayload, setDragPayload] = useState(null);
+  const [hoverTarget, setHoverTarget] = useState(null);
+
+  // Palette filter
+  const [paletteSlotFilter, setPaletteSlotFilter] = useState('ALL');
+  const [paletteSearch, setPaletteSearch] = useState('');
+
+  // Action states
+  const [isSaving, setIsSaving] = useState(false);
+  const [isCompiling, setIsCompiling] = useState(false);
+
+  // Fetch machine TYPECONF.CNF (DA02 / DA03)
+  useEffect(() => {
+    let cancelled = false;
+    const loadConfig = async () => {
+      setConfigLoading(true);
+      try {
+        const res = await axios.get(`/api/programs/machine-workspace/${activeMachine}/config`);
+        if (cancelled) return;
+        if (res.data?.functions && Object.keys(res.data.functions).length > 0) {
+          setMachineFunctions(res.data.functions);
+          setMachineParameters(res.data.parameters || typeconfFallback.parameters || {});
+          setMachineResources(
+            res.data.resources && Object.keys(res.data.resources).length > 0
+              ? res.data.resources
+              : (typeconfFallback.resources || {})
+          );
+          setMachineTextChoices(
+            res.data.text_choices && Object.keys(res.data.text_choices).length > 0
+              ? res.data.text_choices
+              : (typeconfFallback.text_choices || {})
+          );
+        }
+      } catch {
+        // Fallback already loaded from typeconf_da02_da03.json
+      } finally {
+        if (!cancelled) setConfigLoading(false);
+      }
+    };
+    loadConfig();
+    return () => {
+      cancelled = true;
+    };
+  }, [activeMachine]);
+
+  // Fetch formulas for active machine
+  useEffect(() => {
+    let cancelled = false;
+    axios
+      .get('/api/formulas/', { params: { machine_no: activeMachine } })
+      .then((res) => {
+        if (cancelled) return;
+        setAvailableFormulas(res.data?.formulas || []);
+        setActiveMachineGroupName(res.data?.machine_group || '');
+      })
+      .catch(() => {
+        if (!cancelled) setAvailableFormulas([]);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [activeMachine]);
+
+  // Fetch saved programs
+  const fetchProgramList = useCallback(async () => {
+    try {
+      const res = await axios.get('/api/programs/');
+      const all = Array.isArray(res.data) ? res.data : (res.data?.programs || []);
+      setProgramList(all);
+    } catch {
+      setProgramList([]);
+    }
+  }, []);
+
+  useEffect(() => {
+    fetchProgramList();
+  }, [fetchProgramList]);
+
+  // Filtered programs for DA02/DA03
+  const filteredPrograms = useMemo(() => {
+    const q = programSearch.trim().toLowerCase();
+    return programList.filter((p) => {
+      const mc = String(p.machine_code || '').toUpperCase().replace('MESIN_', '');
+      const matchMachine = mc === activeMachine || !mc;
+      if (!matchMachine) return false;
+      if (!q) return true;
+      return (
+        String(p.program_number || p.program_no || '').toLowerCase().includes(q) ||
+        String(p.name || p.program_name || '').toLowerCase().includes(q)
+      );
+    });
+  }, [programList, activeMachine, programSearch]);
+
+  // Ordered rows: Slot 6..2 on top, Slot 1 (main tank) at bottom
+  const resourceRows = useMemo(() => getOrderedResourceRows(machineResources), [machineResources]);
+
+  // Palette functions grouped/filtered strictly from typeconf_functions.json
+  const paletteFunctions = useMemo(() => {
+    const q = paletteSearch.trim().toLowerCase();
+    return Object.values(machineFunctions || {})
+      .filter((f) => Array.isArray(f.lines) && f.lines.length > 0)
+      .filter((f) => {
+        if (paletteSlotFilter !== 'ALL') {
+          return f.lines.includes(Number(paletteSlotFilter));
+        }
+        return true;
+      })
+      .filter((f) => {
+        if (!q) return true;
+        return (
+          String(f.name || '').toLowerCase().includes(q) ||
+          String(f.id || '').includes(q)
+        );
+      })
+      .sort((a, b) => {
+        const lineA = a.lines?.[0] ?? 99;
+        const lineB = b.lines?.[0] ?? 99;
+        if (lineA !== lineB) return lineA - lineB;
+        return Number(a.id) - Number(b.id);
+      });
+  }, [machineFunctions, paletteSlotFilter, paletteSearch]);
+
+  // Real-time TYPECONF validation
+  const invalidFunctions = useMemo(() => {
+    const issues = [];
+    (steps || []).forEach((st, idx) => {
+      (st.functions || []).forEach((fn) => {
+        const fDef = machineFunctions?.[String(fn.function_id)];
+        if (!fDef) {
+          issues.push({ step_no: st.step_no || idx + 1, function_id: fn.function_id });
+        }
+      });
+    });
+    return issues;
+  }, [steps, machineFunctions]);
+
+  // Selected step & function for Parameter Popup
+  const selectedStep = selectedCell ? steps[selectedCell.stepIdx] : null;
+  const selectedFn = useMemo(() => {
+    if (!selectedStep || !selectedCell) return null;
+    return (selectedStep.functions || []).find((f) => Number(f.column || 1) === Number(selectedCell.slotId)) || null;
+  }, [selectedStep, selectedCell]);
+  const selectedSlotMeta = useMemo(
+    () => resourceRows.find((r) => r.id === Number(selectedCell?.slotId)) || { id: 1, name: 'main tank' },
+    [resourceRows, selectedCell]
+  );
+
+  // Open existing program in Grid Matrix
+  const handleOpenInGrid = async (prog) => {
+    const pNo = prog.program_number || prog.program_no;
+    const mc = String(prog.machine_code || activeMachine).toUpperCase().replace('MESIN_', '');
+    try {
+      const res = await axios.get(`/api/programs/${pNo}`, { params: { machine_code: mc } });
+      const data = res.data;
+      setProgramNo(String(data.program_number || pNo));
+      setProgramName(data.name || data.program_name || `PROGRAM ${pNo}`);
+      if (Array.isArray(data.steps) && data.steps.length > 0) {
+        setSteps(reindexSteps(data.steps));
+      } else {
+        setSteps(createDefaultSteps());
+      }
+      setSelectedCell({ stepIdx: 0, slotId: 1 });
+      setIsParamModalOpen(false);
+      setViewMode('GRID');
+    } catch (err) {
+      toast.error(`Gagal memuat program #${pNo}: ${err.response?.data?.detail || err.message}`);
+    }
+  };
+
+  // Start a new program in Grid Matrix
+  const handleStartNewGridProgram = () => {
+    setProgramNo('901');
+    setProgramName(`PROGRAM BARU ${activeMachine}`);
+    setSteps(createDefaultSteps());
+    setSelectedCell({ stepIdx: 1, slotId: 1 });
+    setIsParamModalOpen(false);
+    setShowCreateChoiceModal(false);
+    setViewMode('GRID');
+  };
+
+  // Place or replace a function at (stepIdx, slotId)
+  const placeFunctionAtCell = (stepIdx, slotId, functionId) => {
+    const fDef = machineFunctions?.[String(functionId)];
+    if (!fDef) return;
+    if (!Array.isArray(fDef.lines) || !fDef.lines.includes(Number(slotId))) {
+      toast.error(`Fungsi "${fDef.name}" (ID ${functionId}) tidak diizinkan pada Slot ${slotId}.`);
+      return;
+    }
+
+    const defaultParams = buildDefaultParams(fDef, machineParameters, machineTextChoices);
+    setSteps((prev) => {
+      const next = prev.map((st, idx) => {
+        if (idx !== stepIdx) return st;
+        const funcs = [...(st.functions || [])];
+        const existingIdx = funcs.findIndex((f) => Number(f.column || 1) === Number(slotId));
+        const newFnObj = {
+          function_id: Number(functionId),
+          name: fDef.name,
+          column: Number(slotId),
+          flags: 0,
+          params: defaultParams,
+          param_formulas: {}
+        };
+        if (existingIdx >= 0) {
+          funcs[existingIdx] = newFnObj;
+        } else {
+          funcs.push(newFnObj);
+        }
+        funcs.sort((a, b) => Number(a.column || 1) - Number(b.column || 1));
+        return {
+          ...st,
+          label: Number(slotId) === 1 && !st.label ? fDef.name : st.label,
+          functions: funcs
+        };
+      });
+      return reindexSteps(next);
+    });
+    setSelectedCell({ stepIdx, slotId: Number(slotId) });
+    setIsParamModalOpen(true);
+  };
+
+  // Append a new step
+  const handleAddStep = (initialMainFuncId = 3, insertIndex = null) => {
+    const fDef = machineFunctions?.[String(initialMainFuncId)] || machineFunctions?.['3'];
+    const fid = fDef ? Number(fDef.id) : 3;
+    const newStep = {
+      step_no: steps.length + 1,
+      label: fDef?.name || 'No Operation',
+      functions: [
+        {
+          function_id: fid,
+          name: fDef?.name || 'No Operation',
+          column: 1,
+          flags: 0,
+          params: buildDefaultParams(fDef, machineParameters, machineTextChoices),
+          param_formulas: {}
+        }
+      ]
+    };
+
+    let targetIdx = insertIndex;
+    setSteps((prev) => {
+      const next = [...prev];
+      if (targetIdx === null) {
+        const lastIsEnd = next.length > 0 && next[next.length - 1]?.functions?.some((f) => Number(f.function_id) === 2);
+        targetIdx = lastIsEnd ? next.length - 1 : next.length;
+      }
+      next.splice(targetIdx, 0, newStep);
+      return reindexSteps(next);
+    });
+    if (targetIdx !== null) {
+      setSelectedCell({ stepIdx: targetIdx, slotId: 1 });
+    }
+  };
+
+  const handleDuplicateStep = (stepIdx) => {
+    const src = steps[stepIdx];
+    if (!src) return;
+    const cloned = JSON.parse(JSON.stringify(src));
+    setSteps((prev) => {
+      const next = [...prev];
+      next.splice(stepIdx + 1, 0, cloned);
+      return reindexSteps(next);
+    });
+    setSelectedCell({ stepIdx: stepIdx + 1, slotId: 1 });
+  };
+
+  const handleMoveStep = (stepIdx, delta) => {
+    const target = stepIdx + delta;
+    if (target < 0 || target >= steps.length) return;
+    setSteps((prev) => {
+      const next = [...prev];
+      const [item] = next.splice(stepIdx, 1);
+      next.splice(target, 0, item);
+      return reindexSteps(next);
+    });
+    setSelectedCell((prev) => (prev && prev.stepIdx === stepIdx ? { ...prev, stepIdx: target } : prev));
+  };
+
+  const handleDeleteStep = (stepIdx) => {
+    if (steps.length <= 1) {
+      toast.info('Minimal harus ada 1 langkah dalam program.');
+      return;
+    }
+    setSteps((prev) => reindexSteps(prev.filter((_, i) => i !== stepIdx)));
+    setSelectedCell({ stepIdx: Math.max(0, stepIdx - 1), slotId: 1 });
+  };
+
+  // Parameter Panel handlers
+  const handleChangeLabel = (stepIdx, newLabel) => {
+    setSteps((prev) => prev.map((st, idx) => (idx === stepIdx ? { ...st, label: newLabel } : st)));
+  };
+
+  const handleChangeFunction = (stepIdx, slotId, newFuncId) => {
+    placeFunctionAtCell(stepIdx, slotId, newFuncId);
+  };
+
+  const handleChangeParam = (stepIdx, slotId, paramIdx, value) => {
+    setSteps((prev) =>
+      prev.map((st, idx) => {
+        if (idx !== stepIdx) return st;
+        return {
+          ...st,
+          functions: (st.functions || []).map((fn) => {
+            if (Number(fn.column || 1) !== Number(slotId)) return fn;
+            const params = [...(fn.params || [])];
+            while (params.length <= paramIdx) params.push(0);
+            params[paramIdx] = Number.isNaN(value) ? 0 : value;
+            return { ...fn, params };
+          })
+        };
+      })
+    );
+  };
+
+  const handleBindFormula = (stepIdx, slotId, paramIdx, formulaId, outputKey = null) => {
+    setSteps((prev) =>
+      prev.map((st, idx) => {
+        if (idx !== stepIdx) return st;
+        return {
+          ...st,
+          functions: (st.functions || []).map((fn) => {
+            if (Number(fn.column || 1) !== Number(slotId)) return fn;
+            const nextFormulas = { ...(fn.param_formulas || {}) };
+            if (!formulaId) {
+              delete nextFormulas[String(paramIdx)];
+            } else {
+              const fObj = availableFormulas.find((f) => Number(f.id) === Number(formulaId));
+              nextFormulas[String(paramIdx)] = {
+                formula_id: Number(formulaId),
+                formula_code: fObj?.code || '',
+                formula_name: fObj?.name || '',
+                ...(outputKey ? { output_key: outputKey } : {})
+              };
+            }
+            return { ...fn, param_formulas: nextFormulas };
+          })
+        };
+      })
+    );
+  };
+
+  const handleRemoveFunction = (stepIdx, slotId) => {
+    if (Number(slotId) === 1) {
+      placeFunctionAtCell(stepIdx, 1, 3);
+      return;
+    }
+    setSteps((prev) =>
+      prev.map((st, idx) => {
+        if (idx !== stepIdx) return st;
+        return {
+          ...st,
+          functions: (st.functions || []).filter((fn) => Number(fn.column || 1) !== Number(slotId))
+        };
+      })
+    );
+    setSelectedCell({ stepIdx, slotId: 1 });
+  };
+
+  // Drag & Drop handlers
+  const handlePaletteDragStart = (e, func) => {
+    const payload = {
+      source: 'palette',
+      functionId: Number(func.id),
+      allowedLines: func.lines || []
+    };
+    setDragPayload(payload);
+    e.dataTransfer.effectAllowed = 'copy';
+    e.dataTransfer.setData('text/plain', JSON.stringify(payload));
+  };
+
+  const handleCellDragStart = (e, stepIdx, slotId, fn) => {
+    const fDef = machineFunctions?.[String(fn.function_id)];
+    const payload = {
+      source: 'cell',
+      functionId: Number(fn.function_id),
+      allowedLines: fDef?.lines || [Number(slotId)],
+      fromStepIdx: stepIdx,
+      fromSlotId: Number(slotId)
+    };
+    setDragPayload(payload);
+    e.dataTransfer.effectAllowed = 'move';
+    e.dataTransfer.setData('text/plain', JSON.stringify(payload));
+  };
+
+  const handleCellDrop = (e, stepIdx, slotId) => {
+    e.preventDefault();
+    setHoverTarget(null);
+    let payload = dragPayload;
+    if (!payload) {
+      try {
+        payload = JSON.parse(e.dataTransfer.getData('text/plain'));
+      } catch {
+        payload = null;
+      }
+    }
+    if (!payload) return;
+
+    if (!payload.allowedLines.includes(Number(slotId))) {
+      toast.error(`Fungsi ID ${payload.functionId} tidak cocok untuk Slot ${slotId}.`);
+      setDragPayload(null);
+      return;
+    }
+
+    if (payload.source === 'palette') {
+      placeFunctionAtCell(stepIdx, slotId, payload.functionId);
+    } else if (payload.source === 'cell') {
+      if (payload.fromStepIdx === stepIdx && payload.fromSlotId === Number(slotId)) {
+        setDragPayload(null);
+        return;
+      }
+      setSteps((prev) => {
+        const next = prev.map((st) => ({ ...st, functions: [...(st.functions || [])] }));
+        const fromFuncs = next[payload.fromStepIdx]?.functions || [];
+        const toFuncs = next[stepIdx]?.functions || [];
+        const fromIdx = fromFuncs.findIndex((f) => Number(f.column || 1) === Number(payload.fromSlotId));
+        if (fromIdx < 0) return prev;
+        const movingFn = { ...fromFuncs[fromIdx], column: Number(slotId) };
+        const toIdx = toFuncs.findIndex((f) => Number(f.column || 1) === Number(slotId));
+
+        if (toIdx >= 0) {
+          const swappedFn = { ...toFuncs[toIdx], column: Number(payload.fromSlotId) };
+          fromFuncs[fromIdx] = swappedFn;
+          toFuncs[toIdx] = movingFn;
+        } else {
+          if (Number(payload.fromSlotId) === 1) {
+            const nopDef = machineFunctions?.['3'];
+            fromFuncs[fromIdx] = {
+              function_id: 3,
+              name: nopDef?.name || 'No Operation',
+              column: 1,
+              flags: 0,
+              params: [],
+              param_formulas: {}
+            };
+          } else {
+            fromFuncs.splice(fromIdx, 1);
+          }
+          toFuncs.push(movingFn);
+          toFuncs.sort((a, b) => Number(a.column || 1) - Number(b.column || 1));
+        }
+        return reindexSteps(next);
+      });
+      setSelectedCell({ stepIdx, slotId: Number(slotId) });
+    }
+    setDragPayload(null);
+  };
+
+  const handleDropNewStep = (e) => {
+    e.preventDefault();
+    setHoverTarget(null);
+    let payload = dragPayload;
+    if (!payload) {
+      try {
+        payload = JSON.parse(e.dataTransfer.getData('text/plain'));
+      } catch {
+        payload = null;
+      }
+    }
+    if (!payload || payload.source !== 'palette') return;
+    if (!payload.allowedLines.includes(1)) {
+      toast.info('Langkah baru otomatis dibuat dengan fungsi Program Utama (Slot 1). Drop fungsi Slot 2–6 pada kolom langkah yang sudah ada.');
+      setDragPayload(null);
+      return;
+    }
+    handleAddStep(payload.functionId, null);
+    setDragPayload(null);
+  };
+
+  // Save, Compile, Export
+  const handleSaveProgram = async () => {
+    const pNo = parseInt(programNo, 10);
+    if (Number.isNaN(pNo) || pNo < 1 || pNo > 9999) {
+      toast.error('Nomor program harus antara 1 sampai 9999.');
+      return;
+    }
+    if (invalidFunctions.length > 0) {
+      toast.error(`Ada ${invalidFunctions.length} fungsi yang tidak terdaftar di TYPECONF ${activeMachine}.`);
+      return;
+    }
+    setIsSaving(true);
+    try {
+      const payload = {
+        program_no: pNo,
+        program_name: (programName || `PROGRAM ${pNo}`).trim().toUpperCase(),
+        machine_code: activeMachine,
+        sub_programs: [],
+        steps: reindexSteps(steps)
+      };
+      const res = await axios.post('/api/programs/', payload);
+      toast.success(res.data?.message || `Program #${pNo} (${activeMachine}) tersimpan.`);
+      fetchProgramList();
+    } catch (err) {
+      toast.error(`Gagal menyimpan: ${err.response?.data?.detail || err.message}`);
+    } finally {
+      setIsSaving(false);
+    }
+  };
+
+  const handleCompileAndExport = async (withExport = false, overrideNo = null) => {
+    const pNo = parseInt(overrideNo ?? programNo, 10);
+    if (Number.isNaN(pNo) || pNo < 1 || pNo > 9999) {
+      toast.error('Nomor program harus antara 1 sampai 9999.');
+      return;
+    }
+    setIsCompiling(true);
+    try {
+      const res = await axios.post(`/api/programs/compile/${pNo}`, null, {
+        params: { machine_code: activeMachine }
+      });
+      toast.success(res.data?.message || `Kompilasi M_${String(pNo).padStart(4, '0')}.PRG berhasil.`);
+      if (withExport) {
+        const exp = await axios.post(`/api/programs/export-to-machine/${activeMachine}/${pNo}`);
+        toast.success(exp.data?.message || `Berhasil diekspor ke workspace ${activeMachine}.`);
+      }
+    } catch (err) {
+      toast.error(`Proses gagal: ${err.response?.data?.detail || err.message}`);
+    } finally {
+      setIsCompiling(false);
+    }
+  };
+
+  return (
+    <div className="space-y-4">
+      {/* ============================================================ */}
+      {/* VIEW MODE 1: TABLE LIST PROGRAM (DA02 & DA03)                */}
+      {/* ============================================================ */}
+      {viewMode === 'LIST' && (
+        <>
+          {/* Header Bar */}
+          <div className="rounded-xl border border-stroke bg-white dark:border-strokedark dark:bg-boxdark px-5 py-4 shadow-xs flex flex-wrap items-center justify-between gap-4">
+            <div className="flex items-center gap-3">
+              <div className="w-10 h-10 rounded-xl bg-primary/10 text-primary flex items-center justify-center">
+                <LayoutGrid className="w-5 h-5" />
+              </div>
+              <div>
+                <h1 className="text-base font-extrabold text-black dark:text-white leading-tight">
+                  Daftar Program Mesin (DA02 & DA03)
+                </h1>
+                <p className="text-xs text-body dark:text-bodydark mt-0.5">
+                  Pilih program untuk dibuka dalam tampilan <strong>Grid Matrix</strong> atau <strong>Editor Biasa</strong>.
+                </p>
+              </div>
+            </div>
+
+            <div className="flex items-center gap-3 flex-wrap">
+              {/* Machine Switcher */}
+              <div className="flex items-center gap-1 bg-gray-100 dark:bg-meta-4/60 p-1 rounded-lg border border-stroke dark:border-strokedark">
+                <Cpu className="w-3.5 h-3.5 text-primary ml-1.5" />
+                {FOCUS_MACHINES.map((m) => (
+                  <button
+                    key={m.code}
+                    type="button"
+                    onClick={() => setActiveMachine(m.code)}
+                    className={`px-3 py-1.5 rounded-md text-xs font-bold transition ${
+                      activeMachine === m.code
+                        ? 'bg-primary text-white shadow-xs'
+                        : 'text-gray-600 dark:text-gray-300 hover:bg-white/70 dark:hover:bg-boxdark'
+                    }`}
+                  >
+                    {m.code}
+                  </button>
+                ))}
+              </div>
+
+              {/* Search */}
+              <div className="relative w-56">
+                <Search className="w-4 h-4 text-gray-400 absolute left-3 top-1/2 -translate-y-1/2" />
+                <input
+                  type="text"
+                  value={programSearch}
+                  onChange={(e) => setProgramSearch(e.target.value)}
+                  placeholder="Cari no / nama program..."
+                  className="w-full rounded-lg border border-stroke dark:border-strokedark bg-gray-50 dark:bg-slate-900 pl-9 pr-3 py-2 text-xs text-black dark:text-white outline-none focus:border-primary"
+                />
+              </div>
+
+              {/* Prominent + Tambah Program button */}
+              <button
+                type="button"
+                onClick={() => setShowCreateChoiceModal(true)}
+                className="inline-flex items-center gap-2 rounded-lg bg-primary px-4 py-2 text-xs font-extrabold text-white hover:bg-primary/90 shadow-sm transition"
+              >
+                <Plus className="w-4 h-4" />
+                <span>Tambah Program</span>
+              </button>
+            </div>
+          </div>
+
+          {/* Table List */}
+          <div className="rounded-xl border border-stroke bg-white dark:border-strokedark dark:bg-boxdark shadow-xs overflow-hidden">
+            <div className="overflow-x-auto">
+              <table className="w-full text-left border-collapse">
+                <thead>
+                  <tr className="border-b border-stroke dark:border-strokedark bg-gray-50 dark:bg-meta-4/40 text-[11px] font-extrabold uppercase tracking-wider text-gray-500 dark:text-gray-300">
+                    <th className="py-3 px-4 w-32">No. Program</th>
+                    <th className="py-3 px-4">Nama Program</th>
+                    <th className="py-3 px-4 w-28">Mesin</th>
+                    <th className="py-3 px-4 w-32 text-center">Langkah</th>
+                    <th className="py-3 px-4 w-80 text-right">Aksi</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-stroke/70 dark:divide-strokedark/70 text-xs">
+                  {filteredPrograms.length === 0 ? (
+                    <tr>
+                      <td colSpan={5} className="py-12 text-center text-gray-400">
+                        <p className="text-sm font-bold text-gray-600 dark:text-gray-300 mb-2">
+                          Belum ada program tersimpan untuk {activeMachine}
+                        </p>
+                        <button
+                          type="button"
+                          onClick={() => setShowCreateChoiceModal(true)}
+                          className="inline-flex items-center gap-1.5 rounded-lg bg-primary px-4 py-2 text-xs font-bold text-white hover:bg-primary/90 transition"
+                        >
+                          <Plus className="w-4 h-4" />
+                          <span>Tambah Program Baru</span>
+                        </button>
+                      </td>
+                    </tr>
+                  ) : (
+                    filteredPrograms.map((p) => {
+                      const pNum = p.program_number || p.program_no;
+                      const mc = String(p.machine_code || activeMachine).toUpperCase().replace('MESIN_', '');
+                      const stepCount = p.steps_count ?? p.step_count ?? (Array.isArray(p.steps) ? p.steps.length : '-');
+                      return (
+                        <tr
+                          key={`${mc}-${pNum}`}
+                          className="hover:bg-gray-50/80 dark:hover:bg-meta-4/30 transition"
+                        >
+                          <td className="py-3 px-4">
+                            <span className="font-mono font-extrabold text-xs px-2 py-1 rounded bg-gray-100 dark:bg-meta-4 text-black dark:text-white">
+                              {String(pNum).padStart(4, '0')}
+                            </span>
+                          </td>
+                          <td className="py-3 px-4 font-bold text-black dark:text-white">
+                            {p.name || p.program_name || `PROGRAM ${pNum}`}
+                          </td>
+                          <td className="py-3 px-4">
+                            <span className="inline-flex items-center px-2 py-0.5 rounded-full text-[11px] font-bold bg-primary/10 text-primary">
+                              {mc}
+                            </span>
+                          </td>
+                          <td className="py-3 px-4 text-center font-semibold text-gray-600 dark:text-gray-300">
+                            {stepCount}
+                          </td>
+                          <td className="py-3 px-4">
+                            <div className="flex items-center justify-end gap-2">
+                              <button
+                                type="button"
+                                onClick={() => handleOpenInGrid(p)}
+                                className="inline-flex items-center gap-1.5 rounded-lg bg-primary px-3 py-1.5 text-[11px] font-bold text-white hover:bg-primary/90 transition shadow-xs"
+                              >
+                                <LayoutGrid className="w-3.5 h-3.5" />
+                                <span>Buka Grid</span>
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => navigate('/programs')}
+                                className="inline-flex items-center gap-1.5 rounded-lg border border-stroke dark:border-strokedark px-2.5 py-1.5 text-[11px] font-bold text-gray-700 dark:text-gray-200 hover:bg-gray-100 dark:hover:bg-meta-4 transition"
+                              >
+                                <List className="w-3.5 h-3.5" />
+                                <span>Editor Biasa</span>
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => handleCompileAndExport(false, pNum)}
+                                disabled={isCompiling}
+                                className="inline-flex items-center gap-1 rounded-lg border border-indigo-300 dark:border-indigo-700 bg-indigo-50 dark:bg-indigo-950/40 px-2.5 py-1.5 text-[11px] font-bold text-indigo-700 dark:text-indigo-300 hover:bg-indigo-100 transition"
+                              >
+                                <FileCode className="w-3.5 h-3.5" />
+                                <span>.PRG</span>
+                              </button>
+                            </div>
+                          </td>
+                        </tr>
+                      );
+                    })
+                  )}
+                </tbody>
+              </table>
+            </div>
+          </div>
+        </>
+      )}
+
+      {/* ============================================================ */}
+      {/* VIEW MODE 2: FULL-WIDTH PROPORTIONAL 2D MATRIX GRID          */}
+      {/* ============================================================ */}
+      {viewMode === 'GRID' && (
+        <div className="flex flex-col gap-3">
+          {/* TOP EDITOR BAR */}
+          <div className="rounded-xl border border-stroke bg-white dark:border-strokedark dark:bg-boxdark px-4 py-3 shadow-xs flex flex-wrap items-center justify-between gap-3">
+            <div className="flex items-center gap-2.5 flex-wrap">
+              <button
+                type="button"
+                onClick={() => setViewMode('LIST')}
+                className="inline-flex items-center gap-1.5 rounded-lg border border-stroke dark:border-strokedark px-3 py-1.5 text-xs font-bold text-gray-700 dark:text-gray-200 hover:bg-gray-100 dark:hover:bg-meta-4 transition"
+              >
+                <ArrowLeft className="w-3.5 h-3.5" />
+                <span>Daftar Program</span>
+              </button>
+
+              {/* Machine Selector (DA02 / DA03 only) */}
+              <div className="flex items-center gap-1 bg-gray-100 dark:bg-meta-4/60 p-1 rounded-lg border border-stroke dark:border-strokedark">
+                <Cpu className="w-3.5 h-3.5 text-primary ml-1.5" />
+                {FOCUS_MACHINES.map((m) => (
+                  <button
+                    key={m.code}
+                    type="button"
+                    onClick={() => setActiveMachine(m.code)}
+                    className={`px-2.5 py-1 rounded-md text-xs font-bold transition ${
+                      activeMachine === m.code
+                        ? 'bg-primary text-white shadow-xs'
+                        : 'text-gray-600 dark:text-gray-300 hover:bg-white/70 dark:hover:bg-boxdark'
+                    }`}
+                  >
+                    {m.code}
+                  </button>
+                ))}
+              </div>
+
+              {/* Program Number & Name */}
+              <div className="flex items-center gap-2">
+                <input
+                  type="number"
+                  min={1}
+                  max={9999}
+                  value={programNo}
+                  onChange={(e) => setProgramNo(e.target.value)}
+                  className="w-20 rounded-lg border border-stroke dark:border-strokedark bg-gray-50 dark:bg-slate-900 px-2.5 py-1.5 text-xs font-extrabold text-black dark:text-white outline-none focus:border-primary"
+                  title="Nomor Program (1-9999)"
+                />
+                <input
+                  type="text"
+                  value={programName}
+                  onChange={(e) => setProgramName(e.target.value)}
+                  placeholder="Nama Program"
+                  className="w-56 rounded-lg border border-stroke dark:border-strokedark bg-gray-50 dark:bg-slate-900 px-2.5 py-1.5 text-xs font-bold text-black dark:text-white outline-none focus:border-primary uppercase"
+                />
+              </div>
+
+              {/* Typeconf Status Badge */}
+              {invalidFunctions.length === 0 ? (
+                <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-[10px] font-bold bg-emerald-50 text-emerald-700 border border-emerald-200 dark:bg-emerald-950/40 dark:text-emerald-300 dark:border-emerald-800">
+                  <CheckCircle2 className="w-3 h-3" />
+                  {configLoading ? 'Memuat CNF...' : `TYPECONF ${activeMachine} Valid`}
+                </span>
+              ) : (
+                <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-[10px] font-bold bg-rose-50 text-rose-700 border border-rose-200 dark:bg-rose-950/40 dark:text-rose-300 dark:border-rose-800">
+                  <AlertTriangle className="w-3 h-3" />
+                  {invalidFunctions.length} Fungsi Tidak Cocok
+                </span>
+              )}
+            </div>
+
+            {/* Action Buttons */}
+            <div className="flex items-center gap-2 flex-wrap">
+              <button
+                type="button"
+                onClick={handleStartNewGridProgram}
+                className="inline-flex items-center gap-1.5 rounded-lg border border-stroke dark:border-strokedark px-2.5 py-1.5 text-xs font-bold text-gray-700 dark:text-gray-200 hover:bg-gray-50 dark:hover:bg-meta-4 transition"
+              >
+                <Plus className="w-3.5 h-3.5 text-primary" />
+                <span>Tambah Program</span>
+              </button>
+
+              <button
+                type="button"
+                onClick={handleSaveProgram}
+                disabled={isSaving}
+                className="inline-flex items-center gap-1.5 rounded-lg bg-primary px-3.5 py-1.5 text-xs font-bold text-white hover:bg-primary/90 disabled:opacity-60 transition shadow-xs"
+              >
+                <Save className="w-3.5 h-3.5" />
+                <span>{isSaving ? 'Menyimpan...' : 'Simpan'}</span>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => handleCompileAndExport(false)}
+                disabled={isCompiling}
+                className="inline-flex items-center gap-1.5 rounded-lg border border-indigo-300 dark:border-indigo-700 bg-indigo-50 dark:bg-indigo-950/40 px-2.5 py-1.5 text-xs font-bold text-indigo-700 dark:text-indigo-300 hover:bg-indigo-100 transition"
+              >
+                <FileCode className="w-3.5 h-3.5" />
+                <span>Compile .PRG</span>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => handleCompileAndExport(true)}
+                disabled={isCompiling}
+                className="inline-flex items-center gap-1.5 rounded-lg border border-emerald-300 dark:border-emerald-700 bg-emerald-50 dark:bg-emerald-950/40 px-2.5 py-1.5 text-xs font-bold text-emerald-700 dark:text-emerald-300 hover:bg-emerald-100 transition"
+              >
+                <Download className="w-3.5 h-3.5" />
+                <span>Export {activeMachine}</span>
+              </button>
+            </div>
+          </div>
+
+          {/* FULL-WIDTH PROPORTIONAL 2D MATRIX GRID */}
+          <div className="rounded-xl border border-stroke bg-white dark:border-strokedark dark:bg-boxdark flex flex-col overflow-hidden shadow-xs">
+            {/* Step Controls Bar */}
+            <div className="px-4 py-2.5 border-b border-stroke dark:border-strokedark bg-gray-50/70 dark:bg-meta-4/30 flex items-center justify-between gap-2 flex-wrap">
+              <div className="flex items-center gap-2 text-xs text-gray-600 dark:text-gray-300">
+                <span className="font-extrabold text-black dark:text-white">{steps.length} Langkah</span>
+                <span>·</span>
+                <span>Drag fungsi dari palet bawah ke kotak grid, lalu klik kotak untuk isi parameter.</span>
+              </div>
+              <div className="flex items-center gap-1.5">
+                <button
+                  type="button"
+                  onClick={() => handleAddStep(3)}
+                  className="inline-flex items-center gap-1 rounded-lg bg-primary/10 text-primary hover:bg-primary hover:text-white px-2.5 py-1 text-xs font-bold transition"
+                >
+                  <Plus className="w-3.5 h-3.5" />
+                  <span>Tambah Langkah</span>
+                </button>
+                {selectedCell && (
+                  <>
+                    <button
+                      type="button"
+                      onClick={() => handleMoveStep(selectedCell.stepIdx, -1)}
+                      disabled={selectedCell.stepIdx <= 0}
+                      title="Geser Langkah ke Kiri"
+                      className="p-1.5 rounded-lg border border-stroke dark:border-strokedark hover:bg-gray-100 dark:hover:bg-meta-4 disabled:opacity-35"
+                    >
+                      <ArrowLeft className="w-3.5 h-3.5" />
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => handleMoveStep(selectedCell.stepIdx, 1)}
+                      disabled={selectedCell.stepIdx >= steps.length - 1}
+                      title="Geser Langkah ke Kanan"
+                      className="p-1.5 rounded-lg border border-stroke dark:border-strokedark hover:bg-gray-100 dark:hover:bg-meta-4 disabled:opacity-35"
+                    >
+                      <ArrowRight className="w-3.5 h-3.5" />
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => handleDuplicateStep(selectedCell.stepIdx)}
+                      title="Duplikasi Langkah"
+                      className="p-1.5 rounded-lg border border-stroke dark:border-strokedark hover:bg-gray-100 dark:hover:bg-meta-4"
+                    >
+                      <Copy className="w-3.5 h-3.5" />
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => handleDeleteStep(selectedCell.stepIdx)}
+                      title="Hapus Langkah"
+                      className="p-1.5 rounded-lg border border-rose-200 dark:border-rose-800 text-rose-600 hover:bg-rose-50 dark:hover:bg-rose-950/40"
+                    >
+                      <Trash2 className="w-3.5 h-3.5" />
+                    </button>
+                  </>
+                )}
+              </div>
+            </div>
+
+            {/* 2D Scrollable Matrix (All 6 rows clearly visible) */}
+            <div className="overflow-x-auto p-3 bg-slate-50/70 dark:bg-[#0b131e]">
+              <table className="border-collapse min-w-full">
+                <tbody>
+                  {resourceRows.map((row) => {
+                    const isAllowedDragRow = dragPayload
+                      ? dragPayload.allowedLines.includes(row.id)
+                      : false;
+
+                    return (
+                      <tr
+                        key={row.id}
+                        className={
+                          row.isMain
+                            ? 'bg-emerald-50/40 dark:bg-emerald-950/15'
+                            : 'bg-white/80 dark:bg-boxdark/60'
+                        }
+                      >
+                        {/* Sticky Left Resource Header (100% opaque + z-20 so scrolled cells never bleed through) */}
+                        <th
+                          scope="row"
+                          className={`sticky left-0 z-20 w-44 min-w-[176px] border border-stroke dark:border-strokedark px-2.5 py-2 text-left align-middle shadow-[4px_0_8px_-2px_rgba(0,0,0,0.08)] ${
+                            row.isMain
+                              ? 'bg-emerald-100 dark:bg-emerald-950 border-t-2 border-t-emerald-500'
+                              : 'bg-slate-100 dark:bg-slate-900'
+                          }`}
+                        >
+                          <div className="flex items-center gap-2">
+                            <div className={`w-8 h-8 rounded-lg border flex items-center justify-center shrink-0 shadow-xs ${row.bgColor} ${row.borderColor}`}>
+                              {row.icon && <row.icon size={18} weight="duotone" className={row.color} />}
+                            </div>
+                            <div className="min-w-0 flex-1">
+                              <div className="flex items-center justify-between gap-1">
+                                <span
+                                  className={`text-[11px] font-extrabold truncate ${
+                                    row.isMain
+                                      ? 'text-emerald-900 dark:text-emerald-200'
+                                      : 'text-gray-800 dark:text-gray-200'
+                                  }`}
+                                >
+                                  {row.shortName}
+                                </span>
+                                <span className="text-[9px] font-mono font-bold px-1 py-0.5 rounded bg-black/5 dark:bg-white/10 text-gray-600 dark:text-gray-300 shrink-0">
+                                  S{row.id}
+                                </span>
+                              </div>
+                              <div
+                                className={`text-[9px] font-bold tracking-wider mt-0.5 ${
+                                  row.isMain
+                                    ? 'text-emerald-700 dark:text-emerald-400'
+                                    : 'text-gray-500 dark:text-gray-400'
+                                }`}
+                              >
+                                {row.roleLabel}
+                              </div>
+                            </div>
+                          </div>
+                        </th>
+
+                        {/* Step Cells */}
+                        {steps.map((step, stepIdx) => {
+                          const fn = (step.functions || []).find(
+                            (f) => Number(f.column || 1) === row.id
+                          );
+                          const isSelected =
+                            selectedCell?.stepIdx === stepIdx &&
+                            Number(selectedCell?.slotId) === row.id;
+                          const isHovered =
+                            hoverTarget &&
+                            hoverTarget !== 'NEW_STEP' &&
+                            hoverTarget.stepIdx === stepIdx &&
+                            Number(hoverTarget.slotId) === row.id;
+
+                          const fDef = fn ? machineFunctions?.[String(fn.function_id)] : null;
+                          const meta = fn ? getFunctionIconMeta(fn.function_id, fDef) : null;
+                          const Icon = meta?.icon;
+                          const paramBadge = fn
+                            ? getCompactParamBadge(fn, fDef, machineParameters, machineTextChoices)
+                            : '';
+
+                          return (
+                            <td
+                              key={`${row.id}-${stepIdx}`}
+                              onDragOver={(e) => {
+                                if (isAllowedDragRow) {
+                                  e.preventDefault();
+                                  setHoverTarget({ stepIdx, slotId: row.id });
+                                }
+                              }}
+                              onDragLeave={() => {
+                                if (
+                                  hoverTarget &&
+                                  hoverTarget !== 'NEW_STEP' &&
+                                  hoverTarget.stepIdx === stepIdx &&
+                                  hoverTarget.slotId === row.id
+                                ) {
+                                  setHoverTarget(null);
+                                }
+                              }}
+                              onDrop={(e) => handleCellDrop(e, stepIdx, row.id)}
+                              onClick={() => {
+                                setSelectedCell({ stepIdx, slotId: row.id });
+                                if (fn) {
+                                  setIsParamModalOpen(true);
+                                }
+                              }}
+                              className={`w-[104px] min-w-[104px] h-[72px] border border-stroke dark:border-strokedark p-1 align-middle text-center cursor-pointer transition ${
+                                row.isMain ? 'border-t-2 border-t-emerald-500/70' : ''
+                              } ${
+                                isSelected
+                                  ? 'ring-2 ring-inset ring-primary bg-primary/5'
+                                  : isHovered
+                                  ? 'ring-2 ring-inset ring-emerald-500 bg-emerald-50 dark:bg-emerald-950/40'
+                                  : isAllowedDragRow
+                                  ? 'bg-sky-50/50 dark:bg-sky-950/20'
+                                  : 'hover:bg-gray-100/70 dark:hover:bg-meta-4/30'
+                              }`}
+                            >
+                              {fn ? (
+                                <div
+                                  draggable
+                                  onDragStart={(e) => handleCellDragStart(e, stepIdx, row.id, fn)}
+                                  title={`${meta.name} (ID ${fn.function_id}) — Klik untuk parameter`}
+                                  className={`h-full w-full rounded-lg border px-1.5 py-1 flex flex-col items-center justify-between shadow-xs select-none ${meta.bgColor} ${meta.borderColor} dark:bg-slate-800/90`}
+                                >
+                                  <div className="w-full flex items-center justify-between gap-0.5">
+                                    <span className="text-[8px] font-mono font-bold text-gray-500 dark:text-gray-400">
+                                      {fn.function_id}
+                                    </span>
+                                    {meta.badge ? (
+                                      <span className={`text-[7px] font-extrabold px-1 rounded bg-white/80 dark:bg-black/30 ${meta.color}`}>
+                                        {meta.badge}
+                                      </span>
+                                    ) : (
+                                      <GripVertical className="w-2.5 h-2.5 opacity-35" />
+                                    )}
+                                  </div>
+                                  <div className="flex items-center justify-center">
+                                    <Icon size={20} weight="duotone" className={meta.color} />
+                                  </div>
+                                  <div className="w-full">
+                                    <div className="text-[10px] font-extrabold leading-tight truncate text-gray-800 dark:text-gray-100">
+                                      {meta.short}
+                                    </div>
+                                    {paramBadge && (
+                                      <div className={`text-[9px] font-bold truncate leading-tight ${meta.color}`}>
+                                        {paramBadge}
+                                      </div>
+                                    )}
+                                  </div>
+                                </div>
+                              ) : (
+                                <div className="h-full w-full flex items-center justify-center">
+                                  {isAllowedDragRow ? (
+                                    <span className="text-[9px] font-bold text-sky-600 dark:text-sky-400 border border-dashed border-sky-400 rounded px-1.5 py-0.5">
+                                      Drop
+                                    </span>
+                                  ) : (
+                                    <span className="w-1.5 h-1.5 rounded-full bg-gray-200 dark:bg-strokedark" />
+                                  )}
+                                </div>
+                              )}
+                            </td>
+                          );
+                        })}
+
+                        {/* Drop column to add a new step (on Slot 1) */}
+                        <td
+                          onDragOver={(e) => {
+                            if (row.isMain && dragPayload?.allowedLines?.includes(1)) {
+                              e.preventDefault();
+                              setHoverTarget('NEW_STEP');
+                            }
+                          }}
+                          onDragLeave={() => {
+                            if (hoverTarget === 'NEW_STEP') setHoverTarget(null);
+                          }}
+                          onDrop={(e) => {
+                            if (row.isMain) handleDropNewStep(e);
+                          }}
+                          onClick={() => {
+                            if (row.isMain) handleAddStep(3);
+                          }}
+                          className={`w-[88px] min-w-[88px] border border-dashed border-stroke dark:border-strokedark p-1 text-center align-middle transition ${
+                            row.isMain
+                              ? hoverTarget === 'NEW_STEP'
+                                ? 'bg-emerald-100 dark:bg-emerald-950/50 border-emerald-500 cursor-pointer'
+                                : 'bg-gray-50/80 dark:bg-meta-4/20 hover:bg-primary/5 cursor-pointer'
+                              : 'bg-transparent opacity-30'
+                          }`}
+                        >
+                          {row.isMain && (
+                            <div className="flex flex-col items-center justify-center gap-1 text-gray-500 dark:text-gray-400">
+                              <Plus className="w-4 h-4 text-primary" />
+                              <span className="text-[9px] font-bold leading-tight">Langkah Baru</span>
+                            </div>
+                          )}
+                        </td>
+                      </tr>
+                    );
+                  })}
+
+                  {/* Step Number Footer Row */}
+                  <tr>
+                    <th className="sticky left-0 z-20 border border-stroke dark:border-strokedark bg-slate-200 dark:bg-slate-800 px-2.5 py-1.5 text-[10px] font-extrabold text-gray-700 dark:text-gray-200 text-left shadow-[4px_0_8px_-2px_rgba(0,0,0,0.08)]">
+                      LANGKAH / STEP
+                    </th>
+                    {steps.map((step, stepIdx) => {
+                      const isColSelected = selectedCell?.stepIdx === stepIdx;
+                      return (
+                        <th
+                          key={`step-footer-${stepIdx}`}
+                          onClick={() => setSelectedCell({ stepIdx, slotId: 1 })}
+                          className={`border border-stroke dark:border-strokedark px-1.5 py-1.5 text-center cursor-pointer transition ${
+                            isColSelected
+                              ? 'bg-primary text-white'
+                              : 'bg-gray-100 dark:bg-slate-900 text-gray-700 dark:text-gray-300 hover:bg-gray-200 dark:hover:bg-meta-4'
+                          }`}
+                        >
+                          <div className="text-[11px] font-extrabold leading-none">{step.step_no || stepIdx + 1}</div>
+                          <div
+                            className={`text-[9px] truncate max-w-[96px] mx-auto mt-0.5 ${
+                              isColSelected ? 'text-white/90' : 'text-gray-500 dark:text-gray-400'
+                            }`}
+                            title={step.label}
+                          >
+                            {step.label || '-'}
+                          </div>
+                        </th>
+                      );
+                    })}
+                    <th className="border border-stroke dark:border-strokedark bg-gray-100 dark:bg-slate-900 text-[10px] text-gray-400 px-1">
+                      +
+                    </th>
+                  </tr>
+                </tbody>
+              </table>
+            </div>
+          </div>
+
+          {/* BOTTOM: DRAG & DROP FUNCTION PALETTE */}
+          <div className="rounded-xl border border-stroke bg-white dark:border-strokedark dark:bg-boxdark p-3 shadow-xs">
+            <div className="flex flex-wrap items-center justify-between gap-2 mb-2.5">
+              <div className="flex items-center gap-1.5 flex-wrap">
+                <span className="text-xs font-extrabold text-black dark:text-white mr-1">
+                  Palet Fungsi ({paletteFunctions.length}):
+                </span>
+                {[
+                  { key: 'ALL', label: 'Semua' },
+                  { key: '1', label: 'Main Tank (Utama)' },
+                  { key: '2', label: 'Pump' },
+                  { key: '3', label: 'Winch' },
+                  { key: '4', label: 'AT1' },
+                  { key: '5', label: 'AT2' },
+                  { key: '6', label: 'ST1' }
+                ].map((tab) => (
+                  <button
+                    key={tab.key}
+                    type="button"
+                    onClick={() => setPaletteSlotFilter(tab.key)}
+                    className={`px-2.5 py-1 rounded-md text-[11px] font-bold transition ${
+                      paletteSlotFilter === tab.key
+                        ? 'bg-primary text-white shadow-xs'
+                        : 'bg-gray-100 dark:bg-meta-4 text-gray-600 dark:text-gray-300 hover:bg-gray-200 dark:hover:bg-meta-4/80'
+                    }`}
+                  >
+                    {tab.label}
+                  </button>
+                ))}
+              </div>
+
+              <div className="relative w-60">
+                <Search className="w-3.5 h-3.5 text-gray-400 absolute left-2.5 top-1/2 -translate-y-1/2" />
+                <input
+                  type="text"
+                  value={paletteSearch}
+                  onChange={(e) => setPaletteSearch(e.target.value)}
+                  placeholder="Cari fungsi atau ID..."
+                  className="w-full rounded-lg border border-stroke dark:border-strokedark bg-gray-50 dark:bg-slate-900 pl-8 pr-2.5 py-1.5 text-xs text-black dark:text-white outline-none focus:border-primary"
+                />
+              </div>
+            </div>
+
+            <div className="flex items-stretch gap-2 overflow-x-auto pb-1.5">
+              {paletteFunctions.map((func) => {
+                const meta = getFunctionIconMeta(func.id, func);
+                const Icon = meta.icon;
+                const slotLabel = (func.lines || []).map((l) => `S${l}`).join(',');
+
+                return (
+                  <div
+                    key={func.id}
+                    draggable
+                    onDragStart={(e) => handlePaletteDragStart(e, func)}
+                    onDragEnd={() => {
+                      setDragPayload(null);
+                      setHoverTarget(null);
+                    }}
+                    onClick={() => {
+                      if (selectedCell && (func.lines || []).includes(Number(selectedCell.slotId))) {
+                        placeFunctionAtCell(selectedCell.stepIdx, selectedCell.slotId, func.id);
+                      } else if ((func.lines || []).includes(1)) {
+                        handleAddStep(func.id);
+                      } else {
+                        toast.info(`Drag "${func.name}" ke baris Slot ${slotLabel} pada grid.`);
+                      }
+                    }}
+                    title={`${func.name} (ID ${func.id}) · Slot ${slotLabel} — Drag ke grid atau klik`}
+                    className={`shrink-0 w-[108px] rounded-lg border p-2 cursor-grab active:cursor-grabbing hover:scale-[1.03] transition flex flex-col items-center justify-between gap-1.5 select-none ${meta.bgColor} ${meta.borderColor} dark:bg-slate-800/90`}
+                  >
+                    <div className="w-full flex items-center justify-between text-[9px] font-mono font-bold text-gray-500 dark:text-gray-400">
+                      <span>#{func.id}</span>
+                      {meta.badge ? (
+                        <span className={`px-1 rounded text-[8px] font-extrabold bg-white/85 dark:bg-black/30 ${meta.color}`}>
+                          {meta.badge}
+                        </span>
+                      ) : (
+                        <span className="px-1 rounded bg-black/10 dark:bg-white/15">{slotLabel}</span>
+                      )}
+                    </div>
+                    <div className="flex items-center justify-center">
+                      <Icon size={24} weight="duotone" className={meta.color} />
+                    </div>
+                    <div className="text-[10px] font-bold text-center leading-tight line-clamp-2 w-full text-gray-800 dark:text-gray-100">
+                      {func.name}
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          </div>
+
+          {/* POPUP MODAL: PARAMETER INSPECTOR */}
+          <MatrixParameterPanel
+            isOpen={isParamModalOpen}
+            step={selectedStep}
+            stepIdx={selectedCell?.stepIdx ?? 0}
+            slotId={selectedSlotMeta.id}
+            slotName={selectedSlotMeta.name}
+            fn={selectedFn}
+            machineFunctions={machineFunctions}
+            machineParameters={machineParameters}
+            machineTextChoices={machineTextChoices}
+            availableFormulas={availableFormulas}
+            activeMachineGroupName={activeMachineGroupName}
+            onChangeLabel={handleChangeLabel}
+            onChangeFunction={handleChangeFunction}
+            onChangeParam={handleChangeParam}
+            onBindFormula={handleBindFormula}
+            onRemoveFunction={handleRemoveFunction}
+            onClose={() => setIsParamModalOpen(false)}
+            onInfoToast={(msg) => toast.info(msg)}
+          />
+        </div>
+      )}
+
+      {/* MODAL PILIH MODE PEMBUATAN PROGRAM (GRID VS BIASA) */}
+      {showCreateChoiceModal && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 backdrop-blur-[2px] p-4"
+          onClick={() => setShowCreateChoiceModal(false)}
+          role="dialog"
+          aria-modal="true"
+          aria-label="Pilih Mode Pembuatan Program"
+        >
+          <div
+            className="w-full max-w-lg rounded-2xl border border-stroke bg-white dark:border-strokedark dark:bg-boxdark shadow-2xl overflow-hidden"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="px-5 py-4 border-b border-stroke dark:border-strokedark flex items-center justify-between bg-gray-50/70 dark:bg-meta-4/30">
+              <div>
+                <h3 className="text-sm font-extrabold text-black dark:text-white">
+                  Tambah Program Baru ({activeMachine})
+                </h3>
+                <p className="text-[11px] text-gray-500 dark:text-gray-400">
+                  Pilih tampilan editor yang ingin digunakan untuk membuat program.
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setShowCreateChoiceModal(false)}
+                className="p-1.5 rounded-lg hover:bg-gray-200 dark:hover:bg-meta-4 text-gray-500"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <div className="p-5 grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <button
+                type="button"
+                onClick={handleStartNewGridProgram}
+                className="group text-left p-4 rounded-xl border-2 border-primary/40 bg-primary/5 hover:border-primary hover:bg-primary/10 transition flex flex-col gap-2"
+              >
+                <div className="w-10 h-10 rounded-xl bg-primary text-white flex items-center justify-center shadow-xs group-hover:scale-105 transition">
+                  <LayoutGrid className="w-5 h-5" />
+                </div>
+                <div>
+                  <div className="text-xs font-extrabold text-black dark:text-white">
+                    Grid Matrix (Kotak-Kotak)
+                  </div>
+                  <p className="text-[11px] text-gray-600 dark:text-gray-300 mt-1 leading-relaxed">
+                    Tampilan visual 2D ala OrgaTEX dengan drag & drop fungsi dan popup parameter.
+                  </p>
+                </div>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => {
+                  setShowCreateChoiceModal(false);
+                  navigate('/programs');
+                }}
+                className="group text-left p-4 rounded-xl border border-stroke dark:border-strokedark bg-gray-50/60 dark:bg-meta-4/20 hover:border-primary/60 hover:bg-gray-100/80 dark:hover:bg-meta-4/40 transition flex flex-col gap-2"
+              >
+                <div className="w-10 h-10 rounded-xl bg-slate-700 text-white flex items-center justify-center shadow-xs group-hover:scale-105 transition">
+                  <List className="w-5 h-5" />
+                </div>
+                <div>
+                  <div className="text-xs font-extrabold text-black dark:text-white">
+                    Editor Biasa (Urutan Langkah)
+                  </div>
+                  <p className="text-[11px] text-gray-600 dark:text-gray-300 mt-1 leading-relaxed">
+                    Buka Program Studio dengan tampilan daftar langkah berurutan ke bawah.
+                  </p>
+                </div>
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}
