@@ -901,7 +901,7 @@ def detect_act_interventions(
     Returns a non-empty list ONLY when an operator change actually occurs.
     """
     m_key = (machine_no or "").strip().upper()
-    batch_no = str(st.get("current_batch") or "").strip()
+    batch_no = str(st.get("batch_no") or st.get("current_batch") or "").strip()
     if not m_key or not batch_no or batch_no == "UNKNOWN":
         return []
 
@@ -1128,6 +1128,7 @@ def process_single_machine(m: Dict[str, Any]) -> Dict[str, Any]:
 
     # 1. Parse STATUS.ACT & ALARM.ACT
     batch_no = ""
+    batch_ref = ""
     step_no = 1
     prog_no = "1"
     prog_name = ""
@@ -1138,7 +1139,9 @@ def process_single_machine(m: Dict[str, Any]) -> Dict[str, Any]:
 
     if bundle.get("status_bytes"):
         st = SetexFolderReader.read_status_act(folder_path="", ip=ip, ftp_port=ftp_port, raw_bytes=bundle["status_bytes"], machine_no=m_no)
-        batch_no = st.get("current_batch") or ""
+        raw_cur = st.get("current_batch") or ""
+        batch_ref = st.get("batch_ref") or ("" if raw_cur == "UNKNOWN" else raw_cur)
+        batch_no = st.get("batch_no") or batch_ref
         step_no = st.get("current_step") or 1
         prog_no = st.get("prog_no") or "1"
         prog_name = st.get("program_name") or st.get("program_code") or ""
@@ -1154,6 +1157,7 @@ def process_single_machine(m: Dict[str, Any]) -> Dict[str, Any]:
             "connection_status": "ONLINE" if m_state in ("RUNNING", "PAUSED", "IDLE", "ONLINE") else "OFFLINE",
             "machine_state": m_state,
             "batch_no": batch_no,
+            "batch_ref": batch_ref,
             "step_no": step_no,
             "program_no": str(prog_no),
             "program_code": st.get("program_code") or "",
@@ -1249,6 +1253,7 @@ def process_single_machine(m: Dict[str, Any]) -> Dict[str, Any]:
                     "asset_id": asset_id,
                     "machine_no": m_no,
                     "batch_no": batch_no,
+                    "batch_ref": batch_ref,
                     "program_no": str(effective_prog_no),
                     "program_name": effective_prog_name,
                     "program_file": f"M_{effective_prog_no:04d}.PRG" if effective_prog_no > 0 else "",
@@ -1277,6 +1282,7 @@ def process_single_machine(m: Dict[str, Any]) -> Dict[str, Any]:
                 "asset_id": asset_id,
                 "machine_no": m_no,
                 "batch_no": batch_no,
+                "batch_ref": batch_ref,
                 "program_no": db_pno_str,
                 "program_name": db_p.get("program_name") or prog_name,
                 "program_file": f"M_{prog_int:04d}.PRG" if prog_int > 0 else "",
@@ -1304,11 +1310,12 @@ def process_single_machine(m: Dict[str, Any]) -> Dict[str, Any]:
                 "asset_id": asset_id,
                 "machine_no": m_no,
                 "batch_no": batch_no,
+                "batch_ref": batch_ref,
                 "points": [
                     {
                         "log_timestamp": pt["timestamp"].isoformat() if isinstance(pt["timestamp"], datetime) else str(pt["timestamp"]),
                         "machine_no": m_no,
-                        "batch_ref_no": batch_no,
+                        "batch_ref_no": batch_ref or batch_no,
                         "temp_pv": float(pt.get("temp_pv", 0.0) or 0.0),
                         "temp_sp": float(pt.get("temp_sp", 0.0) or 0.0),
                         "temp_pt100_t2": float(pt.get("temp_pt100_t2", 0.0) or 0.0),

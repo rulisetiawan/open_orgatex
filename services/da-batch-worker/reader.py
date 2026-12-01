@@ -560,12 +560,14 @@ class SetexFolderReader:
                 if batches:
                     current_batch = batches[-1]
 
-            # Program Code at offset 52
+            # Program Code at offset 52 (actually real production batch_no, e.g. PKV401)
             program_code = ""
             if size >= 64:
                 raw_p = data[52:64].split(b'\0')[0].decode('latin1', errors='ignore').strip()
                 if raw_p and any(c.isalnum() for c in raw_p):
                     program_code = raw_p
+            batch_ref = current_batch if current_batch != "UNKNOWN" else ""
+            real_batch_no = program_code or batch_ref
 
             # Program Name at offset 75
             program_name = ""
@@ -737,6 +739,8 @@ class SetexFolderReader:
                 "status": derived_status,
                 "machine_id": machine_id,
                 "current_batch": current_batch,
+                "batch_ref": batch_ref,
+                "batch_no": real_batch_no,
                 "prog_no": prog_no,
                 "program_code": program_code or (f"M_{prog_no:04d}" if prog_no else ""),
                 "program_name": program_name,

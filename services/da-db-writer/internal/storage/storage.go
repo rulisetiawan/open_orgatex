@@ -67,6 +67,7 @@ type StatusPayload struct {
 	ConnectionStatus   string                 `json:"connection_status"`
 	MachineState       string                 `json:"machine_state,omitempty"`
 	BatchNo            string                 `json:"batch_no"`
+	BatchRef           string                 `json:"batch_ref,omitempty"`
 	StepNo             int                    `json:"step_no"`
 	ProgramNo          string                 `json:"program_no"`
 	ProgramCode        string                 `json:"program_code,omitempty"`
@@ -153,6 +154,7 @@ type BatchProgramPayload struct {
 	AssetID           string              `json:"asset_id"`
 	MachineNo         string              `json:"machine_no"`
 	BatchNo           string              `json:"batch_no"`
+	BatchRef          string              `json:"batch_ref,omitempty"`
 	ProgramNo         string              `json:"program_no"`
 	ProgramName       string              `json:"program_name"`
 	ProgramFile       string              `json:"program_file"`
@@ -432,7 +434,7 @@ func (s *Storage) IngestTelemetry(ctx context.Context, p TelemetryPayload) error
 
 	// 3.1.1 Update SCADA asset_snapshot & batch_process_run so :8788 Digital Automation dashboard shows live batch
 	if p.BatchNo != "" && p.AssetID != "" {
-		s.ensureScadaBatchAndSnapshot(ctx, p.AssetID, p.BatchNo, p.ProgramNo)
+		s.ensureScadaBatchAndSnapshot(ctx, p.AssetID, p.BatchNo, "", p.ProgramNo)
 	}
 
 	// 4. Historian insertion to datalog_iw_records for key process metrics
@@ -677,7 +679,7 @@ func (s *Storage) IngestTelemetryBatch(ctx context.Context, payloads []Telemetry
 	for _, mID := range machineIDs {
 		p := latestByMachine[mID]
 		if p.BatchNo != "" && p.AssetID != "" {
-			s.ensureScadaBatchAndSnapshot(ctx, p.AssetID, p.BatchNo, p.ProgramNo)
+			s.ensureScadaBatchAndSnapshot(ctx, p.AssetID, p.BatchNo, "", p.ProgramNo)
 		}
 	}
 
@@ -721,11 +723,27 @@ func (s *Storage) ensureBatchHeader(ctx context.Context, machineNo, batchRefNo, 
 
 // ensureScadaBatchAndSnapshot syncs active batch & state into pt_smm_scada (production_batch, batch_process_run, asset_snapshot)
 // so the Digital Automation (:8788) dashboard automatically detects new batches and records run history.
-func (s *Storage) ensureScadaBatchAndSnapshot(ctx context.Context, assetID, batchNo, programNo string) {
+func (s *Storage) ensureScadaBatchAndSnapshot(ctx context.Context, assetID, batchNo, batchRef, programNo string) {
 	aid := strings.TrimSpace(assetID)
 	bno := strings.TrimSpace(batchNo)
+	bref := strings.TrimSpace(batchRef)
+	if bno == "" {
+		bno = bref
+	}
 	if aid == "" || bno == "" || bno == "000000" {
 		return
+	}
+	if bref == "" {
+		// When called from telemetry without explicit batch_ref, check if an active/existing run already matches batch_ref = bno
+		var existingBatchNo string
+		if err := s.scadaPool.QueryRow(ctx, `
+			SELECT batch_no FROM batch_process_run
+			WHERE asset_id = $1 AND (batch_ref = $2 OR batch_no = $2)
+			ORDER BY updated_at DESC LIMIT 1;
+		`, aid, bno).Scan(&existingBatchNo); err == nil && existingBatchNo != "" {
+			bref = bno
+			bno = existingBatchNo
+		}
 	}
 
 	// 1. Ensure production_batch exists (FK requirement for batch_process_run)
@@ -745,10 +763,12 @@ func (s *Storage) ensureScadaBatchAndSnapshot(ctx context.Context, assetID, batc
 		SET run_status = 'COMPLETED',
 		    ended_at = COALESCE(ended_at, NOW()),
 		    updated_at = NOW()
-		WHERE asset_id = $1 AND run_status = 'RUNNING' AND batch_no <> $2;
-	`, aid, bno)
+		WHERE asset_id = $1 AND run_status = 'RUNNING'
+		  AND batch_no <> $2
+		  AND (NULLIF($3, '') IS NULL OR COALESCE(batch_ref, '') <> $3);
+	`, aid, bno, bref)
 
-	// 3. Upsert current batch_process_run for (asset_id, batch_no) — never revert COMPLETED back to RUNNING
+	// 3. Upsert current batch_process_run for (asset_id, batch_no/batch_ref) — never revert COMPLETED back to RUNNING
 	progStr := strings.TrimSpace(programNo)
 	if progStr == "" {
 		progStr = "1"
@@ -757,20 +777,22 @@ func (s *Storage) ensureScadaBatchAndSnapshot(ctx context.Context, assetID, batc
 	_, err = s.scadaPool.Exec(ctx, `
 		WITH updated AS (
 			UPDATE batch_process_run
-			SET run_status = CASE WHEN run_status = 'COMPLETED' THEN 'COMPLETED' ELSE 'RUNNING' END,
+			SET batch_no = $2,
+			    batch_ref = COALESCE(NULLIF($5, ''), batch_ref),
+			    run_status = CASE WHEN run_status = 'COMPLETED' THEN 'COMPLETED' ELSE 'RUNNING' END,
 			    recipe_code = COALESCE(NULLIF($3, ''), recipe_code),
 			    source_updated_at = NOW(),
 			    updated_at = NOW()
-			WHERE asset_id = $1 AND batch_no = $2
+			WHERE asset_id = $1 AND (batch_no = $2 OR (NULLIF($5, '') IS NOT NULL AND batch_ref = $5))
 			RETURNING process_run_id
 		)
 		INSERT INTO batch_process_run
-		(process_run_id, batch_no, asset_id, process_type, recipe_code, run_status, started_at, source_system, source_updated_at, created_at, updated_at, payload_json)
-		SELECT gen_random_uuid(), $2, $1, 'jetflow', $3, 'RUNNING', NOW(), 'SETEX_COLLECTOR', NOW(), NOW(), NOW(),
+		(process_run_id, batch_no, batch_ref, asset_id, process_type, recipe_code, run_status, started_at, source_system, source_updated_at, created_at, updated_at, payload_json)
+		SELECT gen_random_uuid(), $2, NULLIF($5, ''), $1, 'jetflow', $3, 'RUNNING', NOW(), 'SETEX_COLLECTOR', NOW(), NOW(), NOW(),
 		       jsonb_build_object('program_no', $4::text)
 		WHERE NOT EXISTS (SELECT 1 FROM updated)
 		  AND EXISTS (SELECT 1 FROM asset WHERE asset_id = $1);
-	`, aid, bno, recipeCode, progStr)
+	`, aid, bno, recipeCode, progStr, bref)
 	if err != nil {
 		s.logger.Debug("Error upserting batch_process_run", "asset", aid, "batch", bno, "error", err)
 	}
@@ -792,9 +814,10 @@ func (s *Storage) ensureScadaBatchAndSnapshot(ctx context.Context, assetID, batc
 
 // markScadaBatchCompleted marks a finished batch as COMPLETED across pt_smm_scada (batch_process_run,
 // production_batch, asset_snapshot) and pt_smm_jetflow (batch_headers) when Program End is detected.
-func (s *Storage) markScadaBatchCompleted(ctx context.Context, assetID, batchNo string, endedAt time.Time) {
+func (s *Storage) markScadaBatchCompleted(ctx context.Context, assetID, batchNo, batchRef string, endedAt time.Time) {
 	aid := strings.TrimSpace(assetID)
 	bno := strings.TrimSpace(batchNo)
+	bref := strings.TrimSpace(batchRef)
 	if aid == "" || bno == "" || bno == "000000" {
 		return
 	}
@@ -809,9 +832,9 @@ func (s *Storage) markScadaBatchCompleted(ctx context.Context, assetID, batchNo 
 		    progress_percent = 100.00,
 		    source_updated_at = NOW(),
 		    updated_at = NOW()
-		WHERE asset_id = $1 AND batch_no = $2
+		WHERE asset_id = $1 AND (batch_no = $2 OR (NULLIF($4, '') IS NOT NULL AND batch_ref = $4))
 		  AND (run_status <> 'COMPLETED' OR ended_at IS NULL);
-	`, aid, bno, endedAt)
+	`, aid, bno, endedAt, bref)
 
 	_, _ = s.scadaPool.Exec(ctx, `
 		UPDATE production_batch
@@ -878,12 +901,12 @@ func (s *Storage) IngestStatus(ctx context.Context, p StatusPayload) error {
 	// Auto-register new batch in batch_headers (pt_smm_jetflow) and SCADA tables (pt_smm_scada)
 	s.ensureBatchHeader(ctx, p.MachineID, p.BatchNo, p.ProgramNo)
 	if p.ConnectionStatus == "ONLINE" {
-		s.ensureScadaBatchAndSnapshot(ctx, p.AssetID, p.BatchNo, p.ProgramNo)
+		s.ensureScadaBatchAndSnapshot(ctx, p.AssetID, p.BatchNo, p.BatchRef, p.ProgramNo)
 	}
 
 	// Mark batch COMPLETED immediately when STATUS.ACT reports Program End (0x0018=0x0600 or func_id=2)
 	if p.IsProgramEnd > 0 && p.AssetID != "" && p.BatchNo != "" {
-		s.markScadaBatchCompleted(ctx, p.AssetID, p.BatchNo, now)
+		s.markScadaBatchCompleted(ctx, p.AssetID, p.BatchNo, p.BatchRef, now)
 	}
 
 	// Update lightweight SCADA step & machine run-state tags from STATUS.ACT
@@ -1404,6 +1427,7 @@ func extractRepeatedSteps(programRaw json.RawMessage) ([]map[string]interface{},
 func (s *Storage) syncScadaBatchMetaAndInterventions(ctx context.Context, p StatusPayload, now time.Time) {
 	aid := strings.TrimSpace(p.AssetID)
 	bno := strings.TrimSpace(p.BatchNo)
+	bref := strings.TrimSpace(p.BatchRef)
 	if aid == "" || bno == "" || bno == "000000" {
 		return
 	}
@@ -1423,9 +1447,9 @@ func (s *Storage) syncScadaBatchMetaAndInterventions(ctx context.Context, p Stat
 		       COALESCE(payload_json->>'program_name', ''),
 		       payload_json->'program'
 		FROM batch_process_run
-		WHERE asset_id = $1 AND batch_no = $2
+		WHERE asset_id = $1 AND (batch_no = $2 OR (NULLIF($3, '') IS NOT NULL AND batch_ref = $3))
 		LIMIT 1;
-	`, aid, bno).Scan(&existingCode, &existingName, &existingProgRaw)
+	`, aid, bno, bref).Scan(&existingCode, &existingName, &existingProgRaw)
 	if err != nil {
 		return
 	}
@@ -1467,8 +1491,8 @@ func (s *Storage) syncScadaBatchMetaAndInterventions(ctx context.Context, p Stat
 		SET payload_json = COALESCE(payload_json, '{}'::jsonb) || $3::jsonb,
 		    source_updated_at = NOW(),
 		    updated_at = NOW()
-		WHERE asset_id = $1 AND batch_no = $2;
-	`, aid, bno, patchBytes)
+		WHERE asset_id = $1 AND (batch_no = $2 OR (NULLIF($4, '') IS NOT NULL AND batch_ref = $4));
+	`, aid, bno, patchBytes, bref)
 	if err != nil {
 		s.logger.Warn("Error updating batch_process_run payload_json from STATUS.ACT", "asset", aid, "batch", bno, "error", err)
 		return
@@ -1576,12 +1600,13 @@ func (s *Storage) IngestBatchCurve(ctx context.Context, p BatchCurvePayload) err
 func (s *Storage) IngestBatchProgram(ctx context.Context, p BatchProgramPayload) error {
 	aid := strings.TrimSpace(p.AssetID)
 	bno := strings.TrimSpace(p.BatchNo)
+	bref := strings.TrimSpace(p.BatchRef)
 	if aid == "" || bno == "" || bno == "000000" || len(p.Program) == 0 {
 		return nil
 	}
 
 	// Ensure parent production_batch and batch_process_run rows exist
-	s.ensureScadaBatchAndSnapshot(ctx, aid, bno, p.ProgramNo)
+	s.ensureScadaBatchAndSnapshot(ctx, aid, bno, bref, p.ProgramNo)
 
 	// Persist BatchInfo metadata (customer, fabric, color, order_no) into pt_smm_scada.production_batch & pt_smm_jetflow.batch_headers
 	if p.BatchInfo != nil {
@@ -1627,9 +1652,9 @@ func (s *Storage) IngestBatchProgram(ctx context.Context, p BatchProgramPayload)
 	_ = s.scadaPool.QueryRow(ctx, `
 		SELECT payload_json->'program'
 		FROM batch_process_run
-		WHERE asset_id = $1 AND batch_no = $2
+		WHERE asset_id = $1 AND (batch_no = $2 OR (NULLIF($3, '') IS NOT NULL AND batch_ref = $3))
 		LIMIT 1;
-	`, aid, bno).Scan(&existingProgRaw)
+	`, aid, bno, bref).Scan(&existingProgRaw)
 
 	mergedProgram, preservedIvCount := preserveProgramInterventions(json.RawMessage(existingProgRaw), p.Program)
 	effectiveInterventActive := p.InterventActive
@@ -1685,8 +1710,8 @@ func (s *Storage) IngestBatchProgram(ctx context.Context, p BatchProgramPayload)
 		    payload_json = COALESCE(payload_json, '{}'::jsonb) || $5::jsonb,
 		    source_updated_at = NOW(),
 		    updated_at = NOW()
-		WHERE asset_id = $1 AND batch_no = $2;
-	`, aid, bno, recipeCode, progress, payloadBytes)
+		WHERE asset_id = $1 AND (batch_no = $2 OR (NULLIF($6, '') IS NOT NULL AND batch_ref = $6));
+	`, aid, bno, recipeCode, progress, payloadBytes, bref)
 	if err != nil {
 		return err
 	}
@@ -1706,7 +1731,7 @@ func (s *Storage) IngestBatchProgram(ctx context.Context, p BatchProgramPayload)
 
 	// If PR<batch>.LOG indicates batch has ended, mark batch_process_run & production_batch COMPLETED
 	if p.BatchSummary != nil && p.BatchSummary.BatchEnded {
-		s.markScadaBatchCompleted(ctx, aid, bno, time.Now())
+		s.markScadaBatchCompleted(ctx, aid, bno, bref, time.Now())
 	}
 
 	if p.CurrentStep > 0 {
