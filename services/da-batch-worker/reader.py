@@ -768,7 +768,7 @@ class SetexFolderReader:
             return {"status": "ERROR", "error": str(e), "is_ftp_source": False, "data_source": "ERROR"}
 
     @staticmethod
-    def read_alarm_act(folder_path: str = "", ip: Optional[str] = None, ftp_port: int = 21, raw_bytes: Optional[bytes] = None) -> Dict[str, Any]:
+    def read_alarm_act(folder_path: str = "", ip: Optional[str] = None, ftp_port: int = 21, raw_bytes: Optional[bytes] = None, machine_no: Optional[str] = None) -> Dict[str, Any]:
         """Reads ALARM.ACT for active alarms from raw bytes, FTP (supporting Flashdisk/SC797CE), or local folder."""
         data = raw_bytes
         if not data and ip:
@@ -819,7 +819,7 @@ class SetexFolderReader:
                 code = data[0] + (data[1] << 8)
                 active_alarms.append({
                     "alarm_code": str(code),
-                    "description": ALARM_DEFINITIONS.get(code, f"Alarm Code #{code}"),
+                    "description": SetexFolderReader.resolve_alarm_text(code, machine_no),
                     "severity": "CRITICAL" if code in [1, 2, 5] else "WARNING"
                 })
 
@@ -831,7 +831,7 @@ class SetexFolderReader:
             return {"is_alarm_active": False, "active_alarms": []}
 
     @staticmethod
-    def read_alarms_log(folder_path: str = "", ip: Optional[str] = None, ftp_port: int = 21, limit: int = 50, raw_bytes: Optional[bytes] = None) -> List[Dict[str, Any]]:
+    def read_alarms_log(folder_path: str = "", ip: Optional[str] = None, ftp_port: int = 21, limit: int = 50, raw_bytes: Optional[bytes] = None, machine_no: Optional[str] = None) -> List[Dict[str, Any]]:
         """Parses ALARMS.LOG from raw bytes, FTP (supporting Flashdisk/SC797CE), or local folder."""
         data = raw_bytes
         if not data and ip:
@@ -892,7 +892,7 @@ class SetexFolderReader:
                         if idx >= 4:
                             alarm_code = data[idx - 4] + (data[idx - 3] << 8)
                         
-                        desc = ALARM_DEFINITIONS.get(alarm_code, f"Alarm Code #{alarm_code}")
+                        desc = SetexFolderReader.resolve_alarm_text(alarm_code, machine_no)
                         results.append({
                             "timestamp": dt_str,
                             "alarm_code": str(alarm_code),
@@ -1031,6 +1031,7 @@ class SetexFolderReader:
     def parse_pr_log_metadata_and_steps(
         log_data: bytes,
         recipe_steps: Optional[List[Dict[str, Any]]] = None,
+        machine_no: Optional[str] = None,
     ) -> Dict[str, Any]:
         """
         Extracts complete batch intelligence from PR<batch>.LOG (identical on SECOM 777 & 797CE):
@@ -1255,7 +1256,7 @@ class SetexFolderReader:
             elif evt == 4 and dt and len(raw) >= 24:
                 state_a, code_a, _, w3 = struct.unpack_from("<4H", raw, 10)
                 step_evt = (w3 >> 8) or curr_step
-                desc = ALARM_DEFINITIONS.get(code_a, f"Alarm Code #{code_a}")
+                desc = SetexFolderReader.resolve_alarm_text(code_a, machine_no)
                 if state_a == 1:
                     rec_a = {
                         "alarm_timestamp": dt.isoformat(),
@@ -1854,6 +1855,65 @@ class SetexFolderReader:
         return (formatted, p_name, p_unit)
 
     _MACHINE_CATALOG_CACHE: Dict[str, Dict[str, Any]] = {}
+    _MACHINE_ALARM_CACHE: Dict[str, Dict[int, str]] = {}
+
+    @classmethod
+    def load_machine_alarm_map(cls, machine_no: Optional[str]) -> Dict[int, str]:
+        """Loads per-machine alarm labels (Cat_8_Grp_0) from conftext_aligned.json."""
+        if not machine_no:
+            return {}
+        key = str(machine_no).strip().upper()
+        if key in cls._MACHINE_ALARM_CACHE:
+            return cls._MACHINE_ALARM_CACHE[key]
+
+        candidates = [
+            os.path.join("/app/WORKSPACE_PROGRAM_MESIN", f"MESIN_{key}", "02_CONFIG_SIAP_PAKAI", "conftext_aligned.json"),
+            os.path.join("WORKSPACE_PROGRAM_MESIN", f"MESIN_{key}", "02_CONFIG_SIAP_PAKAI", "conftext_aligned.json"),
+            os.path.join(os.path.dirname(__file__), "..", "..", "WORKSPACE_PROGRAM_MESIN", f"MESIN_{key}", "02_CONFIG_SIAP_PAKAI", "conftext_aligned.json"),
+        ]
+        alarm_map: Dict[int, str] = {}
+        for p in candidates:
+            if not os.path.exists(p):
+                continue
+            try:
+                with open(p, "r", encoding="utf-8") as f:
+                    data = json.load(f)
+                entries = data.get("Cat_8_Grp_0") or []
+                grouped: Dict[int, Dict[int, str]] = {}
+                for row in entries:
+                    try:
+                        item_id = int(row.get("item") or 0)
+                        t_type = int(row.get("type") or 0)
+                    except (TypeError, ValueError):
+                        continue
+                    if item_id <= 0:
+                        continue
+                    txt = str(row.get("en") or "").strip() or str(row.get("de") or "").strip()
+                    if txt:
+                        grouped.setdefault(item_id, {})[t_type] = txt
+                for item_id, parts in grouped.items():
+                    title = parts.get(0, "")
+                    detail_parts = [parts[k] for k in sorted(parts.keys()) if k != 0 and parts[k]]
+                    detail = " ".join(detail_parts).strip()
+                    if title and detail and detail.lower() != title.lower():
+                        alarm_map[item_id] = f"{title} ({detail})"
+                    else:
+                        alarm_map[item_id] = title or detail
+                break
+            except Exception as e:
+                logger.warning(f"Failed loading conftext_aligned.json for {key}: {e}")
+
+        cls._MACHINE_ALARM_CACHE[key] = alarm_map
+        return alarm_map
+
+    @classmethod
+    def resolve_alarm_text(cls, code: int, machine_no: Optional[str] = None) -> str:
+        """Resolves alarm text from machine-specific CONFTEXT (Cat_8_Grp_0), falling back to ALARM_DEFINITIONS."""
+        if machine_no:
+            m_map = cls.load_machine_alarm_map(machine_no)
+            if code in m_map and m_map[code]:
+                return m_map[code]
+        return ALARM_DEFINITIONS.get(code, f"Alarm Code #{code}")
 
     @classmethod
     def load_machine_catalog(cls, machine_no: Optional[str]) -> Optional[Dict[str, Any]]:

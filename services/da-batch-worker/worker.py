@@ -1134,7 +1134,7 @@ def process_single_machine(m: Dict[str, Any]) -> Dict[str, Any]:
     m_state = "ONLINE"
     act_alarm_parsed = None
     if bundle.get("alarm_bytes"):
-        act_alarm_parsed = SetexFolderReader.read_alarm_act(raw_bytes=bundle["alarm_bytes"])
+        act_alarm_parsed = SetexFolderReader.read_alarm_act(raw_bytes=bundle["alarm_bytes"], machine_no=m_no)
 
     if bundle.get("status_bytes"):
         st = SetexFolderReader.read_status_act(folder_path="", ip=ip, ftp_port=ftp_port, raw_bytes=bundle["status_bytes"], machine_no=m_no)
@@ -1185,6 +1185,7 @@ def process_single_machine(m: Dict[str, Any]) -> Dict[str, Any]:
             pr_meta = SetexFolderReader.parse_pr_log_metadata_and_steps(
                 bundle["batch_log_bytes"],
                 recipe_steps=base_recipe_steps,
+                machine_no=m_no,
             )
         except Exception as me:
             logger.debug(f"PR metadata parse notice for {m_no}: {me}")
@@ -1237,6 +1238,7 @@ def process_single_machine(m: Dict[str, Any]) -> Dict[str, Any]:
                         pr_meta = SetexFolderReader.parse_pr_log_metadata_and_steps(
                             bundle["batch_log_bytes"],
                             recipe_steps=built_steps,
+                            machine_no=m_no,
                         )
                     except Exception:
                         pass
@@ -1324,9 +1326,9 @@ def process_single_machine(m: Dict[str, Any]) -> Dict[str, Any]:
     # 3. Parse ALARM.ACT & ALARMS.LOG
     alarms_list = []
     if bundle.get("alarms_log_bytes"):
-        alarms_list = SetexFolderReader.read_alarms_log(raw_bytes=bundle["alarms_log_bytes"], limit=30)
+        alarms_list = SetexFolderReader.read_alarms_log(raw_bytes=bundle["alarms_log_bytes"], limit=30, machine_no=m_no)
     elif bundle.get("alarm_bytes"):
-        act_alarm = SetexFolderReader.read_alarm_act(raw_bytes=bundle["alarm_bytes"])
+        act_alarm = SetexFolderReader.read_alarm_act(raw_bytes=bundle["alarm_bytes"], machine_no=m_no)
         if act_alarm.get("is_alarm_active") and act_alarm.get("active_alarms"):
             alarms_list = act_alarm["active_alarms"]
 
