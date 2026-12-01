@@ -768,7 +768,7 @@ export default function ProgramMatrix() {
                                 type="button"
                                 onClick={() => handleCompileAndExport(false, pNum)}
                                 disabled={isCompiling}
-                                className="inline-flex items-center gap-1 rounded-lg border border-indigo-300 dark:border-indigo-700 bg-indigo-50 dark:bg-indigo-950/40 px-2.5 py-1.5 text-[11px] font-bold text-indigo-700 dark:text-indigo-300 hover:bg-indigo-100 transition"
+                                className="inline-flex items-center gap-1 rounded-lg border border-indigo-300 dark:border-indigo-700 bg-indigo-50 dark:bg-indigo-950/40 px-2.5 py-1.5 text-[11px] font-bold text-indigo-700 dark:text-indigo-300 hover:bg-indigo-100 dark:hover:bg-indigo-900/60 transition"
                               >
                                 <FileCode className="w-3.5 h-3.5" />
                                 <span>.PRG</span>
@@ -881,7 +881,7 @@ export default function ProgramMatrix() {
                 type="button"
                 onClick={() => handleCompileAndExport(false)}
                 disabled={isCompiling}
-                className="inline-flex items-center gap-1.5 rounded-lg border border-indigo-300 dark:border-indigo-700 bg-indigo-50 dark:bg-indigo-950/40 px-2.5 py-1.5 text-xs font-bold text-indigo-700 dark:text-indigo-300 hover:bg-indigo-100 transition"
+                className="inline-flex items-center gap-1.5 rounded-lg border border-indigo-300 dark:border-indigo-700 bg-indigo-50 dark:bg-indigo-950/40 px-2.5 py-1.5 text-xs font-bold text-indigo-700 dark:text-indigo-300 hover:bg-indigo-100 dark:hover:bg-indigo-900/60 transition"
               >
                 <FileCode className="w-3.5 h-3.5" />
                 <span>Compile .PRG</span>
@@ -891,7 +891,7 @@ export default function ProgramMatrix() {
                 type="button"
                 onClick={() => handleCompileAndExport(true)}
                 disabled={isCompiling}
-                className="inline-flex items-center gap-1.5 rounded-lg border border-emerald-300 dark:border-emerald-700 bg-emerald-50 dark:bg-emerald-950/40 px-2.5 py-1.5 text-xs font-bold text-emerald-700 dark:text-emerald-300 hover:bg-emerald-100 transition"
+                className="inline-flex items-center gap-1.5 rounded-lg border border-emerald-300 dark:border-emerald-700 bg-emerald-50 dark:bg-emerald-950/40 px-2.5 py-1.5 text-xs font-bold text-emerald-700 dark:text-emerald-300 hover:bg-emerald-100 dark:hover:bg-emerald-900/60 transition"
               >
                 <Download className="w-3.5 h-3.5" />
                 <span>Export {activeMachine}</span>
@@ -924,7 +924,7 @@ export default function ProgramMatrix() {
                       onClick={() => handleMoveStep(selectedCell.stepIdx, -1)}
                       disabled={selectedCell.stepIdx <= 0}
                       title="Geser Langkah ke Kiri"
-                      className="p-1.5 rounded-lg border border-stroke dark:border-strokedark hover:bg-gray-100 dark:hover:bg-meta-4 disabled:opacity-35"
+                      className="p-1.5 rounded-lg border border-stroke dark:border-strokedark text-gray-700 dark:text-gray-200 hover:bg-gray-100 dark:hover:bg-meta-4 disabled:opacity-35"
                     >
                       <ArrowLeft className="w-3.5 h-3.5" />
                     </button>
@@ -933,7 +933,7 @@ export default function ProgramMatrix() {
                       onClick={() => handleMoveStep(selectedCell.stepIdx, 1)}
                       disabled={selectedCell.stepIdx >= steps.length - 1}
                       title="Geser Langkah ke Kanan"
-                      className="p-1.5 rounded-lg border border-stroke dark:border-strokedark hover:bg-gray-100 dark:hover:bg-meta-4 disabled:opacity-35"
+                      className="p-1.5 rounded-lg border border-stroke dark:border-strokedark text-gray-700 dark:text-gray-200 hover:bg-gray-100 dark:hover:bg-meta-4 disabled:opacity-35"
                     >
                       <ArrowRight className="w-3.5 h-3.5" />
                     </button>
@@ -941,7 +941,7 @@ export default function ProgramMatrix() {
                       type="button"
                       onClick={() => handleDuplicateStep(selectedCell.stepIdx)}
                       title="Duplikasi Langkah"
-                      className="p-1.5 rounded-lg border border-stroke dark:border-strokedark hover:bg-gray-100 dark:hover:bg-meta-4"
+                      className="p-1.5 rounded-lg border border-stroke dark:border-strokedark text-gray-700 dark:text-gray-200 hover:bg-gray-100 dark:hover:bg-meta-4"
                     >
                       <Copy className="w-3.5 h-3.5" />
                     </button>
@@ -966,6 +966,7 @@ export default function ProgramMatrix() {
                     const isAllowedDragRow = dragPayload
                       ? dragPayload.allowedLines.includes(row.id)
                       : false;
+                    const isPaletteActive = paletteSlotFilter === String(row.id);
 
                     return (
                       <tr
@@ -979,11 +980,24 @@ export default function ProgramMatrix() {
                         {/* Sticky Left Resource Header (100% opaque + z-20 so scrolled cells never bleed through) */}
                         <th
                           scope="row"
-                          className={`sticky left-0 z-30 w-44 min-w-[176px] border border-stroke dark:border-strokedark px-2.5 py-2 text-left align-middle shadow-[4px_0_8px_-2px_rgba(0,0,0,0.08)] ${
+                          onClick={() => {
+                            const slotKey = String(row.id);
+                            setPaletteSlotFilter((prev) => (prev === slotKey ? 'ALL' : slotKey));
+                            setSelectedCell((prev) => ({
+                              stepIdx: prev?.stepIdx ?? 0,
+                              slotId: row.id
+                            }));
+                          }}
+                          title={
+                            isPaletteActive
+                              ? `${row.shortName} (S${row.id}) — Klik lagi untuk tampilkan semua fungsi di palet`
+                              : `Klik untuk filter Palet Fungsi: ${row.shortName} (S${row.id})`
+                          }
+                          className={`sticky left-0 z-30 w-44 min-w-[176px] border border-stroke dark:border-strokedark px-2.5 py-2 text-left align-middle shadow-[4px_0_8px_-2px_rgba(0,0,0,0.08)] cursor-pointer select-none transition ${
                             row.isMain
-                              ? 'bg-emerald-100 dark:bg-emerald-950 border-t-2 border-t-emerald-500'
-                              : 'bg-slate-100 dark:bg-slate-900'
-                          }`}
+                              ? 'bg-emerald-100 dark:bg-emerald-950 border-t-2 border-t-emerald-500 hover:bg-emerald-200/70 dark:hover:bg-emerald-900/80'
+                              : 'bg-slate-100 dark:bg-slate-900 hover:bg-slate-200/80 dark:hover:bg-slate-800'
+                          } ${isPaletteActive ? 'ring-2 ring-inset ring-primary' : ''}`}
                         >
                           <div className="flex items-center gap-2">
                             <div className={`w-8 h-8 rounded-lg border flex items-center justify-center shrink-0 shadow-xs ${row.bgColor} ${row.borderColor}`}>
@@ -1068,7 +1082,7 @@ export default function ProgramMatrix() {
                                 row.isMain ? 'border-t-2 border-t-emerald-500/70' : ''
                               } ${
                                 isSelected
-                                  ? 'ring-2 ring-inset ring-primary bg-primary/5'
+                                  ? 'ring-2 ring-inset ring-primary bg-primary/5 dark:bg-primary/15'
                                   : isHovered
                                   ? 'ring-2 ring-inset ring-emerald-500 bg-emerald-50 dark:bg-emerald-950/40'
                                   : isAllowedDragRow
@@ -1081,18 +1095,18 @@ export default function ProgramMatrix() {
                                   draggable
                                   onDragStart={(e) => handleCellDragStart(e, stepIdx, row.id, fn)}
                                   title={`${meta.name} (ID ${fn.function_id}) — Klik untuk parameter`}
-                                  className={`h-full w-full rounded-lg border px-1.5 py-1 flex flex-col items-center justify-between shadow-xs select-none ${meta.bgColor} ${meta.borderColor} dark:bg-slate-800/90`}
+                                  className={`h-full w-full rounded-lg border px-1.5 py-1 flex flex-col items-center justify-between shadow-xs select-none ${meta.bgColor} ${meta.borderColor}`}
                                 >
                                   <div className="w-full flex items-center justify-between gap-0.5">
                                     <span className="text-[8px] font-mono font-bold text-gray-500 dark:text-gray-400">
                                       {fn.function_id}
                                     </span>
                                     {meta.badge ? (
-                                      <span className={`text-[7px] font-extrabold px-1 rounded bg-white/80 dark:bg-black/30 ${meta.color}`}>
+                                      <span className={`text-[7px] font-extrabold px-1 rounded bg-white/80 dark:bg-black/35 ${meta.color}`}>
                                         {meta.badge}
                                       </span>
                                     ) : (
-                                      <GripVertical className="w-2.5 h-2.5 opacity-35" />
+                                      <GripVertical className="w-2.5 h-2.5 opacity-35 dark:text-gray-300" />
                                     )}
                                   </div>
                                   <div className="flex items-center justify-center">
@@ -1266,12 +1280,12 @@ export default function ProgramMatrix() {
                       }
                     }}
                     title={`${func.name} (ID ${func.id}) · Slot ${slotLabel} — Drag ke grid atau klik`}
-                    className={`shrink-0 w-[108px] rounded-lg border p-2 cursor-grab active:cursor-grabbing hover:scale-[1.03] transition flex flex-col items-center justify-between gap-1.5 select-none ${meta.bgColor} ${meta.borderColor} dark:bg-slate-800/90`}
+                    className={`shrink-0 w-[108px] rounded-lg border p-2 cursor-grab active:cursor-grabbing hover:scale-[1.03] transition flex flex-col items-center justify-between gap-1.5 select-none ${meta.bgColor} ${meta.borderColor}`}
                   >
                     <div className="w-full flex items-center justify-between text-[9px] font-mono font-bold text-gray-500 dark:text-gray-400">
                       <span>#{func.id}</span>
                       {meta.badge ? (
-                        <span className={`px-1 rounded text-[8px] font-extrabold bg-white/85 dark:bg-black/30 ${meta.color}`}>
+                        <span className={`px-1 rounded text-[8px] font-extrabold bg-white/85 dark:bg-black/35 ${meta.color}`}>
                           {meta.badge}
                         </span>
                       ) : (
