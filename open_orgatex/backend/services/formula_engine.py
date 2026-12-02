@@ -306,6 +306,142 @@ BATCH_VARIABLES_CATALOG: List[Dict[str, Any]] = [
         "sample": "PT. SMM JETFLOW",
         "description": "Nama pelanggan / buyer"
     },
+    # OrgaTEX Batch Metadata & Parameter Resep (Parameter11, 15..18, 20)
+    {
+        "key": "batch_no",
+        "label": "Nomor Dyelot / Batch",
+        "type": "text",
+        "unit": "",
+        "group": "Parameter Resep & OrgaTEX",
+        "sample": "DL-2026-001",
+        "description": "Nomor lot/dyelot produksi"
+    },
+    {
+        "key": "procedure_no",
+        "label": "Procedure No",
+        "type": "text",
+        "unit": "",
+        "group": "Parameter Resep & OrgaTEX",
+        "sample": "REACTIVE COTTON 60C",
+        "description": "Nama atau kode program celup OrgaTEX"
+    },
+    {
+        "key": "note1",
+        "label": "Note1 (List No Data)",
+        "type": "text",
+        "unit": "",
+        "group": "Parameter Resep & OrgaTEX",
+        "sample": "LOT-001A,LOT-001B",
+        "description": "Catatan / list nomor data dalam 1 batch"
+    },
+    {
+        "key": "color_rgb",
+        "label": "Warna COLORREF (4-Byte RGB)",
+        "type": "number",
+        "unit": "",
+        "group": "Parameter Resep & OrgaTEX",
+        "sample": 8388736,
+        "description": "Nilai integer Windows COLORREF 4-byte RGB (0x00BBGGRR)"
+    },
+    {
+        "key": "redye_count",
+        "label": "Redye (Celupan Ke-)",
+        "type": "number",
+        "unit": "x",
+        "group": "Parameter Resep & OrgaTEX",
+        "sample": 0,
+        "description": "Urutan celupan numerik mulai dari 0"
+    },
+    {
+        "key": "import_state",
+        "label": "ImportState",
+        "type": "number",
+        "unit": "",
+        "group": "Parameter Resep & OrgaTEX",
+        "sample": 4,
+        "description": "Status import OrgaTEX (4 = Auto Release)"
+    },
+    {
+        "key": "type_of_procedure_no",
+        "label": "TypeOfProcedureNo",
+        "type": "number",
+        "unit": "",
+        "group": "Parameter Resep & OrgaTEX",
+        "sample": 1,
+        "description": "Tipe eksekusi program celup OrgaTEX (default 1)"
+    },
+    {
+        "key": "process_type_1",
+        "label": "ProcessType1 (Tipe Proses)",
+        "type": "number",
+        "unit": "",
+        "group": "Parameter Resep & OrgaTEX",
+        "sample": 1,
+        "description": "Tipe proses OrgaTEX (default 1 = Dyeing)"
+    },
+    {
+        "key": "process_type_2",
+        "label": "ProcessType2 (Tipe Order)",
+        "type": "number",
+        "unit": "",
+        "group": "Parameter Resep & OrgaTEX",
+        "sample": 1,
+        "description": "Tipe order OrgaTEX (default 1)"
+    },
+    {
+        "key": "parameter_11",
+        "label": "Parameter11 (Cycle Time)",
+        "type": "number",
+        "unit": "min",
+        "group": "Parameter Resep & OrgaTEX",
+        "sample": 2.0,
+        "description": "Parameter11 OrgaTEX (Cycle Time)"
+    },
+    {
+        "key": "parameter_15",
+        "label": "Parameter15 (Soda Addition)",
+        "type": "number",
+        "unit": "",
+        "group": "Parameter Resep & OrgaTEX",
+        "sample": 0.0,
+        "description": "Parameter15 OrgaTEX (Hasil perhitungan resep Soda)"
+    },
+    {
+        "key": "parameter_16",
+        "label": "Parameter16 (Salt Addition)",
+        "type": "number",
+        "unit": "",
+        "group": "Parameter Resep & OrgaTEX",
+        "sample": 0.0,
+        "description": "Parameter16 OrgaTEX (Hasil perhitungan resep Salt)"
+    },
+    {
+        "key": "parameter_17",
+        "label": "Parameter17 (Dye Addition)",
+        "type": "number",
+        "unit": "",
+        "group": "Parameter Resep & OrgaTEX",
+        "sample": 0.0,
+        "description": "Parameter17 OrgaTEX (Hasil perhitungan resep Dye)"
+    },
+    {
+        "key": "parameter_18",
+        "label": "Parameter18 (Water Addition)",
+        "type": "number",
+        "unit": "",
+        "group": "Parameter Resep & OrgaTEX",
+        "sample": 0.0,
+        "description": "Parameter18 OrgaTEX (Hasil perhitungan resep Water)"
+    },
+    {
+        "key": "parameter_20",
+        "label": "Parameter20 (Fabric Width)",
+        "type": "number",
+        "unit": "",
+        "group": "Parameter Resep & OrgaTEX",
+        "sample": 6.0,
+        "description": "Parameter20 OrgaTEX (Fabric Width)"
+    },
 ]
 
 NUMERIC_VARIABLE_KEYS = {v["key"] for v in BATCH_VARIABLES_CATALOG if v["type"] == "number"}
@@ -817,7 +953,48 @@ def build_batch_context(
                 break
 
     redye_raw = b.get("redye", 0)
-    redye_str = "1" if str(redye_raw).strip().lower() in ("1", "true", "ya", "yes") else "0"
+    redye_count = int(_to_float(redye_raw, 0.0)) if str(redye_raw).strip().isdigit() else (1 if str(redye_raw).strip().lower() in ("true", "ya", "yes") else 0)
+    redye_str = "1" if redye_count >= 1 or str(redye_raw).strip().lower() in ("true", "ya", "yes") else "0"
+
+    # Parse color_rgb (either direct int or derived from color_hex)
+    color_rgb_val = 0.0
+    if b.get("color_rgb") is not None and b.get("color_rgb") != "":
+        color_rgb_val = _to_float(b.get("color_rgb"), 0.0)
+    elif b.get("color_hex"):
+        hx = str(b.get("color_hex")).strip().lstrip("#")
+        if len(hx) == 6:
+            try:
+                color_rgb_val = float(int(hx[0:2], 16) | (int(hx[2:4], 16) << 8) | (int(hx[4:6], 16) << 16))
+            except ValueError:
+                color_rgb_val = 0.0
+
+    # Parse OrgaTEX Parameter1..20 from parameters dict, parameters_json, or direct keys
+    raw_params: Dict[str, Any] = {}
+    if isinstance(b.get("parameters"), dict):
+        raw_params = b.get("parameters") or {}
+    elif isinstance(b.get("parameters_json"), str) and b.get("parameters_json", "").strip():
+        try:
+            parsed_p = json.loads(b["parameters_json"])
+            if isinstance(parsed_p, dict):
+                raw_params = parsed_p
+        except Exception:
+            raw_params = {}
+
+    param_slots: Dict[str, float] = {f"parameter_{i}": 0.0 for i in range(1, 21)}
+    param_slots["parameter_1"] = weight
+    for pk, pv in raw_params.items():
+        if pv is None or pv == "":
+            continue
+        try:
+            slot = int(str(pk).strip().lower().replace("parameter", "").replace("_", ""))
+            if 1 <= slot <= 20:
+                param_slots[f"parameter_{slot}"] = _to_float(pv, 0.0)
+        except (ValueError, TypeError):
+            continue
+    for i in range(1, 21):
+        for alias in (f"parameter_{i}", f"Parameter{i}", f"parameter{i}"):
+            if b.get(alias) is not None and b.get(alias) != "":
+                param_slots[f"parameter_{i}"] = _to_float(b.get(alias), 0.0)
 
     ctx = {
         "fabric_weight_kg": weight,
@@ -846,10 +1023,21 @@ def build_batch_context(
         "color_shade": str(b.get("color_shade") or "").strip().upper(),
         "dye_type": str(b.get("dye_type") or "").strip().upper(),
         "redye": redye_str,
+        "redye_count": float(redye_count),
         "article": article_str,
         "color_name": str(b.get("color_name") or "").strip(),
         "color_code": str(b.get("color_code") or "").strip(),
         "customer": str(b.get("customer") or "").strip(),
+        # OrgaTEX Batch Metadata
+        "batch_no": str(b.get("batch_no") or "").strip(),
+        "procedure_no": str(b.get("procedure_no") or b.get("recipe_name") or "").strip(),
+        "note1": str(b.get("note1") or "").strip(),
+        "color_rgb": color_rgb_val,
+        "import_state": _to_float(b.get("import_state"), 0.0),
+        "type_of_procedure_no": _to_float(b.get("type_of_procedure_no"), 1.0),
+        "process_type_1": _to_float(b.get("process_type_1"), 1.0),
+        "process_type_2": _to_float(b.get("process_type_2"), 1.0),
+        **param_slots,
     }
     # Inject all dynamic MACHCONF parameters (mc_p*, mc_t*, mc_s*)
     for k, v in mc_vars.items():

@@ -151,9 +151,13 @@ class OrgaTexImportBatchItem(BaseModel):
 
 
 def _resolve_machine(db: Session, machine_raw: str, weight: float, liquor_ratio: float):
-    """Mencocokkan nama/kode mesin ke tabel machines; auto-create bila belum terdaftar."""
+    """Mencocokkan ID OrgaTEX / nama / kode mesin ke tabel machines; auto-create bila belum terdaftar."""
     clean = machine_raw.strip()
     upper = clean.upper()
+
+    m = db.query(Machine).filter(func.upper(Machine.orgatex_id) == upper).first()
+    if m:
+        return m, None
 
     m = db.query(Machine).filter(func.upper(Machine.machine_no) == upper).first()
     if m:
@@ -166,6 +170,7 @@ def _resolve_machine(db: Session, machine_raw: str, weight: float, liquor_ratio:
     is_797 = upper in ("DA01", "M_95") or "797" in upper
     new_m = Machine(
         machine_no=upper,
+        orgatex_id=upper,
         display_name=clean if clean != upper else (f"SETEX 797CE Mesin {upper}" if is_797 else f"Mesin {upper}"),
         ip_address="192.168.1.95" if is_797 else "172.16.110.100",
         tcp_port=50100 if is_797 else 50000,

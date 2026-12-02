@@ -266,11 +266,17 @@ class LogIngestionService:
             # 4.1 Upsert Batch Header with live program information
             real_prog_no = status_info.get("prog_no") or 1
             real_recipe_name = status_info.get("program_name") or f"Program {real_prog_no}"
-            existing_batch = db.query(BatchHeader).filter(BatchHeader.batch_ref_no == batch_no).first()
+            batch_ref = (status_info.get("batch_ref") or batch_no or "").strip()
+            real_batch_no = (status_info.get("batch_no") or batch_no or batch_ref).strip()
+            if real_batch_no.startswith("LOT-"):
+                real_batch_no = real_batch_no[4:]
+            existing_batch = db.query(BatchHeader).filter(BatchHeader.batch_ref_no == batch_ref).first()
+            if not existing_batch and real_batch_no:
+                existing_batch = db.query(BatchHeader).filter(BatchHeader.batch_no == real_batch_no).first()
             if not existing_batch:
                 b_stmt = insert(BatchHeader).values(
-                    batch_ref_no=batch_no,
-                    batch_no=batch_no if batch_no.startswith("LOT-") else f"LOT-{batch_no}",
+                    batch_ref_no=batch_ref,
+                    batch_no=real_batch_no,
                     machine_no=machine.machine_no,
                     program_no=real_prog_no,
                     recipe_name=real_recipe_name,
@@ -283,6 +289,9 @@ class LogIngestionService:
                 db.commit()
             else:
                 needs_update = False
+                if real_batch_no and (not existing_batch.batch_no or existing_batch.batch_no.startswith("LOT-") or existing_batch.batch_no == existing_batch.batch_ref_no) and real_batch_no != existing_batch.batch_no:
+                    existing_batch.batch_no = real_batch_no
+                    needs_update = True
                 if real_prog_no and existing_batch.program_no != real_prog_no:
                     existing_batch.program_no = real_prog_no
                     needs_update = True

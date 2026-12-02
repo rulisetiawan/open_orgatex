@@ -25,8 +25,13 @@ export default function BatchFormulaPreview({ form }) {
           program_no: Number(form.program_no) || 1,
           machine_no: form.machine_no || null,
           batch_context: {
+            batch_no: form.batch_no || '',
+            procedure_no: form.procedure_no || form.recipe_name || '',
             fabric_weight_kg: Number(form.fabric_weight_kg) || 0,
             liquor_ratio: Number(form.liquor_ratio) || 0,
+            total_water_l: form.total_water_l !== '' && form.total_water_l !== null && form.total_water_l !== undefined
+              ? Number(form.total_water_l)
+              : undefined,
             fabric_length: Number(form.fabric_length) || 200,
             fabric_type: form.fabric_type || '',
             color_shade: form.color_shade || '',
@@ -37,7 +42,15 @@ export default function BatchFormulaPreview({ form }) {
             article: form.article || '',
             color_name: form.color_name || '',
             color_code: form.color_code || '',
+            color_hex: form.color_hex || '',
+            color_rgb: form.color_rgb,
             customer: form.customer || '',
+            note1: form.note1 || '',
+            import_state: Number(form.import_state) || 0,
+            type_of_procedure_no: Number(form.type_of_procedure_no) || 1,
+            process_type_1: Number(form.process_type_1) || 1,
+            process_type_2: Number(form.process_type_2) || 1,
+            parameters: form.parameters || {},
           },
         });
         if (!cancelled) {
@@ -69,7 +82,18 @@ export default function BatchFormulaPreview({ form }) {
     form?.article,
     form?.color_name,
     form?.color_code,
+    form?.color_hex,
+    form?.color_rgb,
     form?.customer,
+    form?.batch_no,
+    form?.procedure_no,
+    form?.total_water_l,
+    form?.note1,
+    form?.import_state,
+    form?.type_of_procedure_no,
+    form?.process_type_1,
+    form?.process_type_2,
+    JSON.stringify(form?.parameters || {}),
   ]);
 
   if (!loading && (!preview || !preview.has_formulas)) {

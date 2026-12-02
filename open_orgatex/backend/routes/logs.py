@@ -134,7 +134,7 @@ def get_batch_history(
         func.max(DatalogCyclicRecord.log_timestamp).label("end_time"),
         func.count(DatalogCyclicRecord.log_timestamp).label("total_points"),
         func.max(DatalogCyclicRecord.temp_pv).label("max_temp")
-    )
+    ).filter(DatalogCyclicRecord.log_timestamp <= func.now())
     if machine_no and machine_no.upper() not in ("SEMUA", "ALL", ""):
         q = q.filter(DatalogCyclicRecord.machine_no == machine_no.upper())
     
@@ -162,7 +162,7 @@ def get_batch_history(
         bh = b_headers.get(ref_no)
         m_obj = mach_dict.get(mach_no)
 
-        batch_display = bh.batch_no if bh and bh.batch_no else f"LOT-{ref_no}"
+        batch_display = bh.batch_no if bh and bh.batch_no else f"{ref_no}"
         recipe_name = bh.recipe_name if bh and bh.recipe_name else "Reactive Dyeing Standard"
         customer = bh.customer if bh and bh.customer else "PT. SMM JETFLOW"
         article = bh.article if bh and bh.article else "-"

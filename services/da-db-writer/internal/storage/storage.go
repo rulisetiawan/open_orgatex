@@ -99,6 +99,7 @@ type BatchCurvePayload struct {
 	AssetID   string        `json:"asset_id"`
 	MachineID string        `json:"machine_id"`
 	BatchNo   string        `json:"batch_no"`
+	BatchRef  string        `json:"batch_ref,omitempty"`
 	Points    []CyclicPoint `json:"points"`
 }
 
@@ -687,10 +688,17 @@ func (s *Storage) IngestTelemetryBatch(ctx context.Context, payloads []Telemetry
 }
 
 // ensureBatchHeader auto-registers newly detected batches in batch_headers so they appear on the dashboard.
-func (s *Storage) ensureBatchHeader(ctx context.Context, machineNo, batchRefNo, programNo string) {
+func (s *Storage) ensureBatchHeader(ctx context.Context, machineNo, batchRefNo, batchNo, programNo string) {
 	ref := strings.TrimSpace(batchRefNo)
+	bno := strings.TrimPrefix(strings.TrimSpace(batchNo), "LOT-")
 	mach := strings.TrimSpace(machineNo)
-	if ref == "" || mach == "" {
+	if ref == "" {
+		ref = bno
+	}
+	if bno == "" {
+		bno = ref
+	}
+	if ref == "" || mach == "" || ref == "000000" {
 		return
 	}
 
@@ -699,10 +707,6 @@ func (s *Storage) ensureBatchHeader(ctx context.Context, machineNo, batchRefNo, 
 		progNum = pVal
 	}
 
-	batchNo := ref
-	if !strings.HasPrefix(batchNo, "LOT-") {
-		batchNo = "LOT-" + ref
-	}
 	recipeName := fmt.Sprintf("Program %d", progNum)
 
 	query := `
@@ -714,10 +718,18 @@ func (s *Storage) ensureBatchHeader(ctx context.Context, machineNo, batchRefNo, 
 			COALESCE((SELECT default_liquor_ratio FROM machines WHERE machine_no = $3::varchar), 8.0),
 			'PT. SMM JETFLOW'
 		)
-		ON CONFLICT (batch_ref_no) DO NOTHING;
+		ON CONFLICT (batch_ref_no) DO UPDATE SET
+			batch_no = CASE
+				WHEN batch_headers.batch_no IS NULL
+				  OR batch_headers.batch_no = ''
+				  OR batch_headers.batch_no = batch_headers.batch_ref_no
+				  OR batch_headers.batch_no LIKE 'LOT-%'
+				THEN EXCLUDED.batch_no
+				ELSE batch_headers.batch_no
+			END;
 	`
-	if _, err := s.jetflowPool.Exec(ctx, query, ref, batchNo, mach, progNum, recipeName); err != nil {
-		s.logger.Warn("Error ensuring batch_headers entry", "batch", ref, "machine", mach, "error", err)
+	if _, err := s.jetflowPool.Exec(ctx, query, ref, bno, mach, progNum, recipeName); err != nil {
+		s.logger.Warn("Error ensuring batch_headers entry", "batch_ref", ref, "batch_no", bno, "machine", mach, "error", err)
 	}
 }
 
@@ -899,7 +911,7 @@ func (s *Storage) IngestStatus(ctx context.Context, p StatusPayload) error {
 	_, _ = s.jetflowPool.Exec(ctx, queryMachine, p.BatchNo, p.StepNo, now, machineStatus, p.MachineID)
 
 	// Auto-register new batch in batch_headers (pt_smm_jetflow) and SCADA tables (pt_smm_scada)
-	s.ensureBatchHeader(ctx, p.MachineID, p.BatchNo, p.ProgramNo)
+	s.ensureBatchHeader(ctx, p.MachineID, p.BatchRef, p.BatchNo, p.ProgramNo)
 	if p.ConnectionStatus == "ONLINE" {
 		s.ensureScadaBatchAndSnapshot(ctx, p.AssetID, p.BatchNo, p.BatchRef, p.ProgramNo)
 	}
@@ -1550,7 +1562,11 @@ func (s *Storage) IngestBatchCurve(ctx context.Context, p BatchCurvePayload) err
 	if machineNo == "" && len(p.Points) > 0 {
 		machineNo = p.Points[0].MachineNo
 	}
-	s.ensureBatchHeader(ctx, machineNo, p.BatchNo, "")
+	batchRef := strings.TrimSpace(p.BatchRef)
+	if batchRef == "" && len(p.Points) > 0 {
+		batchRef = strings.TrimSpace(p.Points[0].BatchRefNo)
+	}
+	s.ensureBatchHeader(ctx, machineNo, batchRef, p.BatchNo, "")
 
 	// Chunk points in batches of 200 to prevent oversized SQL statements
 	chunkSize := 200
@@ -1625,13 +1641,20 @@ func (s *Storage) IngestBatchProgram(ctx context.Context, p BatchProgramPayload)
 
 		_, _ = s.jetflowPool.Exec(ctx, `
 			UPDATE batch_headers
-			SET customer = COALESCE(NULLIF($2, ''), customer),
+			SET batch_no = CASE
+			        WHEN batch_no IS NULL OR batch_no = '' OR batch_no = batch_ref_no OR batch_no LIKE 'LOT-%'
+			        THEN $1
+			        ELSE batch_no
+			    END,
+			    customer = COALESCE(NULLIF($2, ''), customer),
 			    article = COALESCE(NULLIF($3, ''), article),
 			    color_name = COALESCE(NULLIF($4, ''), color_name),
 			    color_shade = COALESCE(NULLIF($4, ''), color_shade),
 			    recipe_name = COALESCE(NULLIF($5, ''), recipe_name)
-			WHERE batch_ref_no = $1 OR batch_no = $1;
-		`, bno, bi.CustomerName, bi.FabricType, bi.ColorName, bi.ProgramName)
+			WHERE (NULLIF($6, '') IS NOT NULL AND batch_ref_no = $6)
+			   OR batch_ref_no = $1
+			   OR batch_no = $1;
+		`, bno, bi.CustomerName, bi.FabricType, bi.ColorName, bi.ProgramName, bref)
 	}
 
 	var progress float64

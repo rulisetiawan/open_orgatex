@@ -62,8 +62,10 @@ const KanbanView = () => {
     article: 'CM 30S RIB 100% Cotton',
     color_code: '1650159',
     color_name: 'UNGU TUA',
+    color_hex: '#800080',
     fabric_weight_kg: 350.0,
-    liquor_ratio: 8.0,
+    liquor_ratio: 6.0,
+    total_water_l: '',
     fabric_length: 200.0,
     fabric_type: 'COTTON',
     color_shade: 'SEDANG',
@@ -71,6 +73,19 @@ const KanbanView = () => {
     dye_type: 'REACTIVE',
     chamber_count: 1,
     redye: 0,
+    import_state: 0,
+    note1: '',
+    type_of_procedure_no: 1,
+    process_type_1: 1,
+    process_type_2: 1,
+    parameters: {
+      '11': '2',
+      '15': '',
+      '16': '',
+      '17': '',
+      '18': '',
+      '20': '6',
+    },
     status: 'PLANNING'
   });
 
@@ -382,23 +397,28 @@ const KanbanView = () => {
     }
 
     try {
-      await axios.post(`${API_BASE}/`, form);
+      const cleanParams = {};
+      Object.entries(form.parameters || {}).forEach(([k, v]) => {
+        if (v !== '' && v !== null && v !== undefined && !Number.isNaN(Number(v))) {
+          cleanParams[k] = Number(v);
+        }
+      });
+      const payload = {
+        ...form,
+        total_water_l: form.total_water_l !== '' && form.total_water_l !== null
+          ? Number(form.total_water_l)
+          : null,
+        parameters: cleanParams,
+      };
+      await axios.post(`${API_BASE}/`, payload);
       setIsModalOpen(false);
       toast.success(`Batch #${form.batch_no} berhasil dibuat.`);
-      setForm({
+      setForm((prev) => ({
+        ...prev,
         batch_no: '',
         reference_no: '',
-        machine_no: form.machine_no,
-        program_no: form.program_no,
-        recipe_name: 'Reactive Dyeing Standard Formula',
-        customer: 'PT. SMM JETFLOW',
-        article: 'CM 30S RIB 100% Cotton',
-        color_code: '1650159',
-        color_name: 'UNGU TUA',
-        fabric_weight_kg: 350.0,
-        liquor_ratio: 8.0,
-        status: 'PLANNING'
-      });
+        note1: '',
+      }));
       fetchBatches();
     } catch (err) {
       toast.error(err.response?.data?.detail || 'Gagal membuat batch baru.');
@@ -593,9 +613,19 @@ const KanbanView = () => {
                         >
                           {/* Row 1: Lot & Ref */}
                           <div className="flex items-center justify-between gap-1.5 leading-snug mb-1">
-                            <span className="font-black text-xs text-purple-600 dark:text-purple-400 truncate max-w-[140px]" title={item.batch_no}>
-                              #{item.batch_no}
-                            </span>
+                            <div className="flex items-center gap-1.5 min-w-0">
+                              <span className="font-black text-xs text-purple-600 dark:text-purple-400 truncate max-w-[120px]" title={item.batch_no}>
+                                #{item.batch_no}
+                              </span>
+                              {Number(item.redye) > 0 && (
+                                <span
+                                  className="px-1 py-0.5 text-[9px] font-semibold rounded bg-rose-100 text-rose-700 dark:bg-rose-900/40 dark:text-rose-300 shrink-0"
+                                  title={`Redye ke-${item.redye}`}
+                                >
+                                  R{item.redye}
+                                </span>
+                              )}
+                            </div>
                             <span className="text-[11px] font-mono text-gray-400 shrink-0">
                               {item.reference_no}
                             </span>
@@ -607,9 +637,23 @@ const KanbanView = () => {
                           </p>
 
                           {/* Row 3: Specs in 1 line */}
-                          <div className="text-[11px] text-gray-400 truncate leading-snug mb-2">
-                            <span className="text-gray-700 dark:text-gray-300 font-semibold">{item.article || '-'}</span> · <span className="text-primary font-semibold">{item.color_name}</span> · <span className="font-mono">{item.fabric_weight_kg}kg</span>
+                          <div className="text-[11px] text-gray-400 truncate leading-snug mb-1 flex items-center gap-1">
+                            {item.color_hex && (
+                              <span
+                                className="inline-block w-2.5 h-2.5 rounded-sm border border-gray-300 dark:border-gray-600 shrink-0"
+                                style={{ backgroundColor: item.color_hex }}
+                                title={`Warna ${item.color_hex}${item.color_rgb != null ? ` (COLORREF: ${item.color_rgb})` : ''}`}
+                              />
+                            )}
+                            <span className="truncate">
+                              <span className="text-gray-700 dark:text-gray-300 font-semibold">{item.article || '-'}</span> · <span className="text-primary font-semibold">{item.color_name}</span> · <span className="font-mono">{item.fabric_weight_kg}kg</span>
+                            </span>
                           </div>
+                          {item.note1 && (
+                            <p className="text-[10px] text-amber-700 dark:text-amber-300 truncate mb-1.5" title={item.note1}>
+                              Note1: {item.note1}
+                            </p>
+                          )}
 
                           {/* Row 4: Action & Assign */}
                           <div className="pt-1.5 border-t border-stroke/50 dark:border-strokedark/50 flex items-center justify-between gap-1.5">
@@ -969,7 +1013,7 @@ const KanbanView = () => {
         >
           <div
             onClick={(e) => e.stopPropagation()}
-            className="bg-white dark:bg-boxdark rounded-xl shadow-2xl max-w-md w-full border border-stroke dark:border-strokedark overflow-hidden text-xs"
+            className="bg-white dark:bg-boxdark rounded-xl shadow-2xl max-w-xl w-full max-h-[90vh] overflow-y-auto border border-stroke dark:border-strokedark text-xs"
           >
             <div className="flex items-center justify-between px-3 py-2 border-b border-stroke dark:border-strokedark bg-gray-50 dark:bg-meta-4/20">
               <div className="flex items-center gap-1">
@@ -1085,6 +1129,45 @@ const KanbanView = () => {
                 </div>
               </div>
 
+              <div className="grid grid-cols-3 gap-2">
+                <div>
+                  <label className="block text-[10px] font-semibold text-gray-700 dark:text-gray-300 mb-0.5">
+                    Kode Warna
+                  </label>
+                  <input
+                    type="text"
+                    value={form.color_code}
+                    onChange={(e) => setForm({ ...form, color_code: e.target.value })}
+                    className="w-full rounded border border-stroke px-2 py-1 text-xs font-mono dark:border-strokedark dark:bg-boxdark-2 focus:border-primary focus:outline-none"
+                  />
+                </div>
+                <div>
+                  <label className="block text-[10px] font-semibold text-gray-700 dark:text-gray-300 mb-0.5">
+                    Nama Warna
+                  </label>
+                  <input
+                    type="text"
+                    value={form.color_name}
+                    onChange={(e) => setForm({ ...form, color_name: e.target.value })}
+                    className="w-full rounded border border-stroke px-2 py-1 text-xs dark:border-strokedark dark:bg-boxdark-2 focus:border-primary focus:outline-none"
+                  />
+                </div>
+                <div>
+                  <label className="block text-[10px] font-semibold text-gray-700 dark:text-gray-300 mb-0.5">
+                    Warna Display
+                  </label>
+                  <div className="flex items-center gap-1.5">
+                    <input
+                      type="color"
+                      value={form.color_hex || '#800080'}
+                      onChange={(e) => setForm({ ...form, color_hex: e.target.value.toUpperCase() })}
+                      className="h-7 w-9 rounded border border-stroke dark:border-strokedark bg-white dark:bg-boxdark cursor-pointer p-0.5"
+                    />
+                    <span className="text-[9px] font-mono text-gray-500">{form.color_hex}</span>
+                  </div>
+                </div>
+              </div>
+
               <div className="grid grid-cols-3 gap-2 p-1.5 rounded bg-gray-50 dark:bg-meta-4/30 border border-stroke dark:border-strokedark text-[9px]">
                 <div>
                   <label className="block text-gray-500 mb-0.5">Berat (Kg)</label>
@@ -1111,10 +1194,15 @@ const KanbanView = () => {
                 </div>
 
                 <div>
-                  <label className="block text-gray-500 mb-0.5">Volume Air</label>
-                  <div className="rounded border border-stroke px-1 py-0.5 text-xs font-mono font-bold text-blue-600 dark:text-blue-400 bg-white dark:bg-boxdark">
-                    {totalWater} L
-                  </div>
+                  <label className="block text-gray-500 mb-0.5">Vlot Air / LiquorQty (L)</label>
+                  <input
+                    type="number"
+                    step="0.1"
+                    placeholder={`Auto: ${totalWater}`}
+                    value={form.total_water_l}
+                    onChange={(e) => setForm({ ...form, total_water_l: e.target.value })}
+                    className="w-full rounded border border-stroke px-1 py-0.5 text-xs font-mono font-bold text-blue-600 dark:text-blue-400 bg-white dark:bg-boxdark"
+                  />
                 </div>
               </div>
 
@@ -1174,15 +1262,134 @@ const KanbanView = () => {
                   />
                 </div>
                 <div>
-                  <label className="block text-gray-500 mb-0.5">Redye</label>
-                  <select
+                  <label className="block text-gray-500 mb-0.5">Redye (ke-)</label>
+                  <input
+                    type="number"
+                    min="0"
                     value={form.redye}
-                    onChange={(e) => setForm({ ...form, redye: Number(e.target.value) })}
-                    className="w-full rounded border border-stroke px-1 py-0.5 text-[11px] dark:border-strokedark dark:bg-boxdark"
-                  >
-                    <option value={0}>Normal (0)</option>
-                    <option value={1}>Redye (1)</option>
-                  </select>
+                    onChange={(e) => setForm({ ...form, redye: Math.max(0, Number(e.target.value) || 0) })}
+                    className="w-full rounded border border-stroke px-1 py-0.5 text-[11px] font-mono dark:border-strokedark dark:bg-boxdark"
+                  />
+                </div>
+              </div>
+
+              <div className="space-y-1.5 p-1.5 rounded bg-amber-50/40 dark:bg-amber-950/10 border border-amber-200/70 dark:border-amber-800/40 text-[9px]">
+                <div className="grid grid-cols-3 gap-1.5">
+                  <div className="col-span-2">
+                    <label className="block text-gray-500 mb-0.5">Note1 (List No Data)</label>
+                    <input
+                      type="text"
+                      placeholder="LOT-001A,LOT-001B"
+                      value={form.note1}
+                      onChange={(e) => setForm({ ...form, note1: e.target.value })}
+                      className="w-full rounded border border-stroke px-1.5 py-0.5 text-[11px] dark:border-strokedark dark:bg-boxdark"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-gray-500 mb-0.5">ImportState</label>
+                    <select
+                      value={form.import_state}
+                      onChange={(e) => {
+                        const imp = Number(e.target.value) || 0;
+                        setForm({ ...form, import_state: imp, status: imp === 4 ? 'QUEUED' : 'PLANNING' });
+                      }}
+                      className="w-full rounded border border-stroke px-1 py-0.5 text-[11px] dark:border-strokedark dark:bg-boxdark"
+                    >
+                      <option value={0}>0 (Planning)</option>
+                      <option value={4}>4 (Release)</option>
+                    </select>
+                  </div>
+                </div>
+                <div className="grid grid-cols-3 gap-1.5">
+                  <div>
+                    <label className="block text-gray-500 mb-0.5">TypeOfProc</label>
+                    <input
+                      type="number"
+                      value={form.type_of_procedure_no}
+                      onChange={(e) => setForm({ ...form, type_of_procedure_no: Number(e.target.value) || 1 })}
+                      className="w-full rounded border border-stroke px-1 py-0.5 text-[11px] font-mono dark:border-strokedark dark:bg-boxdark"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-gray-500 mb-0.5">ProcessType1</label>
+                    <input
+                      type="number"
+                      value={form.process_type_1}
+                      onChange={(e) => setForm({ ...form, process_type_1: Number(e.target.value) || 1 })}
+                      className="w-full rounded border border-stroke px-1 py-0.5 text-[11px] font-mono dark:border-strokedark dark:bg-boxdark"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-gray-500 mb-0.5">ProcessType2</label>
+                    <input
+                      type="number"
+                      value={form.process_type_2}
+                      onChange={(e) => setForm({ ...form, process_type_2: Number(e.target.value) || 1 })}
+                      className="w-full rounded border border-stroke px-1 py-0.5 text-[11px] font-mono dark:border-strokedark dark:bg-boxdark"
+                    />
+                  </div>
+                </div>
+                <div className="grid grid-cols-3 gap-1.5">
+                  <div>
+                    <label className="block text-gray-500 mb-0.5">P11 (Cycle)</label>
+                    <input
+                      type="number"
+                      step="0.01"
+                      value={form.parameters['11']}
+                      onChange={(e) => setForm({ ...form, parameters: { ...form.parameters, '11': e.target.value } })}
+                      className="w-full rounded border border-stroke px-1 py-0.5 text-[11px] font-mono dark:border-strokedark dark:bg-boxdark"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-gray-500 mb-0.5">P15 (Soda)</label>
+                    <input
+                      type="number"
+                      step="0.01"
+                      value={form.parameters['15']}
+                      onChange={(e) => setForm({ ...form, parameters: { ...form.parameters, '15': e.target.value } })}
+                      className="w-full rounded border border-stroke px-1 py-0.5 text-[11px] font-mono dark:border-strokedark dark:bg-boxdark"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-gray-500 mb-0.5">P16 (Salt)</label>
+                    <input
+                      type="number"
+                      step="0.01"
+                      value={form.parameters['16']}
+                      onChange={(e) => setForm({ ...form, parameters: { ...form.parameters, '16': e.target.value } })}
+                      className="w-full rounded border border-stroke px-1 py-0.5 text-[11px] font-mono dark:border-strokedark dark:bg-boxdark"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-gray-500 mb-0.5">P17 (Dye)</label>
+                    <input
+                      type="number"
+                      step="0.01"
+                      value={form.parameters['17']}
+                      onChange={(e) => setForm({ ...form, parameters: { ...form.parameters, '17': e.target.value } })}
+                      className="w-full rounded border border-stroke px-1 py-0.5 text-[11px] font-mono dark:border-strokedark dark:bg-boxdark"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-gray-500 mb-0.5">P18 (Water)</label>
+                    <input
+                      type="number"
+                      step="0.01"
+                      value={form.parameters['18']}
+                      onChange={(e) => setForm({ ...form, parameters: { ...form.parameters, '18': e.target.value } })}
+                      className="w-full rounded border border-stroke px-1 py-0.5 text-[11px] font-mono dark:border-strokedark dark:bg-boxdark"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-gray-500 mb-0.5">P20 (Width)</label>
+                    <input
+                      type="number"
+                      step="0.01"
+                      value={form.parameters['20']}
+                      onChange={(e) => setForm({ ...form, parameters: { ...form.parameters, '20': e.target.value } })}
+                      className="w-full rounded border border-stroke px-1 py-0.5 text-[11px] font-mono dark:border-strokedark dark:bg-boxdark"
+                    />
+                  </div>
                 </div>
               </div>
 

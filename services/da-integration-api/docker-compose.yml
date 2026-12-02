@@ -1,0 +1,28 @@
+services:
+  da-integration-api:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    image: da-integration-api:1.0.0
+    container_name: da_integration_api
+    restart: unless-stopped
+    ports:
+      - "8790:8790"
+    environment:
+      - TZ=Asia/Jakarta
+      - PORT=8790
+      - ORGATEX_API_KEY=otx-sec-key-777
+      - DATABASE_URL=postgresql+psycopg2://postgres:sensorSMM!@192.168.100.30:5433/pt_smm_jetflow
+    deploy:
+      resources:
+        limits:
+          cpus: '1.0'
+          memory: 512M
+        reservations:
+          cpus: '0.1'
+          memory: 128M
+    logging:
+      driver: "json-file"
+      options:
+        max-size: "20m"
+        max-file: "5"

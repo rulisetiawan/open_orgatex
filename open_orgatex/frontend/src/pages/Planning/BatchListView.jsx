@@ -62,8 +62,10 @@ const BatchListView = () => {
     article: 'CM 30S RIB 100% Cotton',
     color_code: '1650159',
     color_name: 'UNGU TUA',
+    color_hex: '#800080',
     fabric_weight_kg: 350.0,
-    liquor_ratio: 8.0,
+    liquor_ratio: 6.0,
+    total_water_l: '',
     fabric_length: 200.0,
     fabric_type: 'COTTON',
     color_shade: 'SEDANG',
@@ -71,6 +73,19 @@ const BatchListView = () => {
     dye_type: 'REACTIVE',
     chamber_count: 1,
     redye: 0,
+    import_state: 0,
+    note1: '',
+    type_of_procedure_no: 1,
+    process_type_1: 1,
+    process_type_2: 1,
+    parameters: {
+      '11': '2',
+      '15': '',
+      '16': '',
+      '17': '',
+      '18': '',
+      '20': '6',
+    },
     status: 'PLANNING'
   });
 
@@ -190,6 +205,7 @@ const BatchListView = () => {
     setForm((prev) => ({
       ...prev,
       machine_no: targetMach,
+      status: 'PLANNING',
       ...(picked
         ? {
             program_no: picked.program_number || picked.program_no,
@@ -230,7 +246,20 @@ const BatchListView = () => {
     e.preventDefault();
     setIsSubmitting(true);
     try {
-      await axios.post(`${API_BASE}/`, form);
+      const cleanParams = {};
+      Object.entries(form.parameters || {}).forEach(([k, v]) => {
+        if (v !== '' && v !== null && v !== undefined && !Number.isNaN(Number(v))) {
+          cleanParams[k] = Number(v);
+        }
+      });
+      const payload = {
+        ...form,
+        total_water_l: form.total_water_l !== '' && form.total_water_l !== null
+          ? Number(form.total_water_l)
+          : null,
+        parameters: cleanParams,
+      };
+      await axios.post(`${API_BASE}/`, payload);
       setIsModalOpen(false);
       fetchBatches();
       toast.success(`Batch ${form.batch_no} berhasil ditambahkan ke antrean!`);
@@ -512,8 +541,16 @@ const BatchListView = () => {
 
                       {/* Ref & Lot */}
                       <td className="py-2.5 px-3">
-                        <div className="font-mono font-bold text-black dark:text-white flex items-center gap-1.5">
+                        <div className="font-mono font-bold text-black dark:text-white flex items-center gap-1.5 flex-wrap">
                           <span className="text-amber-600 dark:text-amber-400">{b.batch_no}</span>
+                          {Number(b.redye) > 0 && (
+                            <span
+                              className="px-1.5 py-0.5 text-[9px] font-semibold rounded bg-rose-100 text-rose-700 dark:bg-rose-900/40 dark:text-rose-300 border border-rose-200 dark:border-rose-800"
+                              title={`Redye ke-${b.redye}`}
+                            >
+                              Redye #{b.redye}
+                            </span>
+                          )}
                         </div>
                         <span className="text-[10px] text-gray-500 dark:text-gray-400 font-mono block">
                           Ref: {b.reference_no}
@@ -530,19 +567,62 @@ const BatchListView = () => {
                       {/* Program & Resep */}
                       <td className="py-2.5 px-3">
                         <div className="font-semibold text-gray-800 dark:text-gray-100 flex items-center gap-1.5">
-                          <FileCode className="h-3.5 w-3.5 text-emerald-600 dark:text-emerald-400" />
+                          <FileCode className="h-3.5 w-3.5 text-emerald-600 dark:text-emerald-400 shrink-0" />
                           <span>M_{String(b.program_no || 1).padStart(4, '0')}.PRG</span>
                           <span className="text-gray-500 dark:text-gray-400 font-normal">| {b.recipe_name}</span>
                         </div>
-                        <span className="text-[11px] text-gray-500 dark:text-gray-400 block mt-0.5">
-                          Warna: <span className="text-gray-700 dark:text-gray-300 font-medium">{b.color_name}</span> ({b.color_code})
-                        </span>
+                        <div className="text-[11px] text-gray-500 dark:text-gray-400 flex items-center gap-1.5 mt-0.5 flex-wrap">
+                          {b.color_hex && (
+                            <span
+                              className="inline-block w-3 h-3 rounded-sm border border-gray-300 dark:border-gray-600 shrink-0"
+                              style={{ backgroundColor: b.color_hex }}
+                              title={`Warna ${b.color_hex}${b.color_rgb != null ? ` (COLORREF: ${b.color_rgb})` : ''}`}
+                            />
+                          )}
+                          <span>
+                            Warna: <span className="text-gray-700 dark:text-gray-300 font-medium">{b.color_name}</span> ({b.color_code})
+                          </span>
+                        </div>
+                        {b.parameters && Object.keys(b.parameters).length > 0 && (
+                          <div className="flex flex-wrap gap-1 mt-1">
+                            {Object.entries(b.parameters)
+                              .sort(([a], [c]) => Number(a) - Number(c))
+                              .map(([slot, val]) => {
+                                const paramLabels = {
+                                  '11': 'Cycle Time',
+                                  '15': 'Soda',
+                                  '16': 'Salt',
+                                  '17': 'Dye',
+                                  '18': 'Water',
+                                  '20': 'Fabric Width',
+                                };
+                                const label = paramLabels[String(slot)] || `Parameter ${slot}`;
+                                return (
+                                  <span
+                                    key={slot}
+                                    title={`${label} (Parameter${slot})`}
+                                    className="px-1.5 py-0.5 rounded bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 text-[9px] font-mono border border-slate-200 dark:border-slate-700"
+                                  >
+                                    P{slot}: {val}
+                                  </span>
+                                );
+                              })}
+                          </div>
+                        )}
                       </td>
 
                       {/* Customer / Artikel */}
                       <td className="py-2.5 px-3">
                         <span className="text-black dark:text-white font-medium block">{b.customer}</span>
                         <span className="text-[11px] text-gray-500 dark:text-gray-400 block">{b.article}</span>
+                        {b.note1 && (
+                          <span
+                            className="text-[10px] text-amber-700 dark:text-amber-300 bg-amber-50 dark:bg-amber-900/30 border border-amber-200 dark:border-amber-800/60 rounded px-1.5 py-0.5 inline-block mt-1 max-w-[220px] truncate"
+                            title={b.note1}
+                          >
+                            Note1: {b.note1}
+                          </span>
+                        )}
                       </td>
 
                       {/* Berat & Air */}
@@ -551,6 +631,11 @@ const BatchListView = () => {
                         <span className="text-[10px] text-gray-500 dark:text-gray-400 block">
                           LR 1:{b.liquor_ratio} ({b.total_water_l || Math.round(b.fabric_weight_kg * b.liquor_ratio)} L)
                         </span>
+                        {b.fabric_length != null && (
+                          <span className="text-[10px] text-gray-400 dark:text-gray-500 block">
+                            L: {b.fabric_length} m
+                          </span>
+                        )}
                       </td>
 
                       {/* Status */}
@@ -642,7 +727,7 @@ const BatchListView = () => {
         >
           <div
             onClick={(e) => e.stopPropagation()}
-            className="bg-white dark:bg-boxdark border border-stroke dark:border-strokedark rounded-lg w-full max-w-2xl max-h-[90vh] overflow-y-auto p-6 shadow-2xl space-y-4"
+            className="bg-white dark:bg-boxdark border border-stroke dark:border-strokedark rounded-lg w-full max-w-6xl max-h-[92vh] overflow-y-auto p-5 shadow-2xl space-y-4"
           >
             <div className="flex items-center justify-between border-b border-stroke dark:border-strokedark pb-3">
               <h3 className="text-base font-bold text-black dark:text-white flex items-center gap-2">
@@ -653,20 +738,10 @@ const BatchListView = () => {
             </div>
 
             <form onSubmit={handleCreateBatch} className="space-y-4 text-xs">
-              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-                <div>
-                  <label className="block text-gray-700 dark:text-gray-300 font-medium mb-1">Nomor Lot / Batch:</label>
-                  <input
-                    type="text"
-                    required
-                    placeholder="misal PJT030"
-                    value={form.batch_no}
-                    onChange={(e) => setForm({ ...form, batch_no: e.target.value })}
-                    className="w-full bg-white dark:bg-slate-900 border border-stroke dark:border-gray-700 text-black dark:text-white px-3 py-2 rounded font-mono outline-none focus:border-primary"
-                  />
-                </div>
-                <div>
-                  <label className="block text-gray-700 dark:text-gray-300 font-medium mb-1">Target Mesin Celup:</label>
+              {/* HEADER: TARGET MESIN + PROGRAM */}
+              <div className="grid grid-cols-1 md:grid-cols-12 gap-3 bg-slate-50 dark:bg-slate-900/60 p-3 rounded-lg border border-stroke dark:border-strokedark">
+                <div className="md:col-span-5">
+                  <label className="block text-gray-700 dark:text-gray-300 font-semibold mb-1">Target Mesin Celup:</label>
                   <select
                     value={form.machine_no}
                     onChange={(e) => {
@@ -703,11 +778,11 @@ const BatchListView = () => {
                     )}
                   </select>
                 </div>
-                <div>
-                  <label className="block text-gray-700 dark:text-gray-300 font-medium mb-1">
+                <div className="md:col-span-7">
+                  <label className="block text-gray-700 dark:text-gray-300 font-semibold mb-1">
                     Program Secom (Dari Database /programs):
                   </label>
-                  <div className="flex gap-1.5">
+                  <div className="flex gap-2">
                     <input
                       type="number"
                       value={form.program_no}
@@ -736,17 +811,15 @@ const BatchListView = () => {
                           ...(match ? { recipe_name: match.program_name || match.name } : {})
                         });
                       }}
-                      className="flex-1 bg-white dark:bg-slate-900 border border-stroke dark:border-gray-700 text-black dark:text-white px-2 py-2 rounded font-mono text-xs outline-none focus:border-primary"
+                      className="flex-1 bg-white dark:bg-slate-900 border border-stroke dark:border-gray-700 text-black dark:text-white px-2.5 py-2 rounded font-mono text-xs outline-none focus:border-primary"
                     >
                       {(() => {
                         const machProgs = getProgramsForMachine(form.machine_no);
                         if (machProgs.length === 0) {
                           return (
-                            <>
-                              <option value={form.program_no}>
-                                -- Belum ada program untuk mesin {form.machine_no} (Prog #{form.program_no}) --
-                              </option>
-                            </>
+                            <option value={form.program_no}>
+                              -- Belum ada program untuk mesin {form.machine_no} (Prog #{form.program_no}) --
+                            </option>
                           );
                         }
                         return (
@@ -773,177 +846,357 @@ const BatchListView = () => {
                 </div>
               </div>
 
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                <div>
-                  <label className="block text-gray-700 dark:text-gray-300 font-medium mb-1">Nama Resep Formula:</label>
-                  <input
-                    type="text"
-                    value={form.recipe_name}
-                    onChange={(e) => setForm({ ...form, recipe_name: e.target.value })}
-                    className="w-full bg-white dark:bg-slate-900 border border-stroke dark:border-gray-700 text-black dark:text-white px-3 py-2 rounded outline-none focus:border-primary"
-                  />
-                </div>
-                <div>
-                  <label className="block text-gray-700 dark:text-gray-300 font-medium mb-1">Nama Customer:</label>
-                  <input
-                    type="text"
-                    value={form.customer}
-                    onChange={(e) => setForm({ ...form, customer: e.target.value })}
-                    className="w-full bg-white dark:bg-slate-900 border border-stroke dark:border-gray-700 text-black dark:text-white px-3 py-2 rounded outline-none focus:border-primary"
-                  />
-                </div>
-              </div>
+              {/* 3-GRID LANDSCAPE BODY */}
+              <div className="grid grid-cols-1 lg:grid-cols-3 gap-4 items-start">
+                {/* GRID 1: BATCH + RESEP */}
+                <div className="space-y-3 bg-gray-50/70 dark:bg-slate-900/40 p-3.5 rounded-lg border border-stroke dark:border-strokedark h-full">
+                  <div className="text-[11px] font-bold uppercase tracking-wider text-primary border-b border-stroke dark:border-strokedark pb-1.5">
+                    1. Batch + Resep
+                  </div>
 
-              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-                <div>
-                  <label className="block text-gray-700 dark:text-gray-300 font-medium mb-1">Artikel Kain:</label>
-                  <input
-                    type="text"
-                    value={form.article}
-                    onChange={(e) => setForm({ ...form, article: e.target.value })}
-                    className="w-full bg-white dark:bg-slate-900 border border-stroke dark:border-gray-700 text-black dark:text-white px-3 py-2 rounded outline-none focus:border-primary"
-                  />
-                </div>
-                <div>
-                  <label className="block text-gray-700 dark:text-gray-300 font-medium mb-1">Kode Warna:</label>
-                  <input
-                    type="text"
-                    value={form.color_code}
-                    onChange={(e) => setForm({ ...form, color_code: e.target.value })}
-                    className="w-full bg-white dark:bg-slate-900 border border-stroke dark:border-gray-700 text-black dark:text-white px-3 py-2 rounded font-mono outline-none focus:border-primary"
-                  />
-                </div>
-                <div>
-                  <label className="block text-gray-700 dark:text-gray-300 font-medium mb-1">Nama Warna:</label>
-                  <input
-                    type="text"
-                    value={form.color_name}
-                    onChange={(e) => setForm({ ...form, color_name: e.target.value })}
-                    className="w-full bg-white dark:bg-slate-900 border border-stroke dark:border-gray-700 text-black dark:text-white px-3 py-2 rounded outline-none focus:border-primary"
-                  />
-                </div>
-              </div>
+                  <div>
+                    <label className="block text-gray-700 dark:text-gray-300 font-medium mb-1">Nomor Lot / Batch:</label>
+                    <input
+                      type="text"
+                      required
+                      placeholder="misal PJT030"
+                      value={form.batch_no}
+                      onChange={(e) => setForm({ ...form, batch_no: e.target.value })}
+                      className="w-full bg-white dark:bg-slate-900 border border-stroke dark:border-gray-700 text-black dark:text-white px-3 py-2 rounded font-mono outline-none focus:border-primary"
+                    />
+                  </div>
 
-              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 bg-gray-50 dark:bg-meta-4 p-3 rounded border border-stroke dark:border-strokedark">
-                <div>
-                  <label className="block text-gray-700 dark:text-gray-300 font-medium mb-1">Berat Kain (kg):</label>
-                  <input
-                    type="number"
-                    step="0.01"
-                    value={form.fabric_weight_kg}
-                    onChange={(e) => setForm({ ...form, fabric_weight_kg: parseFloat(e.target.value) || 0 })}
-                    className="w-full bg-white dark:bg-slate-900 border border-stroke dark:border-gray-700 text-black dark:text-white px-3 py-2 rounded font-mono"
-                  />
-                </div>
-                <div>
-                  <label className="block text-gray-700 dark:text-gray-300 font-medium mb-1">Liquor Ratio (1:x):</label>
-                  <input
-                    type="number"
-                    step="0.1"
-                    value={form.liquor_ratio}
-                    onChange={(e) => setForm({ ...form, liquor_ratio: parseFloat(e.target.value) || 0 })}
-                    className="w-full bg-white dark:bg-slate-900 border border-stroke dark:border-gray-700 text-black dark:text-white px-3 py-2 rounded font-mono"
-                  />
-                </div>
-                <div>
-                  <label className="block text-gray-700 dark:text-gray-300 font-medium mb-1">Total Air Dihitung (L):</label>
-                  <input
-                    type="text"
-                    disabled
-                    value={`${(form.fabric_weight_kg * form.liquor_ratio).toFixed(1)} Liter`}
-                    className="w-full bg-gray-100 dark:bg-slate-800 border border-stroke dark:border-gray-700 text-emerald-600 dark:text-emerald-400 font-bold px-3 py-2 rounded font-mono"
-                  />
-                </div>
-              </div>
+                  <div>
+                    <label className="block text-gray-700 dark:text-gray-300 font-medium mb-1">Nama Resep Formula:</label>
+                    <input
+                      type="text"
+                      value={form.recipe_name}
+                      onChange={(e) => setForm({ ...form, recipe_name: e.target.value })}
+                      className="w-full bg-white dark:bg-slate-900 border border-stroke dark:border-gray-700 text-black dark:text-white px-3 py-2 rounded outline-none focus:border-primary"
+                    />
+                  </div>
 
-              {/* PARAMETER KAIN & PROSES (UNTUK FORMULA OTOMATIS) */}
-              <div className="grid grid-cols-2 sm:grid-cols-3 gap-3 bg-indigo-50/40 dark:bg-indigo-950/15 p-3 rounded border border-indigo-200/70 dark:border-indigo-800/40">
-                <div>
-                  <label className="block text-gray-700 dark:text-gray-300 font-medium mb-1">Jenis Kain / Serat:</label>
-                  <select
-                    value={form.fabric_type}
-                    onChange={(e) => setForm({ ...form, fabric_type: e.target.value })}
-                    className="w-full bg-white dark:bg-slate-900 border border-stroke dark:border-gray-700 text-black dark:text-white px-2.5 py-2 rounded font-bold outline-none focus:border-primary"
-                  >
-                    {FABRIC_TYPE_OPTIONS.map((ft) => (
-                      <option key={ft} value={ft}>{ft}</option>
-                    ))}
-                  </select>
+                  <div>
+                    <label className="block text-gray-700 dark:text-gray-300 font-medium mb-1">Nama Customer:</label>
+                    <input
+                      type="text"
+                      value={form.customer}
+                      onChange={(e) => setForm({ ...form, customer: e.target.value })}
+                      className="w-full bg-white dark:bg-slate-900 border border-stroke dark:border-gray-700 text-black dark:text-white px-3 py-2 rounded outline-none focus:border-primary"
+                    />
+                  </div>
+
+                  <div className="grid grid-cols-2 gap-2.5">
+                    <div>
+                      <label className="block text-gray-700 dark:text-gray-300 font-medium mb-1">Kode Warna:</label>
+                      <input
+                        type="text"
+                        value={form.color_code}
+                        onChange={(e) => setForm({ ...form, color_code: e.target.value })}
+                        className="w-full bg-white dark:bg-slate-900 border border-stroke dark:border-gray-700 text-black dark:text-white px-3 py-2 rounded font-mono outline-none focus:border-primary"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-gray-700 dark:text-gray-300 font-medium mb-1">Nama Warna:</label>
+                      <input
+                        type="text"
+                        value={form.color_name}
+                        onChange={(e) => setForm({ ...form, color_name: e.target.value })}
+                        className="w-full bg-white dark:bg-slate-900 border border-stroke dark:border-gray-700 text-black dark:text-white px-3 py-2 rounded outline-none focus:border-primary"
+                      />
+                    </div>
+                  </div>
+
+                  <div>
+                    <label className="block text-gray-700 dark:text-gray-300 font-medium mb-1">Warna Display (COLORREF):</label>
+                    <div className="flex items-center gap-2.5 bg-white dark:bg-slate-900 border border-stroke dark:border-gray-700 px-2.5 py-1.5 rounded">
+                      <input
+                        type="color"
+                        value={form.color_hex || '#800080'}
+                        onChange={(e) => setForm({ ...form, color_hex: e.target.value.toUpperCase() })}
+                        className="h-8 w-11 rounded border border-stroke dark:border-gray-700 bg-white dark:bg-slate-900 cursor-pointer p-0.5"
+                      />
+                      <span className="text-[11px] font-mono text-gray-600 dark:text-gray-300 leading-tight">
+                        {form.color_hex}
+                        <span className="mx-1.5 text-gray-400">|</span>
+                        {(() => {
+                          const hx = (form.color_hex || '#000000').replace('#', '');
+                          const r = parseInt(hx.slice(0, 2), 16) || 0;
+                          const g = parseInt(hx.slice(2, 4), 16) || 0;
+                          const b = parseInt(hx.slice(4, 6), 16) || 0;
+                          return `RGB:${r | (g << 8) | (b << 16)}`;
+                        })()}
+                      </span>
+                    </div>
+                  </div>
                 </div>
-                <div>
-                  <label className="block text-gray-700 dark:text-gray-300 font-medium mb-1">Kedalaman Warna (Shade):</label>
-                  <select
-                    value={form.color_shade}
-                    onChange={(e) => setForm({ ...form, color_shade: e.target.value })}
-                    className="w-full bg-white dark:bg-slate-900 border border-stroke dark:border-gray-700 text-black dark:text-white px-2.5 py-2 rounded font-bold outline-none focus:border-primary"
-                  >
-                    {COLOR_SHADE_OPTIONS.map((sh) => (
-                      <option key={sh} value={sh}>{sh}</option>
-                    ))}
-                  </select>
+
+                {/* GRID 2: INFORMASI KAIN + BERAT */}
+                <div className="space-y-3 bg-indigo-50/40 dark:bg-indigo-950/15 p-3.5 rounded-lg border border-indigo-200/70 dark:border-indigo-800/40 h-full">
+                  <div className="text-[11px] font-bold uppercase tracking-wider text-indigo-600 dark:text-indigo-400 border-b border-indigo-200/70 dark:border-indigo-800/40 pb-1.5">
+                    2. Informasi Kain + Berat
+                  </div>
+
+                  <div>
+                    <label className="block text-gray-700 dark:text-gray-300 font-medium mb-1">Artikel Kain:</label>
+                    <input
+                      type="text"
+                      value={form.article}
+                      onChange={(e) => setForm({ ...form, article: e.target.value })}
+                      className="w-full bg-white dark:bg-slate-900 border border-stroke dark:border-gray-700 text-black dark:text-white px-3 py-2 rounded outline-none focus:border-primary"
+                    />
+                  </div>
+
+                  <div className="grid grid-cols-3 gap-2 bg-white/70 dark:bg-meta-4/50 p-2.5 rounded border border-stroke dark:border-strokedark">
+                    <div>
+                      <label className="block text-gray-700 dark:text-gray-300 font-medium mb-1">Berat (kg):</label>
+                      <input
+                        type="number"
+                        step="0.01"
+                        value={form.fabric_weight_kg}
+                        onChange={(e) => setForm({ ...form, fabric_weight_kg: parseFloat(e.target.value) || 0 })}
+                        className="w-full bg-white dark:bg-slate-900 border border-stroke dark:border-gray-700 text-black dark:text-white px-2 py-1.5 rounded font-mono"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-gray-700 dark:text-gray-300 font-medium mb-1">LR (1:x):</label>
+                      <input
+                        type="number"
+                        step="0.1"
+                        value={form.liquor_ratio}
+                        onChange={(e) => setForm({ ...form, liquor_ratio: parseFloat(e.target.value) || 0 })}
+                        className="w-full bg-white dark:bg-slate-900 border border-stroke dark:border-gray-700 text-black dark:text-white px-2 py-1.5 rounded font-mono"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-gray-700 dark:text-gray-300 font-medium mb-1">Vlot Air (L):</label>
+                      <input
+                        type="number"
+                        step="0.1"
+                        placeholder={`Auto: ${(form.fabric_weight_kg * form.liquor_ratio).toFixed(1)}`}
+                        value={form.total_water_l}
+                        onChange={(e) => setForm({ ...form, total_water_l: e.target.value })}
+                        className="w-full bg-white dark:bg-slate-900 border border-stroke dark:border-gray-700 text-emerald-600 dark:text-emerald-400 font-bold px-2 py-1.5 rounded font-mono"
+                      />
+                    </div>
+                  </div>
+
+                  <div className="grid grid-cols-3 gap-2">
+                    <div>
+                      <label className="block text-gray-700 dark:text-gray-300 font-medium mb-1">Jenis Serat:</label>
+                      <select
+                        value={form.fabric_type}
+                        onChange={(e) => setForm({ ...form, fabric_type: e.target.value })}
+                        className="w-full bg-white dark:bg-slate-900 border border-stroke dark:border-gray-700 text-black dark:text-white px-2 py-1.5 rounded font-bold outline-none focus:border-primary"
+                      >
+                        {FABRIC_TYPE_OPTIONS.map((ft) => (
+                          <option key={ft} value={ft}>{ft}</option>
+                        ))}
+                      </select>
+                    </div>
+                    <div>
+                      <label className="block text-gray-700 dark:text-gray-300 font-medium mb-1">Shade:</label>
+                      <select
+                        value={form.color_shade}
+                        onChange={(e) => setForm({ ...form, color_shade: e.target.value })}
+                        className="w-full bg-white dark:bg-slate-900 border border-stroke dark:border-gray-700 text-black dark:text-white px-2 py-1.5 rounded font-bold outline-none focus:border-primary"
+                      >
+                        {COLOR_SHADE_OPTIONS.map((sh) => (
+                          <option key={sh} value={sh}>{sh}</option>
+                        ))}
+                      </select>
+                    </div>
+                    <div>
+                      <label className="block text-gray-700 dark:text-gray-300 font-medium mb-1">Zat Warna:</label>
+                      <select
+                        value={form.dye_type}
+                        onChange={(e) => setForm({ ...form, dye_type: e.target.value })}
+                        className="w-full bg-white dark:bg-slate-900 border border-stroke dark:border-gray-700 text-black dark:text-white px-2 py-1.5 rounded outline-none focus:border-primary"
+                      >
+                        {DYE_TYPE_OPTIONS.map((dt) => (
+                          <option key={dt} value={dt}>{dt}</option>
+                        ))}
+                      </select>
+                    </div>
+                  </div>
+
+                  <div className="grid grid-cols-3 gap-2">
+                    <div>
+                      <label className="block text-gray-700 dark:text-gray-300 font-medium mb-1">Gramasi (GSM):</label>
+                      <input
+                        type="number"
+                        step="1"
+                        value={form.fabric_gsm}
+                        onChange={(e) => setForm({ ...form, fabric_gsm: parseFloat(e.target.value) || 0 })}
+                        className="w-full bg-white dark:bg-slate-900 border border-stroke dark:border-gray-700 text-black dark:text-white px-2 py-1.5 rounded font-mono"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-gray-700 dark:text-gray-300 font-medium mb-1">Panjang (m):</label>
+                      <input
+                        type="number"
+                        step="1"
+                        value={form.fabric_length}
+                        onChange={(e) => setForm({ ...form, fabric_length: parseFloat(e.target.value) || 0 })}
+                        className="w-full bg-white dark:bg-slate-900 border border-stroke dark:border-gray-700 text-black dark:text-white px-2 py-1.5 rounded font-mono"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-gray-700 dark:text-gray-300 font-medium mb-1">Redye (ke-):</label>
+                      <input
+                        type="number"
+                        min="0"
+                        step="1"
+                        value={form.redye}
+                        onChange={(e) => setForm({ ...form, redye: Math.max(0, parseInt(e.target.value, 10) || 0) })}
+                        className="w-full bg-white dark:bg-slate-900 border border-stroke dark:border-gray-700 text-black dark:text-white px-2 py-1.5 rounded font-mono"
+                      />
+                    </div>
+                  </div>
                 </div>
-                <div>
-                  <label className="block text-gray-700 dark:text-gray-300 font-medium mb-1">Jenis Zat Warna:</label>
-                  <select
-                    value={form.dye_type}
-                    onChange={(e) => setForm({ ...form, dye_type: e.target.value })}
-                    className="w-full bg-white dark:bg-slate-900 border border-stroke dark:border-gray-700 text-black dark:text-white px-2.5 py-2 rounded outline-none focus:border-primary"
-                  >
-                    {DYE_TYPE_OPTIONS.map((dt) => (
-                      <option key={dt} value={dt}>{dt}</option>
-                    ))}
-                  </select>
-                </div>
-                <div>
-                  <label className="block text-gray-700 dark:text-gray-300 font-medium mb-1">Gramasi Kain (GSM):</label>
-                  <input
-                    type="number"
-                    step="1"
-                    value={form.fabric_gsm}
-                    onChange={(e) => setForm({ ...form, fabric_gsm: parseFloat(e.target.value) || 0 })}
-                    className="w-full bg-white dark:bg-slate-900 border border-stroke dark:border-gray-700 text-black dark:text-white px-2.5 py-1.5 rounded font-mono"
-                  />
-                </div>
-                <div>
-                  <label className="block text-gray-700 dark:text-gray-300 font-medium mb-1">Panjang Kain (m):</label>
-                  <input
-                    type="number"
-                    step="1"
-                    value={form.fabric_length}
-                    onChange={(e) => setForm({ ...form, fabric_length: parseFloat(e.target.value) || 0 })}
-                    className="w-full bg-white dark:bg-slate-900 border border-stroke dark:border-gray-700 text-black dark:text-white px-2.5 py-1.5 rounded font-mono"
-                  />
-                </div>
-                <div>
-                  <label className="block text-gray-700 dark:text-gray-300 font-medium mb-1">Status Proses:</label>
-                  <select
-                    value={form.redye}
-                    onChange={(e) => setForm({ ...form, redye: parseInt(e.target.value, 10) || 0 })}
-                    className="w-full bg-white dark:bg-slate-900 border border-stroke dark:border-gray-700 text-black dark:text-white px-2.5 py-1.5 rounded outline-none focus:border-primary"
-                  >
-                    <option value={0}>Normal (0)</option>
-                    <option value={1}>Redye / Celup Ulang (1)</option>
-                  </select>
+
+                {/* GRID 3: NOTE & PARAMETER */}
+                <div className="space-y-3 bg-amber-50/40 dark:bg-amber-950/10 p-3.5 rounded-lg border border-amber-200/70 dark:border-amber-800/40 h-full">
+                  <div className="text-[11px] font-bold uppercase tracking-wider text-amber-600 dark:text-amber-400 border-b border-amber-200/70 dark:border-amber-800/40 pb-1.5">
+                    3. Note &amp; Parameter
+                  </div>
+
+                  <div>
+                    <label className="block text-gray-700 dark:text-gray-300 font-medium mb-1">Note1 (List No Data dalam 1 Batch):</label>
+                    <input
+                      type="text"
+                      placeholder="misal LOT-001A,LOT-001B"
+                      value={form.note1}
+                      onChange={(e) => setForm({ ...form, note1: e.target.value })}
+                      className="w-full bg-white dark:bg-slate-900 border border-stroke dark:border-gray-700 text-black dark:text-white px-2.5 py-2 rounded outline-none focus:border-primary"
+                    />
+                  </div>
+
+                  <div className="grid grid-cols-2 gap-2">
+                    <div>
+                      <label className="block text-gray-700 dark:text-gray-300 font-medium mb-1">ImportState:</label>
+                      <select
+                        value={form.import_state}
+                        onChange={(e) => {
+                          const imp = parseInt(e.target.value, 10) || 0;
+                          setForm({
+                            ...form,
+                            import_state: imp,
+                            status: 'PLANNING',
+                          });
+                        }}
+                        className="w-full bg-white dark:bg-slate-900 border border-stroke dark:border-gray-700 text-black dark:text-white px-2 py-1.5 rounded outline-none focus:border-primary"
+                      >
+                        <option value={0}>0 - Draft (Planning)</option>
+                        <option value={4}>4 - Auto Release</option>
+                      </select>
+                    </div>
+                    <div>
+                      <label className="block text-gray-700 dark:text-gray-300 font-medium mb-1">TypeOfProcedureNo:</label>
+                      <input
+                        type="number"
+                        min="0"
+                        value={form.type_of_procedure_no}
+                        onChange={(e) => setForm({ ...form, type_of_procedure_no: parseInt(e.target.value, 10) || 1 })}
+                        className="w-full bg-white dark:bg-slate-900 border border-stroke dark:border-gray-700 text-black dark:text-white px-2.5 py-1.5 rounded font-mono"
+                      />
+                    </div>
+                  </div>
+
+                  <div className="grid grid-cols-2 gap-2">
+                    <div>
+                      <label className="block text-gray-700 dark:text-gray-300 font-medium mb-1">ProcessType1 (Proses):</label>
+                      <input
+                        type="number"
+                        min="0"
+                        value={form.process_type_1}
+                        onChange={(e) => setForm({ ...form, process_type_1: parseInt(e.target.value, 10) || 1 })}
+                        className="w-full bg-white dark:bg-slate-900 border border-stroke dark:border-gray-700 text-black dark:text-white px-2.5 py-1.5 rounded font-mono"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-gray-700 dark:text-gray-300 font-medium mb-1">ProcessType2 (Order):</label>
+                      <input
+                        type="number"
+                        min="0"
+                        value={form.process_type_2}
+                        onChange={(e) => setForm({ ...form, process_type_2: parseInt(e.target.value, 10) || 1 })}
+                        className="w-full bg-white dark:bg-slate-900 border border-stroke dark:border-gray-700 text-black dark:text-white px-2.5 py-1.5 rounded font-mono"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-gray-700 dark:text-gray-300 font-medium mb-1">Param11 (Cycle Time):</label>
+                      <input
+                        type="number"
+                        step="0.01"
+                        value={form.parameters['11']}
+                        onChange={(e) => setForm({ ...form, parameters: { ...form.parameters, '11': e.target.value } })}
+                        className="w-full bg-white dark:bg-slate-900 border border-stroke dark:border-gray-700 text-black dark:text-white px-2.5 py-1.5 rounded font-mono"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-gray-700 dark:text-gray-300 font-medium mb-1">Param20 (Fabric Width):</label>
+                      <input
+                        type="number"
+                        step="0.01"
+                        value={form.parameters['20']}
+                        onChange={(e) => setForm({ ...form, parameters: { ...form.parameters, '20': e.target.value } })}
+                        className="w-full bg-white dark:bg-slate-900 border border-stroke dark:border-gray-700 text-black dark:text-white px-2.5 py-1.5 rounded font-mono"
+                      />
+                    </div>
+                  </div>
+
+                  <div className="grid grid-cols-2 gap-2">
+                    <div>
+                      <label className="block text-gray-700 dark:text-gray-300 font-medium mb-1">Param15 (Soda Add.):</label>
+                      <input
+                        type="number"
+                        step="0.01"
+                        placeholder="0.00"
+                        value={form.parameters['15']}
+                        onChange={(e) => setForm({ ...form, parameters: { ...form.parameters, '15': e.target.value } })}
+                        className="w-full bg-white dark:bg-slate-900 border border-stroke dark:border-gray-700 text-black dark:text-white px-2.5 py-1.5 rounded font-mono"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-gray-700 dark:text-gray-300 font-medium mb-1">Param16 (Salt Add.):</label>
+                      <input
+                        type="number"
+                        step="0.01"
+                        placeholder="0.00"
+                        value={form.parameters['16']}
+                        onChange={(e) => setForm({ ...form, parameters: { ...form.parameters, '16': e.target.value } })}
+                        className="w-full bg-white dark:bg-slate-900 border border-stroke dark:border-gray-700 text-black dark:text-white px-2.5 py-1.5 rounded font-mono"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-gray-700 dark:text-gray-300 font-medium mb-1">Param17 (Dye Add.):</label>
+                      <input
+                        type="number"
+                        step="0.01"
+                        placeholder="0.00"
+                        value={form.parameters['17']}
+                        onChange={(e) => setForm({ ...form, parameters: { ...form.parameters, '17': e.target.value } })}
+                        className="w-full bg-white dark:bg-slate-900 border border-stroke dark:border-gray-700 text-black dark:text-white px-2.5 py-1.5 rounded font-mono"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-gray-700 dark:text-gray-300 font-medium mb-1">Param18 (Water Add.):</label>
+                      <input
+                        type="number"
+                        step="0.01"
+                        placeholder="0.00"
+                        value={form.parameters['18']}
+                        onChange={(e) => setForm({ ...form, parameters: { ...form.parameters, '18': e.target.value } })}
+                        className="w-full bg-white dark:bg-slate-900 border border-stroke dark:border-gray-700 text-black dark:text-white px-2.5 py-1.5 rounded font-mono"
+                      />
+                    </div>
+                  </div>
                 </div>
               </div>
 
               {/* LIVE PREVIEW PARAMETER FORMULA */}
               <BatchFormulaPreview form={form} />
-
-              <div>
-                <label className="block text-gray-700 dark:text-gray-300 font-medium mb-1">Tahap Masuk Awal (Status):</label>
-                <select
-                  value={form.status || 'PLANNING'}
-                  onChange={(e) => setForm({ ...form, status: e.target.value })}
-                  className="w-full bg-white dark:bg-slate-900 border border-stroke dark:border-gray-700 text-black dark:text-white px-3 py-2 rounded font-mono outline-none focus:border-primary font-bold"
-                >
-                  <option value="PLANNING">Perencanaan (PLANNING) - Disimpan di database (Belum dikirim ke HMI)</option>
-                  <option value="QUEUED">Antrean Produksi (QUEUED) - Masuk antrean aktif mesin</option>
-                </select>
-                <span className="text-[10px] text-gray-500 dark:text-gray-400 block mt-1">
-                  Batch berstatus "Perencanaan" belum akan dikirim ke mesin HMI sampai Anda memindahkannya ke antrean (QUEUED).
-                </span>
-              </div>
 
               <div className="flex justify-end gap-2 pt-3 border-t border-stroke dark:border-strokedark">
                 <button

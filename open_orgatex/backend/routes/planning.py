@@ -55,20 +55,30 @@ class CreateBatchRequest(BaseModel):
     batch_no: str = Field(..., description="Nomor Lot/Batch Produksi, misal PJT030, LOT-95-01")
     machine_no: str = Field(..., description="Kode Mesin, misal M_95, DA01, 10B, TD12")
     program_no: int = Field(1, description="Nomor Program M_xxxx.PRG")
+    procedure_no: Optional[str] = None
     recipe_name: str = Field("Reactive Dyeing Standard Formula", description="Nama Resep")
     customer: Optional[str] = "PT. ARTA PERMAI"
     article: Optional[str] = "CM 30S RIB 100% Cotton"
     color_code: Optional[str] = "1650159"
     color_name: Optional[str] = "UNGU TUA"
+    color_rgb: Optional[int] = Field(None, ge=0, le=0x00FFFFFF, description="Windows COLORREF 4-byte RGB")
+    color_hex: Optional[str] = Field(None, description="Hex warna #RRGGBB (opsional, dikonversi ke color_rgb)")
     fabric_weight_kg: float = 350.0
-    liquor_ratio: float = 8.0
+    liquor_ratio: float = 6.0
+    total_water_l: Optional[float] = None
     fabric_length: Optional[float] = 200.0
     fabric_type: Optional[str] = "COTTON"
     color_shade: Optional[str] = "SEDANG"
     fabric_gsm: Optional[float] = 180.0
     dye_type: Optional[str] = "REACTIVE"
     chamber_count: Optional[int] = 1
-    redye: Optional[int] = 0
+    redye: Optional[int] = Field(0, ge=0)
+    import_state: Optional[int] = 0
+    note1: Optional[str] = None
+    type_of_procedure_no: Optional[int] = 1
+    process_type_1: Optional[int] = 1
+    process_type_2: Optional[int] = 1
+    parameters: Optional[Dict[str, Optional[float]]] = None
     reference_no: Optional[str] = None
     status: str = "PLANNING"
 
@@ -119,11 +129,15 @@ def _batch_to_dict(b: BatchHeader, position: Optional[int] = None) -> Dict[str, 
         except Exception:
             resolved_formula_params = []
 
+    clean_batch_no = (b.batch_no or f"{b.batch_ref_no}").strip()
+    if clean_batch_no.startswith("LOT-"):
+        clean_batch_no = clean_batch_no[4:]
+
     return {
         "id": f"b-{b.batch_ref_no}",
         "db_id": b.id,
         "reference_no": b.batch_ref_no,
-        "batch_no": b.batch_no or f"LOT-{b.batch_ref_no}",
+        "batch_no": clean_batch_no,
         "redye": getattr(b, "redye", 0) or 0,
         "machine_no": b.machine_no,
         "program_no": b.program_no or 1,
@@ -368,7 +382,40 @@ def create_batch(req: CreateBatchRequest, db: Session = Depends(get_db)):
     max_pos = db.query(func.max(BatchHeader.position)).filter(BatchHeader.machine_no == mach).scalar()
     next_position = (max_pos or 0) + 1
 
-    total_water = round(req.fabric_weight_kg * req.liquor_ratio, 1)
+    total_water = (
+        float(req.total_water_l)
+        if req.total_water_l is not None and req.total_water_l > 0
+        else round(req.fabric_weight_kg * req.liquor_ratio, 1)
+    )
+
+    color_rgb_val = req.color_rgb
+    if color_rgb_val is None and req.color_hex:
+        hx = req.color_hex.strip().lstrip("#")
+        if len(hx) == 6:
+            try:
+                r_v = int(hx[0:2], 16)
+                g_v = int(hx[2:4], 16)
+                b_v = int(hx[4:6], 16)
+                color_rgb_val = r_v | (g_v << 8) | (b_v << 16)
+            except ValueError:
+                color_rgb_val = None
+
+    clean_params: Dict[str, float] = {}
+    if isinstance(req.parameters, dict):
+        for k, v in req.parameters.items():
+            if v is None or v == "":
+                continue
+            try:
+                slot = int(str(k).strip().lower().replace("parameter", ""))
+                if 1 <= slot <= 20:
+                    clean_params[str(slot)] = float(v)
+            except (ValueError, TypeError):
+                continue
+    params_json = json.dumps(clean_params) if clean_params else None
+
+    import_state_val = int(req.import_state) if req.import_state is not None else (4 if (req.status or "").upper() == "QUEUED" else 0)
+    effective_status = "QUEUED" if (import_state_val == 4 and (req.status or "PLANNING").upper() == "PLANNING") else (req.status or "QUEUED")
+    procedure_no_val = (req.procedure_no or req.recipe_name or str(req.program_no)).strip()
 
     # Evaluasi formula parameter step (jika program menggunakan formula fx)
     resolved_formula_json = None
@@ -401,11 +448,13 @@ def create_batch(req: CreateBatchRequest, db: Session = Depends(get_db)):
         batch_no=req.batch_no.strip().upper(),
         machine_no=mach,
         program_no=req.program_no,
+        procedure_no=procedure_no_val,
         recipe_name=req.recipe_name,
         customer=req.customer or "-",
         article=req.article or "-",
         color_code=req.color_code or "-",
         color_name=req.color_name or "-",
+        color_rgb=color_rgb_val,
         fabric_weight_kg=req.fabric_weight_kg,
         liquor_ratio=req.liquor_ratio,
         total_water_l=total_water,
@@ -416,8 +465,14 @@ def create_batch(req: CreateBatchRequest, db: Session = Depends(get_db)):
         dye_type=(req.dye_type or "").strip().upper() or None,
         chamber_count=req.chamber_count or 1,
         redye=int(req.redye or 0),
+        import_state=import_state_val,
+        note1=(req.note1 or "").strip() or None,
+        type_of_procedure_no=int(req.type_of_procedure_no if req.type_of_procedure_no is not None else 1),
+        process_type_1=int(req.process_type_1 if req.process_type_1 is not None else 1),
+        process_type_2=int(req.process_type_2 if req.process_type_2 is not None else 1),
+        parameters_json=params_json,
         resolved_formula_params_json=resolved_formula_json,
-        status=req.status or "QUEUED",
+        status=effective_status,
         position=next_position
     )
 
@@ -442,7 +497,7 @@ def create_batch(req: CreateBatchRequest, db: Session = Depends(get_db)):
             fabric_weight_kg=req.fabric_weight_kg,
             liquor_ratio=req.liquor_ratio,
             total_water_l=total_water,
-            status=req.status or "QUEUED",
+            status=effective_status,
             position=next_position
         ))
 
@@ -456,7 +511,7 @@ def create_batch(req: CreateBatchRequest, db: Session = Depends(get_db)):
     threading.Thread(target=_sync_planning_json, args=(all_batches,), daemon=True).start()
 
     # Sinkronisasi ke FTP Controller OrgaTEX (192.168.1.95) di background thread khusus mesin DA01
-    if mach == "DA01" and (req.status or "QUEUED").upper() in ("QUEUED", "WAITING_LA", "RUNNING"):
+    if mach == "DA01" and effective_status.upper() in ("QUEUED", "WAITING_LA", "RUNNING"):
         def _bg_ftp_sync():
             try:
                 from ..services.ftp_sync_service import sync_single_batch_to_ftp

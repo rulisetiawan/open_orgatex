@@ -457,6 +457,8 @@ def sync_single_batch_to_ftp(
     try:
         tb_ctx = {
             "machine_no": mach_no,
+            "batch_no": batch_no,
+            "procedure_no": getattr(target_batch, "procedure_no", None) or target_batch.recipe_name or "",
             "fabric_weight_kg": float(target_batch.fabric_weight_kg or 350.0),
             "liquor_ratio": float(target_batch.liquor_ratio or 8.0),
             "total_water_l": float(target_batch.total_water_l) if target_batch.total_water_l is not None else None,
@@ -470,7 +472,14 @@ def sync_single_batch_to_ftp(
             "article": target_batch.article or "",
             "color_name": target_batch.color_name or "",
             "color_code": target_batch.color_code or "",
+            "color_rgb": getattr(target_batch, "color_rgb", None),
             "customer": target_batch.customer or "",
+            "note1": getattr(target_batch, "note1", None) or "",
+            "import_state": getattr(target_batch, "import_state", 0) or 0,
+            "type_of_procedure_no": getattr(target_batch, "type_of_procedure_no", 1) or 1,
+            "process_type_1": getattr(target_batch, "process_type_1", 1) or 1,
+            "process_type_2": getattr(target_batch, "process_type_2", 1) or 1,
+            "parameters_json": getattr(target_batch, "parameters_json", None),
         }
         prg_bytes = get_compiled_prg_bytes_for_batch(prog_no, tb_ctx, db=db, machine_code=mach_no)
     except Exception:

@@ -44,6 +44,21 @@ export const DEFAULT_BATCH_VARIABLES = [
   { key: 'color_name', label: 'Nama Warna', type: 'text', unit: '', group: 'Kain, Warna & Proses', sample: 'UNGU TUA' },
   { key: 'color_code', label: 'Kode Warna', type: 'text', unit: '', group: 'Kain, Warna & Proses', sample: '1650159' },
   { key: 'customer', label: 'Customer', type: 'text', unit: '', group: 'Kain, Warna & Proses', sample: 'PT. SMM JETFLOW' },
+  { key: 'batch_no', label: 'Nomor Dyelot / Batch', type: 'text', unit: '', group: 'Parameter Resep & OrgaTEX', sample: 'DL-2026-001' },
+  { key: 'procedure_no', label: 'Procedure No', type: 'text', unit: '', group: 'Parameter Resep & OrgaTEX', sample: 'REACTIVE COTTON 60C' },
+  { key: 'note1', label: 'Note1 (List No Data)', type: 'text', unit: '', group: 'Parameter Resep & OrgaTEX', sample: 'LOT-001A,LOT-001B' },
+  { key: 'color_rgb', label: 'Warna COLORREF (4-Byte RGB)', type: 'number', unit: '', group: 'Parameter Resep & OrgaTEX', sample: 8388736 },
+  { key: 'redye_count', label: 'Redye (Celupan Ke-)', type: 'number', unit: 'x', group: 'Parameter Resep & OrgaTEX', sample: 0 },
+  { key: 'import_state', label: 'ImportState', type: 'number', unit: '', group: 'Parameter Resep & OrgaTEX', sample: 4 },
+  { key: 'type_of_procedure_no', label: 'TypeOfProcedureNo', type: 'number', unit: '', group: 'Parameter Resep & OrgaTEX', sample: 1 },
+  { key: 'process_type_1', label: 'ProcessType1 (Tipe Proses)', type: 'number', unit: '', group: 'Parameter Resep & OrgaTEX', sample: 1 },
+  { key: 'process_type_2', label: 'ProcessType2 (Tipe Order)', type: 'number', unit: '', group: 'Parameter Resep & OrgaTEX', sample: 1 },
+  { key: 'parameter_11', label: 'Parameter11 (Cycle Time)', type: 'number', unit: 'min', group: 'Parameter Resep & OrgaTEX', sample: 2 },
+  { key: 'parameter_15', label: 'Parameter15 (Soda Addition)', type: 'number', unit: '', group: 'Parameter Resep & OrgaTEX', sample: 0 },
+  { key: 'parameter_16', label: 'Parameter16 (Salt Addition)', type: 'number', unit: '', group: 'Parameter Resep & OrgaTEX', sample: 0 },
+  { key: 'parameter_17', label: 'Parameter17 (Dye Addition)', type: 'number', unit: '', group: 'Parameter Resep & OrgaTEX', sample: 0 },
+  { key: 'parameter_18', label: 'Parameter18 (Water Addition)', type: 'number', unit: '', group: 'Parameter Resep & OrgaTEX', sample: 0 },
+  { key: 'parameter_20', label: 'Parameter20 (Fabric Width)', type: 'number', unit: '', group: 'Parameter Resep & OrgaTEX', sample: 6 },
 ];
 
 export const NUMERIC_VAR_KEYS = new Set(
@@ -95,7 +110,42 @@ export function buildBatchContextClient(raw = {}) {
   }
 
   const redyeRaw = String(raw.redye ?? '0').trim().toLowerCase();
-  const redye = ['1', 'true', 'ya', 'yes'].includes(redyeRaw) ? '1' : '0';
+  const redyeCount = /^\d+$/.test(redyeRaw) ? Number(redyeRaw) : (['true', 'ya', 'yes'].includes(redyeRaw) ? 1 : 0);
+  const redye = redyeCount >= 1 || ['true', 'ya', 'yes'].includes(redyeRaw) ? '1' : '0';
+
+  let colorRgbVal = 0;
+  if (raw.color_rgb !== undefined && raw.color_rgb !== null && raw.color_rgb !== '') {
+    colorRgbVal = toNum(raw.color_rgb, 0);
+  } else if (raw.color_hex) {
+    const hx = String(raw.color_hex).trim().replace('#', '');
+    if (hx.length === 6) {
+      const r = parseInt(hx.slice(0, 2), 16) || 0;
+      const g = parseInt(hx.slice(2, 4), 16) || 0;
+      const b = parseInt(hx.slice(4, 6), 16) || 0;
+      colorRgbVal = r | (g << 8) | (b << 16);
+    }
+  }
+
+  const paramSlots = {};
+  for (let i = 1; i <= 20; i += 1) {
+    paramSlots[`parameter_${i}`] = i === 1 ? weight : 0;
+  }
+  if (raw.parameters && typeof raw.parameters === 'object') {
+    for (const [pk, pv] of Object.entries(raw.parameters)) {
+      if (pv === '' || pv === null || pv === undefined) continue;
+      const slot = Number(String(pk).trim().toLowerCase().replace(/^parameter_?/, ''));
+      if (Number.isInteger(slot) && slot >= 1 && slot <= 20) {
+        paramSlots[`parameter_${slot}`] = toNum(pv, 0);
+      }
+    }
+  }
+  for (let i = 1; i <= 20; i += 1) {
+    for (const alias of [`parameter_${i}`, `Parameter${i}`, `parameter${i}`]) {
+      if (raw[alias] !== undefined && raw[alias] !== null && raw[alias] !== '') {
+        paramSlots[`parameter_${i}`] = toNum(raw[alias], 0);
+      }
+    }
+  }
 
   const ctx = {
     fabric_weight_kg: weight,
@@ -122,10 +172,20 @@ export function buildBatchContextClient(raw = {}) {
     color_shade: String(raw.color_shade || '').trim().toUpperCase(),
     dye_type: String(raw.dye_type || '').trim().toUpperCase(),
     redye,
+    redye_count: redyeCount,
     article,
     color_name: String(raw.color_name || '').trim(),
     color_code: String(raw.color_code || '').trim(),
     customer: String(raw.customer || '').trim(),
+    batch_no: String(raw.batch_no || '').trim(),
+    procedure_no: String(raw.procedure_no || raw.recipe_name || '').trim(),
+    note1: String(raw.note1 || '').trim(),
+    color_rgb: colorRgbVal,
+    import_state: toNum(raw.import_state, 0),
+    type_of_procedure_no: toNum(raw.type_of_procedure_no, 1),
+    process_type_1: toNum(raw.process_type_1, 1),
+    process_type_2: toNum(raw.process_type_2, 1),
+    ...paramSlots,
   };
   for (const [k, v] of Object.entries(raw || {})) {
     if (/^mc_[pts]\d+$/.test(k) && v !== '' && v !== null && v !== undefined) {

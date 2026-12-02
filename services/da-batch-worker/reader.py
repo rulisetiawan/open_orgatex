@@ -15,7 +15,7 @@ import struct
 import logging
 import threading
 import time
-from datetime import datetime
+from datetime import datetime, timedelta
 from typing import Dict, List, Any, Optional, Tuple
 
 logger = logging.getLogger("orgatex.reader")
@@ -988,7 +988,14 @@ class SetexFolderReader:
                         elif evt == 3 and len(raw) >= 24:
                             y, mo, day, h, m, s = raw[4:10]
                             year = 1900 + y
-                            if 2020 <= year <= 2035 and 1 <= mo <= 12 and 1 <= day <= 31:
+                            now_dt = datetime.now()
+                            if 2020 <= year <= now_dt.year and 1 <= mo <= 12 and 1 <= day <= 31 and h < 24 and m < 60 and s < 60:
+                                try:
+                                    cand_dt = datetime(year, mo, day, h, m, s)
+                                except ValueError:
+                                    continue
+                                if cand_dt > now_dt + timedelta(days=1):
+                                    continue
                                 dt_str = f"{year:04d}-{mo:02d}-{day:02d} {h:02d}:{m:02d}:{s:02d}"
                                 w_sp_ramp = struct.unpack_from('<h', raw, 10)[0]
                                 w_pv = struct.unpack_from('<h', raw, 12)[0]
@@ -1106,9 +1113,13 @@ class SetexFolderReader:
         def _ts(raw: bytes) -> Optional[datetime]:
             y, mo, d, h, mi, s = raw[4:10]
             yr = 1900 + y
-            if 2020 <= yr <= 2035 and 1 <= mo <= 12 and 1 <= d <= 31 and h < 24 and mi < 60 and s < 60:
+            now_dt = datetime.now()
+            if 2020 <= yr <= now_dt.year and 1 <= mo <= 12 and 1 <= d <= 31 and h < 24 and mi < 60 and s < 60:
                 try:
-                    return datetime(yr, mo, d, h, mi, s)
+                    cand = datetime(yr, mo, d, h, mi, s)
+                    if cand > now_dt + timedelta(days=1):
+                        return None
+                    return cand
                 except Exception:
                     return None
             return None
@@ -1514,7 +1525,14 @@ class SetexFolderReader:
                     step_cand = struct.unpack_from('<H', raw, 22)[0]
                     y, mo, day, h, m, s = raw[4:10]
                     year = 1900 + y
-                    if 2020 <= year <= 2035 and 1 <= step_cand <= 250:
+                    now_dt = datetime.now()
+                    if 2020 <= year <= now_dt.year and 1 <= step_cand <= 250 and 1 <= mo <= 12 and 1 <= day <= 31 and h < 24 and m < 60 and s < 60:
+                        try:
+                            cand_dt = datetime(year, mo, day, h, m, s)
+                        except ValueError:
+                            continue
+                        if cand_dt > now_dt + timedelta(days=1):
+                            continue
                         dt_str = f"{year:04d}-{mo:02d}-{day:02d} {h:02d}:{m:02d}:{s:02d}"
                         if step_cand not in step_timings:
                             step_timings[step_cand] = {"start": None, "end": None}
