@@ -72,6 +72,7 @@ const Machines = () => {
     allow_proc_pic_edit: true,
     polling_interval_sec: 5,
     is_active: true,
+    scan_ftp: true,
     auto_fetch_config: true,
   };
 
@@ -165,6 +166,7 @@ const Machines = () => {
       allow_proc_pic_edit: m.allow_proc_pic_edit !== undefined ? m.allow_proc_pic_edit : true,
       polling_interval_sec: m.polling_interval_sec || 5,
       is_active: m.is_active !== undefined ? m.is_active : true,
+      scan_ftp: m.scan_ftp !== undefined && m.scan_ftp !== null ? m.scan_ftp : true,
     });
     setIsEditing(true);
     setActiveTab('general');
@@ -243,6 +245,31 @@ const Machines = () => {
       }
     } catch (err) {
       toast.error(`Koneksi error: ${err.message}`);
+    }
+  };
+
+  // Toggle Scan FTP directly from machine card
+  const handleToggleScanFtp = async (m) => {
+    const currentVal = m.scan_ftp !== undefined && m.scan_ftp !== null ? m.scan_ftp : true;
+    const nextVal = !currentVal;
+    try {
+      const res = await fetch(`${API_BASE}/machines/${m.machine_no}`, {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ scan_ftp: nextVal }),
+      });
+      if (res.ok) {
+        setMachines((prev) =>
+          prev.map((item) =>
+            item.machine_no === m.machine_no ? { ...item, scan_ftp: nextVal } : item
+          )
+        );
+        toast.success(`Scan FTP mesin ${m.machine_no} ${nextVal ? 'diaktifkan' : 'dinonaktifkan'}.`);
+      } else {
+        toast.error('Gagal mengubah status Scan FTP.');
+      }
+    } catch (err) {
+      toast.error(`Error: ${err.message}`);
     }
   };
 
@@ -453,6 +480,22 @@ const Machines = () => {
                 <div className="flex justify-between">
                   <span className="text-gray-500">Folder Data:</span>
                   <span className="font-mono text-gray-600 dark:text-gray-400 truncate max-w-[160px]">{m.share_folder_path}</span>
+                </div>
+
+                <div className="flex justify-between items-center">
+                  <span className="text-gray-500">Scan FTP Otomatis:</span>
+                  <button
+                    type="button"
+                    onClick={() => handleToggleScanFtp(m)}
+                    title="Klik untuk mengaktifkan/menonaktifkan polling FTP untuk mesin ini"
+                    className={`px-2 py-0.5 rounded text-[11px] font-bold transition ${
+                      (m.scan_ftp !== false)
+                        ? 'bg-success/10 text-success hover:bg-success/20'
+                        : 'bg-red-100 text-red-700 dark:bg-red-500/15 dark:text-red-400 hover:bg-red-200 dark:hover:bg-red-500/25'
+                    }`}
+                  >
+                    {(m.scan_ftp !== false) ? 'Aktif (Scan FTP)' : 'Non-aktif (Skip)'}
+                  </button>
                 </div>
 
                 <div className="flex justify-between items-center py-1.5 px-2 bg-gray-50 dark:bg-meta-4/20 rounded border border-stroke/50 dark:border-strokedark/50">
@@ -879,6 +922,24 @@ const Machines = () => {
                       className="w-full text-xs font-mono p-2.5 rounded border border-stroke dark:border-strokedark bg-white dark:bg-boxdark text-black dark:text-white outline-none"
                     />
                     <span className="text-[10px] text-gray-400">Contoh: /Network/F/OT/ atau /Storage/sc777ce/STATUS/</span>
+                  </div>
+
+                  <div className="flex items-start gap-2.5 p-3 rounded-lg border border-stroke dark:border-strokedark bg-gray-50 dark:bg-meta-4/20">
+                    <input
+                      type="checkbox"
+                      id="scan_ftp"
+                      checked={form.scan_ftp}
+                      onChange={(e) => setForm({ ...form, scan_ftp: e.target.checked })}
+                      className="mt-0.5 h-4 w-4 rounded text-primary focus:ring-primary cursor-pointer"
+                    />
+                    <div>
+                      <label htmlFor="scan_ftp" className="text-xs font-bold text-black dark:text-white cursor-pointer block">
+                        Aktifkan Scan FTP Otomatis
+                      </label>
+                      <span className="text-[11px] text-gray-500 dark:text-gray-400">
+                        Jika dinonaktifkan (atau otomatis mati karena gagal terus-menerus), worker tidak akan mengecek port FTP mesin ini lagi.
+                      </span>
+                    </div>
                   </div>
                 </div>
               )}

@@ -83,7 +83,11 @@ class BackgroundIngestionService:
             for db in get_db():
                 active_machines: List[Machine] = (
                     db.query(Machine)
-                    .filter(Machine.is_active == True, Machine.ip_address.isnot(None))
+                    .filter(
+                        Machine.is_active == True,
+                        Machine.scan_ftp.isnot(False),
+                        Machine.ip_address.isnot(None),
+                    )
                     .order_by(Machine.machine_no)
                     .all()
                 )

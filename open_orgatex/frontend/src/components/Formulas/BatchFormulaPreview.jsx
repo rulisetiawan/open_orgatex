@@ -26,6 +26,7 @@ export default function BatchFormulaPreview({ form }) {
           machine_no: form.machine_no || null,
           batch_context: {
             batch_no: form.batch_no || '',
+            program_no: Number(form.program_no) || 1,
             procedure_no: form.procedure_no || form.recipe_name || '',
             fabric_weight_kg: Number(form.fabric_weight_kg) || 0,
             liquor_ratio: Number(form.liquor_ratio) || 0,

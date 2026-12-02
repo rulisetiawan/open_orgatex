@@ -171,7 +171,6 @@ const FtpHealthMonitor = () => {
       'FTP Port',
       'Status FTP',
       'Kategori',
-      'Gagal Berturut-turut',
       'Batch Aktif',
       'Latency (ms)',
       'Terakhir Dicek Worker',
@@ -188,7 +187,6 @@ const FtpHealthMonitor = () => {
         m.ftp_port,
         m.ftp_status,
         CATEGORY_LABELS[m.failure_category] || m.failure_category,
-        m.consecutive_failures,
         m.active_batch || '-',
         m.latency_ms,
         formatDateTime(m.last_checked_at),
@@ -425,22 +423,21 @@ const FtpHealthMonitor = () => {
                 <th className="py-3 px-4">Mesin</th>
                 <th className="py-3 px-4">IP &amp; Port</th>
                 <th className="py-3 px-4">Status Baca FTP</th>
-                <th className="py-3 px-4">Gagal Berturut</th>
-                <th className="py-3 px-4">Terakhir Dicek / Sukses</th>
+                <th className="py-3 px-4">Terakhir Dibaca</th>
                 <th className="py-3 px-4">Penyebab / Detail</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-stroke dark:divide-strokedark text-xs">
               {loading && machines.length === 0 ? (
                 <tr>
-                  <td colSpan={6} className="py-12 text-center text-body dark:text-bodydark">
+                  <td colSpan={5} className="py-12 text-center text-body dark:text-bodydark">
                     <RefreshCw className="h-6 w-6 animate-spin mx-auto mb-2 text-primary" />
                     Memuat status FTP terbaru dari <code className="font-mono">da-batch-worker</code>...
                   </td>
                 </tr>
               ) : filteredMachines.length === 0 ? (
                 <tr>
-                  <td colSpan={6} className="py-12 text-center text-body dark:text-bodydark">
+                  <td colSpan={5} className="py-12 text-center text-body dark:text-bodydark">
                     {statusFilter === 'UNREADABLE' && summary.total_machines > 0 && summary.ftp_unreadable_count === 0 ? (
                       summary.ftp_pending_count === summary.total_machines ? (
                         <div className="flex flex-col items-center gap-1.5 text-amber-600 dark:text-amber-400">
@@ -482,6 +479,11 @@ const FtpHealthMonitor = () => {
                               Non-aktif
                             </span>
                           )}
+                          {m.scan_ftp === false && (
+                            <span className="rounded px-1.5 py-0.5 text-[10px] font-medium bg-amber-100 dark:bg-amber-500/15 text-amber-700 dark:text-amber-300">
+                              Scan FTP Off
+                            </span>
+                          )}
                         </div>
                         <div className="text-[11px] text-body dark:text-bodydark truncate max-w-[180px]" title={m.display_name}>
                           {m.display_name}
@@ -515,16 +517,6 @@ const FtpHealthMonitor = () => {
                           <div className="mt-0.5 text-[10px] font-mono text-body dark:text-bodydark">
                             Batch: {m.active_batch}
                           </div>
-                        )}
-                      </td>
-
-                      <td className="py-3 px-4 align-top">
-                        {m.consecutive_failures > 0 ? (
-                          <span className="inline-flex items-center rounded-md bg-red-100 dark:bg-red-500/15 px-2 py-0.5 text-[11px] font-bold text-red-700 dark:text-red-400">
-                            {m.consecutive_failures}x siklus
-                          </span>
-                        ) : (
-                          <span className="text-body dark:text-bodydark">-</span>
                         )}
                       </td>
 

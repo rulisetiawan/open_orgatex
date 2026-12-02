@@ -34,6 +34,7 @@ function lazyWithRetry(importer) {
 
 const Dashboard = lazyWithRetry(() => import('./pages/Dashboard'));
 const Machines = lazyWithRetry(() => import('./pages/Machines'));
+const MachineGroups = lazyWithRetry(() => import('./pages/MachineGroups'));
 const Recipes = lazyWithRetry(() => import('./pages/Recipes'));
 const Programs = lazyWithRetry(() => import('./pages/Programs'));
 const ProgramMatrix = lazyWithRetry(() => import('./pages/ProgramMatrix'));
@@ -74,6 +75,7 @@ function App() {
               <Route path="/batch-history" element={<Logs defaultTab="archive" />} />
               <Route path="/logs" element={<Navigate to="/process-analyser" replace />} />
               <Route path="/machines" element={<Machines />} />
+              <Route path="/machine-groups" element={<MachineGroups />} />
               <Route path="/tag-mapping" element={<TagMapping />} />
               <Route path="/recipes" element={<Recipes />} />
               <Route path="/programs" element={<Programs />} />

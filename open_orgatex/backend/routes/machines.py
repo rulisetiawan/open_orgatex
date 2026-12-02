@@ -19,7 +19,7 @@ from pydantic import BaseModel
 from sqlalchemy.orm import Session
 
 from ..database import get_db
-from ..models.schema_pg import Machine
+from ..models.schema_pg import Machine, MachineFtpStatus
 from ..services.machine_config_service import (
     fetch_machine_config_from_hmi,
     get_machine_config_summary,
@@ -54,6 +54,7 @@ class MachineCreateSchema(BaseModel):
     allow_proc_pic_edit: bool = True
     polling_interval_sec: int = 5
     is_active: bool = True
+    scan_ftp: bool = True
     auto_fetch_config: bool = True
 
 class MachineUpdateSchema(BaseModel):
@@ -77,6 +78,7 @@ class MachineUpdateSchema(BaseModel):
     allow_proc_pic_edit: Optional[bool] = None
     polling_interval_sec: Optional[int] = None
     is_active: Optional[bool] = None
+    scan_ftp: Optional[bool] = None
 
 class ScanRequestSchema(BaseModel):
     start_ip: Optional[str] = "172.16.110.100"
@@ -216,6 +218,7 @@ def get_all_machines(db: Session = Depends(get_db)):
                 "current_step": 1,
                 "current_temp": None,
                 "is_active": True,
+                "scan_ftp": True,
                 "write_mode": "DISABLED (Strict Read-Only Active)",
                 "config_status": cfg.get("config_status", "NOT_CONFIGURED"),
                 "has_custom_hmi_config": cfg.get("has_custom_hmi_config", False),
@@ -269,6 +272,7 @@ def get_all_machines(db: Session = Depends(get_db)):
             "current_step": m.current_step or 1,
             "current_temp": float(m.current_temp) if m.current_temp else None,
             "is_active": m.is_active,
+            "scan_ftp": True if m.scan_ftp is None else bool(m.scan_ftp),
             "write_mode": "DISABLED (Strict Read-Only Active)",
             "config_status": cfg.get("config_status", "NOT_CONFIGURED"),
             "has_custom_hmi_config": cfg.get("has_custom_hmi_config", False),
@@ -328,6 +332,7 @@ def get_machine(machine_no: str, db: Session = Depends(get_db)):
         "current_step": m.current_step,
         "current_temp": float(m.current_temp) if m.current_temp else None,
         "is_active": m.is_active,
+        "scan_ftp": True if m.scan_ftp is None else bool(m.scan_ftp),
         "config_status": cfg.get("config_status", "NOT_CONFIGURED"),
         "has_custom_hmi_config": cfg.get("has_custom_hmi_config", False),
         "has_typeconf": cfg.get("has_typeconf", False),
@@ -335,6 +340,20 @@ def get_machine(machine_no: str, db: Session = Depends(get_db)):
         "has_machconf": cfg.get("has_machconf", False),
         "workspace_exists": cfg.get("workspace_exists", False)
     }
+
+def _reset_ftp_consecutive_failures(db: Session, machine_no: str) -> None:
+    """Resets consecutive FTP failure counter when scan_ftp is re-enabled."""
+    try:
+        st = db.query(MachineFtpStatus).filter(MachineFtpStatus.machine_no == machine_no).first()
+        if st and st.consecutive_failures:
+            st.consecutive_failures = 0
+            db.commit()
+    except Exception:
+        try:
+            db.rollback()
+        except Exception:
+            pass
+
 
 @router.post("", include_in_schema=False)
 @router.post("/")
@@ -360,8 +379,11 @@ def create_machine(m: MachineCreateSchema, db: Session = Depends(get_db)):
         existing.share_folder_path = m.share_folder_path
         existing.polling_interval_sec = m.polling_interval_sec
         existing.is_active = m.is_active
+        existing.scan_ftp = m.scan_ftp
         db.commit()
         db.refresh(existing)
+        if m.scan_ftp:
+            _reset_ftp_consecutive_failures(db, existing.machine_no)
 
         fetch_result = None
         if m.auto_fetch_config and existing.ip_address:
@@ -404,6 +426,7 @@ def create_machine(m: MachineCreateSchema, db: Session = Depends(get_db)):
         share_folder_path=m.share_folder_path,
         polling_interval_sec=m.polling_interval_sec,
         is_active=m.is_active,
+        scan_ftp=m.scan_ftp,
         status="ONLINE"
     )
 
@@ -455,6 +478,8 @@ def update_machine(machine_no: str, upd: MachineUpdateSchema, db: Session = Depe
         setattr(m, k, v)
 
     db.commit()
+    if data.get("scan_ftp") is True:
+        _reset_ftp_consecutive_failures(db, m.machine_no)
     return {"status": "updated", "machine_no": m.machine_no}
 
 @router.delete("/{machine_no}")

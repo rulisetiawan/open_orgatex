@@ -1030,6 +1030,7 @@ def build_batch_context(
         "customer": str(b.get("customer") or "").strip(),
         # OrgaTEX Batch Metadata
         "batch_no": str(b.get("batch_no") or "").strip(),
+        "program_no": _to_float(b.get("program_no"), 1.0),
         "procedure_no": str(b.get("procedure_no") or b.get("recipe_name") or "").strip(),
         "note1": str(b.get("note1") or "").strip(),
         "color_rgb": color_rgb_val,

@@ -129,6 +129,11 @@ function ValueOrConfigInput({
   onFocus,
   machconfCatalog = [],
   simCtx = {},
+  machconfMachineNo = '',
+  machconfGroupName = '',
+  machineGroups = [],
+  simMachineOptions = [],
+  fetchMachineConfigCached,
   placeholder = 'Angka / teks / rumus',
   inputClassName = '',
   wrapperClassName = 'flex-1 min-w-[160px]',
@@ -136,7 +141,63 @@ function ValueOrConfigInput({
   const [mode, setMode] = useState(() => (isMachconfVarKey(value) ? 'machconf' : 'free'));
   const [open, setOpen] = useState(false);
   const [search, setSearch] = useState('');
+  const [changingSource, setChangingSource] = useState(false);
+  const [localMachineNo, setLocalMachineNo] = useState(() =>
+    isMachconfVarKey(value) ? machconfMachineNo : ''
+  );
+  const [localGroupName, setLocalGroupName] = useState(() =>
+    isMachconfVarKey(value) ? machconfGroupName : ''
+  );
+  const [localCatalog, setLocalCatalog] = useState([]);
+  const [localConfigVars, setLocalConfigVars] = useState({});
+  const [localLoading, setLocalLoading] = useState(false);
   const boxRef = useRef(null);
+
+  // Sync only when editing an existing formula that already has a MACHCONF key and localMachineNo is not yet chosen
+  useEffect(() => {
+    if (isMachconfVarKey(value) && !localMachineNo && machconfMachineNo) {
+      setLocalMachineNo(machconfMachineNo);
+      setLocalGroupName(machconfGroupName);
+    }
+  }, [value, machconfMachineNo, machconfGroupName, localMachineNo]);
+
+  const activeMachineNo = localMachineNo;
+  const activeGroupName = localGroupName;
+  const activeCatalog = localCatalog.length > 0 ? localCatalog : machconfCatalog;
+  const activeVars = Object.keys(localConfigVars).length > 0 ? localConfigVars : simCtx;
+
+  const handleSelectLocalMachine = async (mNo, gName = '') => {
+    setLocalMachineNo(mNo);
+    setLocalGroupName(gName);
+    setChangingSource(false);
+    if (!mNo || !fetchMachineConfigCached) return;
+    setLocalLoading(true);
+    try {
+      const data = await fetchMachineConfigCached(mNo);
+      if (data) {
+        setLocalCatalog(data.machconf_catalog || []);
+        setLocalConfigVars(data.config_vars || {});
+      }
+    } finally {
+      setLocalLoading(false);
+    }
+  };
+
+  const handleSelectLocalGroup = (gName) => {
+    const grp = (machineGroups || []).find((g) => g.group_name === gName);
+    if (!grp) return;
+    const rep =
+      (grp.machines || []).find((m) => m.has_machconf) ||
+      (grp.machines || [])[0];
+    if (rep?.machine_no) {
+      handleSelectLocalMachine(rep.machine_no, gName);
+    } else {
+      setLocalGroupName(gName);
+      setLocalMachineNo('');
+      setLocalCatalog([]);
+      setLocalConfigVars({});
+    }
+  };
 
   useEffect(() => {
     if (!open) return;
@@ -155,7 +216,7 @@ function ValueOrConfigInput({
       {
         title: 'Ringkasan Utama Mesin',
         items: MACHINE_NUMERIC_VARS.map((v) => {
-          const val = simCtx?.[v.key];
+          const val = activeVars?.[v.key];
           const meta =
             val !== undefined && val !== null && val !== ''
               ? `= ${val}${v.unit ? ` ${v.unit}` : ''}`
@@ -169,7 +230,7 @@ function ValueOrConfigInput({
       },
     ];
     const byGroup = new Map();
-    (machconfCatalog || []).forEach((item) => {
+    (activeCatalog || []).forEach((item) => {
       const g = item.group || 'MACHCONF.CNF';
       if (!byGroup.has(g)) byGroup.set(g, []);
       byGroup.get(g).push({
@@ -192,14 +253,14 @@ function ValueOrConfigInput({
         ),
       }))
       .filter((g) => g.items.length > 0);
-  }, [machconfCatalog, simCtx, search]);
+  }, [activeCatalog, activeVars, search]);
 
   const selectedLabel = useMemo(() => {
     const cur = String(value ?? '').trim();
     if (!cur) return '';
     const sumHit = MACHINE_NUMERIC_VARS.find((v) => v.key === cur);
     if (sumHit) {
-      const val = simCtx?.[sumHit.key];
+      const val = activeVars?.[sumHit.key];
       const valPart =
         val !== undefined && val !== null && val !== ''
           ? ` [= ${val}${sumHit.unit ? ` ${sumHit.unit}` : ''}]`
@@ -208,10 +269,10 @@ function ValueOrConfigInput({
             : '';
       return `${sumHit.label}${valPart}`;
     }
-    const mcHit = (machconfCatalog || []).find((it) => it.key === cur);
+    const mcHit = (activeCatalog || []).find((it) => it.key === cur);
     if (mcHit) return `${mcHit.label} [= ${mcHit.value}]`;
     return cur;
-  }, [value, machconfCatalog, simCtx]);
+  }, [value, activeCatalog, activeVars]);
 
   const handlePick = (varKey) => {
     onChange(varKey);
@@ -229,11 +290,10 @@ function ValueOrConfigInput({
             setMode('free');
             setOpen(false);
           }}
-          className={`px-1.5 py-0.5 rounded transition ${
-            mode === 'free'
-              ? 'bg-white dark:bg-slate-900 text-indigo-700 dark:text-indigo-300 shadow-sm'
-              : 'text-gray-500 hover:text-gray-800 dark:hover:text-gray-200'
-          }`}
+          className={`px-1.5 py-0.5 rounded transition ${mode === 'free'
+            ? 'bg-white dark:bg-slate-900 text-indigo-700 dark:text-indigo-300 shadow-sm'
+            : 'text-gray-500 hover:text-gray-800 dark:hover:text-gray-200'
+            }`}
           title="Ketik angka, teks, atau rumus secara bebas"
         >
           Bebas
@@ -244,11 +304,10 @@ function ValueOrConfigInput({
             setMode('machconf');
             setOpen(true);
           }}
-          className={`px-1.5 py-0.5 rounded transition ${
-            mode === 'machconf'
-              ? 'bg-emerald-600 text-white shadow-sm'
-              : 'text-gray-500 hover:text-emerald-700 dark:hover:text-emerald-300'
-          }`}
+          className={`px-1.5 py-0.5 rounded transition ${mode === 'machconf'
+            ? 'bg-emerald-600 text-white shadow-sm'
+            : 'text-gray-500 hover:text-emerald-700 dark:hover:text-emerald-300'
+            }`}
           title="Pilih parameter langsung dari MACHCONF.CNF mesin"
         >
           MACHCONF
@@ -269,51 +328,139 @@ function ValueOrConfigInput({
           <button
             type="button"
             onClick={() => setOpen((prev) => !prev)}
-            className="w-full flex items-center justify-between gap-1 text-left text-xs font-semibold rounded border border-emerald-400 dark:border-emerald-700 bg-emerald-50/70 dark:bg-emerald-950/40 px-2 py-1 text-emerald-900 dark:text-emerald-200 hover:bg-emerald-100/70 transition"
+            className="w-full flex items-center justify-between gap-1.5 text-left text-xs font-semibold rounded border border-emerald-400 dark:border-emerald-700 bg-emerald-50/70 dark:bg-emerald-950/40 px-2 py-1 text-emerald-900 dark:text-emerald-200 hover:bg-emerald-100/70 transition"
           >
-            <span className="truncate">{selectedLabel || '-- Pilih Parameter MACHCONF --'}</span>
+            <span className="flex items-center gap-1.5 min-w-0">
+              {activeMachineNo && (
+                <span className="shrink-0 px-1.5 py-0.5 rounded bg-emerald-600 text-white text-[10px] font-mono font-bold">
+                  {activeGroupName ? `${activeGroupName} · ${activeMachineNo}` : activeMachineNo}
+                </span>
+              )}
+              <span className="truncate">{selectedLabel || '-- Pilih Parameter MACHCONF --'}</span>
+            </span>
             <ChevronDown className={`h-3.5 w-3.5 shrink-0 transition-transform ${open ? 'rotate-180' : ''}`} />
           </button>
           {open && (
             <div className="absolute right-0 z-50 mt-1 w-80 sm:w-96 rounded-lg border border-stroke dark:border-strokedark bg-white dark:bg-boxdark shadow-xl text-xs overflow-hidden">
-              <div className="p-1.5 border-b border-stroke dark:border-strokedark bg-gray-50 dark:bg-slate-900">
-                <input
-                  type="text"
-                  autoFocus
-                  value={search}
-                  onChange={(e) => setSearch(e.target.value)}
-                  placeholder={`Cari parameter MACHCONF (${(machconfCatalog?.length || 0) + MACHINE_NUMERIC_VARS.length})...`}
-                  className="w-full text-xs rounded border border-stroke dark:border-gray-700 bg-white dark:bg-slate-800 px-2 py-1 text-black dark:text-white outline-none focus:border-emerald-500"
-                />
-              </div>
-              <div className="max-h-64 overflow-y-auto py-1">
-                {groupedCatalog.length === 0 ? (
-                  <div className="px-3 py-2 text-gray-500 text-[11px]">Tidak ada parameter cocok.</div>
-                ) : (
-                  groupedCatalog.map((grp) => (
-                    <div key={grp.title}>
-                      <div className="px-2.5 py-1 text-[10px] font-bold uppercase tracking-wider text-emerald-700 dark:text-emerald-400 bg-emerald-50/80 dark:bg-emerald-950/50 sticky top-0">
-                        {grp.title} ({grp.items.length})
-                      </div>
-                      {grp.items.map((it) => (
-                        <button
-                          key={it.key}
-                          type="button"
-                          onClick={() => handlePick(it.key)}
-                          className={`w-full text-left px-2.5 py-1.5 flex items-center justify-between gap-2 hover:bg-emerald-50 dark:hover:bg-emerald-950/40 ${
-                            String(value ?? '').trim() === it.key
-                              ? 'bg-emerald-100/80 dark:bg-emerald-950/70 font-bold'
-                              : ''
-                          }`}
-                        >
-                          <span className="text-black dark:text-white truncate">{it.label}</span>
-                          <span className="text-[10px] font-mono text-gray-500 shrink-0">{it.meta}</span>
-                        </button>
-                      ))}
+              {(!activeMachineNo || changingSource) ? (
+                <div className="p-3 space-y-2.5 bg-amber-50/70 dark:bg-amber-950/30">
+                  <div className="flex items-start justify-between gap-2">
+                    <div className="text-[11px] font-bold text-amber-800 dark:text-amber-300">
+                      Pilih Mesin atau Grup Mesin terlebih dahulu agar parameter MACHCONF sesuai:
                     </div>
-                  ))
-                )}
-              </div>
+                    {activeMachineNo && changingSource && (
+                      <button
+                        type="button"
+                        onClick={() => setChangingSource(false)}
+                        className="text-[10px] font-bold text-gray-500 hover:text-black dark:hover:text-white shrink-0"
+                      >
+                        Batal
+                      </button>
+                    )}
+                  </div>
+                  <div>
+                    <label className="block text-[10px] font-bold text-gray-600 dark:text-gray-300 mb-1">
+                      Pilih Mesin Spesifik:
+                    </label>
+                    <select
+                      value={activeMachineNo}
+                      onChange={(e) => {
+                        const mNo = e.target.value;
+                        if (mNo) {
+                          const opt = simMachineOptions.find((m) => m.no === mNo);
+                          handleSelectLocalMachine(mNo, opt?.group_name || '');
+                        }
+                      }}
+                      className="w-full text-xs font-bold rounded border border-emerald-400 dark:border-emerald-700 bg-white dark:bg-slate-900 px-2 py-1.5 text-black dark:text-white outline-none"
+                    >
+                      <option value="">-- Pilih Mesin --</option>
+                      {simMachineOptions.map((m) => (
+                        <option key={m.no} value={m.no}>
+                          {m.label}{m.has_machconf ? ' ✓' : ''}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                  {machineGroups.length > 0 && (
+                    <div>
+                      <label className="block text-[10px] font-bold text-gray-600 dark:text-gray-300 mb-1">
+                        Atau Pilih Berdasarkan Grup Mesin:
+                      </label>
+                      <select
+                        value={activeGroupName}
+                        onChange={(e) => {
+                          const gName = e.target.value;
+                          if (gName) handleSelectLocalGroup(gName);
+                        }}
+                        className="w-full text-xs font-bold rounded border border-indigo-300 dark:border-indigo-700 bg-white dark:bg-slate-900 px-2 py-1.5 text-black dark:text-white outline-none"
+                      >
+                        <option value="">-- Pilih Grup Mesin --</option>
+                        {machineGroups.map((g) => (
+                          <option key={g.group_name} value={g.group_name}>
+                            {g.group_name} ({g.machine_count} mesin)
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+                  )}
+                </div>
+              ) : (
+                <>
+                  <div className="px-2.5 py-1.5 border-b border-stroke dark:border-strokedark bg-emerald-50/70 dark:bg-emerald-950/30 flex items-center justify-between gap-2">
+                    <span className="text-[10px] font-bold text-emerald-800 dark:text-emerald-300 truncate">
+                      {localLoading
+                        ? `Memuat ${activeMachineNo}...`
+                        : activeGroupName
+                          ? `Grup: ${activeGroupName} (${activeMachineNo})`
+                          : `Mesin: ${activeMachineNo}`}
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => setChangingSource(true)}
+                      className="text-[10px] font-bold text-indigo-600 dark:text-indigo-400 hover:underline shrink-0"
+                    >
+                      Ganti Mesin/Grup
+                    </button>
+                  </div>
+                  <div className="p-1.5 border-b border-stroke dark:border-strokedark bg-gray-50 dark:bg-slate-900">
+                    <input
+                      type="text"
+                      autoFocus
+                      value={search}
+                      onChange={(e) => setSearch(e.target.value)}
+                      placeholder={`Cari parameter MACHCONF (${(activeCatalog?.length || 0) + MACHINE_NUMERIC_VARS.length})...`}
+                      className="w-full text-xs rounded border border-stroke dark:border-gray-700 bg-white dark:bg-slate-800 px-2 py-1 text-black dark:text-white outline-none focus:border-emerald-500"
+                    />
+                  </div>
+                  <div className="max-h-64 overflow-y-auto py-1">
+                    {groupedCatalog.length === 0 ? (
+                      <div className="px-3 py-2 text-gray-500 text-[11px]">Tidak ada parameter cocok.</div>
+                    ) : (
+                      groupedCatalog.map((grp) => (
+                        <div key={grp.title}>
+                          <div className="px-2.5 py-1 text-[10px] font-bold uppercase tracking-wider text-emerald-700 dark:text-emerald-400 bg-emerald-50/80 dark:bg-emerald-950/50 sticky top-0">
+                            {grp.title} ({grp.items.length})
+                          </div>
+                          {grp.items.map((it) => (
+                            <button
+                              key={it.key}
+                              type="button"
+                              onClick={() => handlePick(it.key)}
+                              className={`w-full text-left px-2.5 py-1.5 flex items-center justify-between gap-2 hover:bg-emerald-50 dark:hover:bg-emerald-950/40 ${String(value ?? '').trim() === it.key
+                                ? 'bg-emerald-100/80 dark:bg-emerald-950/70 font-bold'
+                                : ''
+                                }`}
+                            >
+                              <span className="text-black dark:text-white truncate">{it.label}</span>
+                              <span className="text-[10px] font-mono text-gray-500 shrink-0">{it.meta}</span>
+                            </button>
+                          ))}
+                        </div>
+                      ))
+                    )}
+                  </div>
+                </>
+              )}
             </div>
           )}
         </div>
@@ -360,10 +507,10 @@ function FunctionAutocomplete({
     const q = query.trim().toLowerCase();
     const list = q
       ? options.filter((fn) => {
-          const code = `f${fn.id}`.toLowerCase();
-          const name = String(fn.name || '').toLowerCase();
-          return code.includes(q) || String(fn.id).includes(q) || name.includes(q);
-        })
+        const code = `f${fn.id}`.toLowerCase();
+        const name = String(fn.name || '').toLowerCase();
+        return code.includes(q) || String(fn.id).includes(q) || name.includes(q);
+      })
       : options;
     return list;
   }, [options, query]);
@@ -418,11 +565,10 @@ function FunctionAutocomplete({
         key={fn.id}
         type="button"
         onClick={() => pickItem(String(fn.id))}
-        className={`w-full text-left px-2.5 py-1.5 flex items-center justify-between gap-2 text-[11px] hover:bg-indigo-50 dark:hover:bg-indigo-950/40 ${
-          isActive || isHl
-            ? 'bg-indigo-100/80 dark:bg-indigo-950/70 font-bold text-indigo-900 dark:text-indigo-200'
-            : 'text-black dark:text-white'
-        }`}
+        className={`w-full text-left px-2.5 py-1.5 flex items-center justify-between gap-2 text-[11px] hover:bg-indigo-50 dark:hover:bg-indigo-950/40 ${isActive || isHl
+          ? 'bg-indigo-100/80 dark:bg-indigo-950/70 font-bold text-indigo-900 dark:text-indigo-200'
+          : 'text-black dark:text-white'
+          }`}
       >
         <span className="truncate">
           <span className="font-mono font-bold text-indigo-600 dark:text-indigo-400">F{fn.id}</span> · {fn.name}
@@ -468,11 +614,10 @@ function FunctionAutocomplete({
             <button
               type="button"
               onClick={() => pickItem('')}
-              className={`w-full text-left px-2.5 py-1.5 flex items-center justify-between gap-2 text-[11px] hover:bg-indigo-50 dark:hover:bg-indigo-950/40 ${
-                highlightIdx === 0 || !value
-                  ? 'bg-indigo-50/80 dark:bg-indigo-950/50 font-bold text-indigo-700 dark:text-indigo-300'
-                  : 'text-gray-700 dark:text-gray-200'
-              }`}
+              className={`w-full text-left px-2.5 py-1.5 flex items-center justify-between gap-2 text-[11px] hover:bg-indigo-50 dark:hover:bg-indigo-950/40 ${highlightIdx === 0 || !value
+                ? 'bg-indigo-50/80 dark:bg-indigo-950/50 font-bold text-indigo-700 dark:text-indigo-300'
+                : 'text-gray-700 dark:text-gray-200'
+                }`}
             >
               <span>Umum / Bebas</span>
               <span className="text-[10px] text-gray-400">Default</span>
@@ -565,8 +710,9 @@ export default function FormulaEditorModal({
   // Active math input target for chip insertion
   const [activeMathTarget, setActiveMathTarget] = useState(null); // e.g. { kind: 'math', key: 'expression' }
 
-  // Live simulator context
-  const [simMachineNo, setSimMachineNo] = useState('DONPRO');
+  // Live simulator & MACHCONF source context
+  const [simMachineNo, setSimMachineNo] = useState('');
+  const [machconfGroupName, setMachconfGroupName] = useState('');
   const [loadingSimMachine, setLoadingSimMachine] = useState(false);
   const [machconfCatalog, setMachconfCatalog] = useState([]);
   const [machineTcFunctions, setMachineTcFunctions] = useState({});
@@ -597,7 +743,22 @@ export default function FormulaEditorModal({
     article: 'CM 30S RIB 100% Cotton',
     color_name: 'UNGU TUA',
     color_code: '1650159',
+    color_hex: '#800080',
     customer: 'PT. SMM JETFLOW',
+    batch_no: 'DL-2026-001',
+    program_no: 1,
+    procedure_no: 'SCOURING BLEACHING',
+    note1: '',
+    import_state: 0,
+    type_of_procedure_no: 1,
+    process_type_1: 1,
+    process_type_2: 1,
+    parameter_11: 2,
+    parameter_15: 0,
+    parameter_16: 0,
+    parameter_17: 0,
+    parameter_18: 0,
+    parameter_20: 6,
   });
 
   const simMachineOptions = useMemo(() => {
@@ -606,21 +767,46 @@ export default function FormulaEditorModal({
     (machineGroups || []).forEach((g) => {
       (g.machines || []).forEach((m) => {
         const no = String(m.machine_no || '').toUpperCase();
-        if (no && no.includes('DONPRO') && !seen.has(no)) {
+        if (no && !seen.has(no)) {
           seen.add(no);
-          list.push({ no, label: `${no} (${g.group_name})` });
+          list.push({
+            no,
+            group_name: g.group_name,
+            has_machconf: Boolean(m.has_machconf),
+            label: `${no} (${g.group_name})`,
+          });
         }
       });
     });
-    if (!seen.has('DONPRO')) {
-      list.push({ no: 'DONPRO', label: 'DONPRO (Bagian DONPRO)' });
-    }
     return list;
   }, [machineGroups]);
 
-  const handleLoadSimMachineConfig = async (machNo) => {
+  const machineConfigCacheRef = useRef({});
+
+  const fetchMachineConfigCached = async (machNo) => {
+    if (!machNo) return null;
+    if (machineConfigCacheRef.current[machNo]) {
+      return machineConfigCacheRef.current[machNo];
+    }
+    try {
+      const res = await api.get(`/formulas/machine-config/${encodeURIComponent(machNo)}`);
+      const data = res?.data || null;
+      if (data) {
+        machineConfigCacheRef.current[machNo] = data;
+      }
+      return data;
+    } catch {
+      return null;
+    }
+  };
+
+  const handleLoadSimMachineConfig = async (machNo, groupLabel = '') => {
     setSimMachineNo(machNo);
-    if (!machNo) return;
+    setMachconfGroupName(groupLabel);
+    if (!machNo) {
+      setMachconfCatalog([]);
+      return;
+    }
     setLoadingSimMachine(true);
     try {
       const res = await api.get(`/formulas/machine-config/${encodeURIComponent(machNo)}`);
@@ -628,7 +814,7 @@ export default function FormulaEditorModal({
       const cat = res?.data?.machconf_catalog || [];
       const tcFns = res?.data?.typeconf?.functions || {};
       const tcParams = res?.data?.typeconf?.parameters || {};
-      if (cat.length > 0) setMachconfCatalog(cat);
+      setMachconfCatalog(cat);
       if (Object.keys(tcFns).length > 0) setMachineTcFunctions(tcFns);
       if (Object.keys(tcParams).length > 0) setMachineTcParameters(tcParams);
       if (Object.keys(cv).length > 0) {
@@ -641,14 +827,55 @@ export default function FormulaEditorModal({
     }
   };
 
-  // Auto-load full MACHCONF & TYPECONF catalog when modal opens or selected machine changes
+  const handleSelectMachconfMachine = (machNo) => {
+    const opt = simMachineOptions.find((m) => m.no === machNo);
+    handleLoadSimMachineConfig(machNo, opt?.group_name || '');
+    if (machNo && !applyAllGroups && !selectedMachines.includes(machNo)) {
+      setSelectedMachines((prev) => [...prev, machNo]);
+    }
+  };
+
+  const handleSelectMachconfGroup = (groupName) => {
+    const grp = (machineGroups || []).find((g) => g.group_name === groupName);
+    if (!grp) return;
+    const rep =
+      (grp.machines || []).find((m) => m.has_machconf) ||
+      (grp.machines || [])[0];
+    if (rep?.machine_no) {
+      handleLoadSimMachineConfig(rep.machine_no, groupName);
+    } else {
+      setMachconfGroupName(groupName);
+      setSimMachineNo('');
+      setMachconfCatalog([]);
+    }
+    if (!applyAllGroups && !selectedGroups.includes(groupName)) {
+      setSelectedGroups((prev) => [...prev, groupName]);
+    }
+  };
+
+  // Auto-load MACHCONF & TYPECONF catalog only when editing an existing formula that already targets a machine or group
   useEffect(() => {
     if (!isOpen) return;
-    const defaultMach = selectedMachines?.[0] || simMachineOptions?.[0]?.no || 'DONPRO';
-    if (!defaultMach) return;
-    setSimMachineNo(defaultMach);
+    const explicitMach = selectedMachines?.[0] || '';
+    const explicitGroup = selectedGroups?.[0] || '';
+    let targetMach = explicitMach;
+    let targetGroup = '';
+    if (!targetMach && explicitGroup) {
+      const grp = (machineGroups || []).find((g) => g.group_name === explicitGroup);
+      const rep = (grp?.machines || []).find((m) => m.has_machconf) || (grp?.machines || [])[0];
+      targetMach = rep?.machine_no || '';
+      targetGroup = explicitGroup;
+    }
+    if (!targetMach) {
+      setSimMachineNo('');
+      setMachconfGroupName('');
+      setMachconfCatalog([]);
+      return;
+    }
+    setSimMachineNo(targetMach);
+    setMachconfGroupName(targetGroup);
     api
-      .get(`/formulas/machine-config/${encodeURIComponent(defaultMach)}`)
+      .get(`/formulas/machine-config/${encodeURIComponent(targetMach)}`)
       .then((res) => {
         const cat = res?.data?.machconf_catalog || [];
         const cv = res?.data?.config_vars || {};
@@ -661,13 +888,14 @@ export default function FormulaEditorModal({
           setSimCtx((prev) => ({ ...prev, ...cv }));
         }
       })
-      .catch(() => {});
-  }, [isOpen, selectedMachines, simMachineOptions]);
+      .catch(() => { });
+  }, [isOpen, selectedMachines, selectedGroups, machineGroups]);
 
   const [saving, setSaving] = useState(false);
   const [showAdvanced, setShowAdvanced] = useState(false);
   const [showChipBar, setShowChipBar] = useState(false);
   const [showExtraSim, setShowExtraSim] = useState(false);
+  const [showSimulatorModal, setShowSimulatorModal] = useState(false);
 
   const mergedTcFunctions = useMemo(
     () => (machineTcFunctions && Object.keys(machineTcFunctions).length > 0 ? machineTcFunctions : ALL_TC_FUNCTIONS),
@@ -725,14 +953,14 @@ export default function FormulaEditorModal({
       const initOuts =
         Array.isArray(initialFormula.outputs) && initialFormula.outputs.length > 0
           ? initialFormula.outputs.map((o) => ({
-              ...o,
-              target_function_id: o.target_function_id ?? fallbackFnId,
-              target_function_name: o.target_function_name ?? fallbackFnName,
-            }))
+            ...o,
+            target_function_id: o.target_function_id ?? fallbackFnId,
+            target_function_name: o.target_function_name ?? fallbackFnName,
+          }))
           : [
-              { key: 'p1', label: 'Parameter 1', unit: '', decimal_places: 1, min_value: null, max_value: null, default_fallback: 0, default_param_slot: 1, target_function_id: fallbackFnId, target_function_name: fallbackFnName },
-              { key: 'p2', label: 'Parameter 2', unit: '', decimal_places: 1, min_value: null, max_value: null, default_fallback: 0, default_param_slot: 2, target_function_id: fallbackFnId, target_function_name: fallbackFnName },
-            ];
+            { key: 'p1', label: 'Parameter 1', unit: '', decimal_places: 1, min_value: null, max_value: null, default_fallback: 0, default_param_slot: 1, target_function_id: fallbackFnId, target_function_name: fallbackFnName },
+            { key: 'p2', label: 'Parameter 2', unit: '', decimal_places: 1, min_value: null, max_value: null, default_fallback: 0, default_param_slot: 2, target_function_id: fallbackFnId, target_function_name: fallbackFnName },
+          ];
       setName(initialFormula.name || '');
       setCode(isTemplateSeed ? '' : initialFormula.code || '');
       setDescription(initialFormula.description || '');
@@ -751,7 +979,7 @@ export default function FormulaEditorModal({
       setSelectedGroups(Array.isArray(initialFormula.machine_groups) ? [...initialFormula.machine_groups] : []);
       setSelectedMachines(
         isTemplateSeed
-          ? ['DONPRO']
+          ? []
           : Array.isArray(initialFormula.machine_nos)
             ? [...initialFormula.machine_nos]
             : []
@@ -777,7 +1005,7 @@ export default function FormulaEditorModal({
       setDefinition(getDefaultDefinition('MATH', 'SINGLE', defOuts));
       setApplyAllGroups(false);
       setSelectedGroups([]);
-      setSelectedMachines(['DONPRO']);
+      setSelectedMachines([]);
     }
   }, [isOpen, initialFormula, isTemplateSeed]);
 
@@ -964,13 +1192,13 @@ export default function FormulaEditorModal({
           target_function_name: fnObj?.name || null,
           ...(tcP
             ? {
-                default_param_slot: tcP.slot,
-                label: tcP.name,
-                unit: tcP.unit,
-                min_value: tcP.min,
-                max_value: tcP.max !== undefined ? Math.round(tcP.max) : null,
-                default_fallback: tcP.defaultVal,
-              }
+              default_param_slot: tcP.slot,
+              label: tcP.name,
+              unit: tcP.unit,
+              min_value: tcP.min,
+              max_value: tcP.max !== undefined ? Math.round(tcP.max) : null,
+              default_fallback: tcP.defaultVal,
+            }
             : {}),
         };
       })
@@ -989,12 +1217,12 @@ export default function FormulaEditorModal({
           default_param_slot: slot,
           ...(tcP
             ? {
-                label: tcP.name,
-                unit: tcP.unit,
-                min_value: tcP.min,
-                max_value: tcP.max !== undefined ? Math.round(tcP.max) : null,
-                default_fallback: tcP.defaultVal,
-              }
+              label: tcP.name,
+              unit: tcP.unit,
+              min_value: tcP.min,
+              max_value: tcP.max !== undefined ? Math.round(tcP.max) : null,
+              default_fallback: tcP.defaultVal,
+            }
             : {}),
         };
       })
@@ -1064,6 +1292,11 @@ export default function FormulaEditorModal({
           onChange={onChange}
           machconfCatalog={machconfCatalog}
           simCtx={simCtx}
+          machconfMachineNo={simMachineNo}
+          machconfGroupName={machconfGroupName}
+          machineGroups={machineGroups}
+          simMachineOptions={simMachineOptions}
+          fetchMachineConfigCached={fetchMachineConfigCached}
           placeholder="Angka / teks"
           wrapperClassName="flex-1 min-w-[160px]"
           inputClassName="text-xs font-mono rounded border border-stroke dark:border-gray-700 bg-white dark:bg-slate-900 px-2 py-1.5 text-black dark:text-white outline-none focus:border-primary"
@@ -1133,6 +1366,11 @@ export default function FormulaEditorModal({
               onChange={(v) => onSingleChange(v)}
               machconfCatalog={machconfCatalog}
               simCtx={simCtx}
+              machconfMachineNo={simMachineNo}
+              machconfGroupName={machconfGroupName}
+              machineGroups={machineGroups}
+              simMachineOptions={simMachineOptions}
+              fetchMachineConfigCached={fetchMachineConfigCached}
               placeholder="Angka, teks, atau rumus"
               wrapperClassName="flex-1 min-w-[180px]"
               inputClassName="text-xs font-mono font-bold rounded border border-indigo-300 dark:border-indigo-700 bg-white dark:bg-slate-900 px-2.5 py-1.5 text-black dark:text-white outline-none focus:border-primary"
@@ -1182,15 +1420,15 @@ export default function FormulaEditorModal({
               >
                 {outParams.length > 0
                   ? outParams.map((tp) => (
-                      <option key={tp.slot} value={tp.slot}>
-                        P{tp.slot}: {tp.name}
-                      </option>
-                    ))
+                    <option key={tp.slot} value={tp.slot}>
+                      P{tp.slot}: {tp.name}
+                    </option>
+                  ))
                   : [1, 2, 3, 4, 5, 6].map((s) => (
-                      <option key={s} value={s}>
-                        P{s}: {o.label}
-                      </option>
-                    ))}
+                    <option key={s} value={s}>
+                      P{s}: {o.label}
+                    </option>
+                  ))}
               </select>
               {choices.length > 0 && (
                 <select
@@ -1214,6 +1452,11 @@ export default function FormulaEditorModal({
                 onChange={(v) => onMultiChange(o.key, v)}
                 machconfCatalog={machconfCatalog}
                 simCtx={simCtx}
+                machconfMachineNo={simMachineNo}
+                machconfGroupName={machconfGroupName}
+                machineGroups={machineGroups}
+                simMachineOptions={simMachineOptions}
+                fetchMachineConfigCached={fetchMachineConfigCached}
                 placeholder="Angka / teks / rumus"
                 wrapperClassName="flex-1 min-w-[170px]"
                 inputClassName="text-xs font-mono font-bold rounded border border-indigo-300 dark:border-indigo-700 bg-white dark:bg-slate-900 px-2 py-1 text-black dark:text-white outline-none focus:border-primary"
@@ -1318,935 +1561,981 @@ export default function FormulaEditorModal({
     >
       <div
         onClick={(e) => e.stopPropagation()}
-        className="w-full max-w-6xl h-[92vh] rounded-xl border border-stroke dark:border-strokedark bg-white dark:bg-boxdark shadow-2xl flex flex-col overflow-hidden"
+        className="w-full max-w-[96vw] xl:max-w-7xl h-[94vh] rounded-xl border border-stroke dark:border-strokedark bg-white dark:bg-boxdark shadow-2xl flex flex-col overflow-hidden"
       >
         {/* TOP HEADER */}
-        <div className="flex items-center justify-between px-5 py-3.5 border-b border-stroke dark:border-strokedark bg-gray-50/80 dark:bg-meta-4/30">
-          <div className="flex items-center gap-2.5">
-            <div className="h-9 w-9 rounded-lg bg-primary text-white flex items-center justify-center shadow-xs">
-              <Calculator className="h-5 w-5" />
+        <div className="flex items-center justify-between gap-3 px-5 py-3 border-b border-stroke dark:border-strokedark bg-gray-50/80 dark:bg-meta-4/30">
+          <div className="flex items-center gap-2.5 min-w-0">
+            <div className="h-8 w-8 rounded-lg bg-primary text-white flex items-center justify-center shadow-xs shrink-0">
+              <Calculator className="h-4 w-4" />
             </div>
-            <div>
-              <h2 className="text-sm font-bold text-black dark:text-white">
+            <div className="flex items-center gap-2 flex-wrap min-w-0">
+              <h2 className="text-sm font-bold text-black dark:text-white truncate">
                 {isEditing ? `Edit Formula: ${initialFormula.code}` : 'Buat Formula Baru'}
               </h2>
             </div>
           </div>
-          <button
-            type="button"
-            onClick={onClose}
-            className="p-1.5 rounded-lg text-gray-400 hover:text-black dark:hover:text-white hover:bg-gray-100 dark:hover:bg-meta-4"
-          >
-            <X className="h-5 w-5" />
-          </button>
+          <div className="flex items-center gap-2">
+            <button
+              type="button"
+              onClick={() => setShowSimulatorModal(true)}
+              className={`flex items-center gap-2 px-3.5 py-1.5 rounded-lg text-xs font-bold border transition shadow-xs ${simResult.ok
+                ? 'bg-emerald-50 dark:bg-emerald-950/40 text-emerald-700 dark:text-emerald-300 border-emerald-300 dark:border-emerald-700 hover:bg-emerald-100 dark:hover:bg-emerald-950/70'
+                : 'bg-rose-50 dark:bg-rose-950/40 text-rose-700 dark:text-rose-300 border-rose-300 dark:border-rose-700 hover:bg-rose-100'
+                }`}
+              title="Buka Simulator Uji Coba Instan"
+            >
+              <Play className="h-3.5 w-3.5" />
+              <span>Simulator Uji Coba</span>
+              <span className="px-1.5 py-0.5 rounded bg-white/80 dark:bg-slate-900/80 font-mono text-[11px]">
+                {simResult.ok
+                  ? outputMode === 'SINGLE'
+                    ? `${simResult.value}${unit ? ` ${unit}` : ''}`
+                    : `${Object.keys(simResult.values || {}).length} Param`
+                  : 'Error'}
+              </span>
+            </button>
+            <button
+              type="button"
+              onClick={onClose}
+              className="p-1.5 rounded-lg text-gray-400 hover:text-black dark:hover:text-white hover:bg-gray-100 dark:hover:bg-meta-4"
+            >
+              <X className="h-5 w-5" />
+            </button>
+          </div>
         </div>
 
-        {/* MAIN 2-COLUMN BODY */}
-        <div className="flex-1 overflow-hidden grid grid-cols-1 lg:grid-cols-12">
-          {/* LEFT: VISUAL BUILDER (8 cols) */}
-          <div className="lg:col-span-8 overflow-y-auto p-4 sm:p-5 space-y-3.5 border-r border-stroke dark:border-strokedark">
-            {/* 1. NAMA FORMULA + TOMBOL PENGATURAN LANJUTAN */}
-            <div className="flex flex-col sm:flex-row sm:items-end gap-2">
-              <div className="flex-1">
-                <label className="block text-[11px] font-bold text-gray-700 dark:text-gray-300 mb-1">
-                  Nama Formula *
-                </label>
-                <input
-                  type="text"
-                  value={name}
-                  onChange={(e) => setName(e.target.value)}
-                  placeholder="Contoh: Volume Air Otomatis / Suhu Jenis Kain"
-                  className="w-full text-xs font-bold rounded-lg border border-stroke dark:border-gray-700 bg-white dark:bg-slate-900 px-3 py-2 text-black dark:text-white outline-none focus:border-primary"
-                />
-              </div>
-              <button
-                type="button"
-                onClick={() => setShowAdvanced((v) => !v)}
-                className={`shrink-0 inline-flex items-center gap-1.5 px-3 py-2 rounded-lg border text-xs font-bold transition ${
-                  showAdvanced
-                    ? 'border-indigo-400 bg-indigo-50 dark:bg-indigo-950/40 text-indigo-700 dark:text-indigo-300'
-                    : 'border-stroke dark:border-gray-700 bg-gray-50 dark:bg-slate-900 text-gray-600 dark:text-gray-300 hover:border-primary'
-                }`}
-              >
-                <Sliders className="h-3.5 w-3.5" />
-                <span>Pengaturan Lanjutan</span>
-                <ChevronDown className={`h-3.5 w-3.5 transition-transform ${showAdvanced ? 'rotate-180' : ''}`} />
-              </button>
+        {/* FULL-WIDTH VISUAL BUILDER BODY */}
+        <div className="flex-1 overflow-y-auto p-3 sm:p-4 space-y-2.5">
+          {/* 1. NAMA FORMULA + TOMBOL PENGATURAN LANJUTAN */}
+          <div className="flex flex-col sm:flex-row sm:items-end gap-2">
+            <div className="flex-1">
+              <label className="block text-[10px] font-bold text-gray-700 dark:text-gray-300 mb-0.5">
+                Nama Formula *
+              </label>
+              <input
+                type="text"
+                value={name}
+                onChange={(e) => setName(e.target.value)}
+                placeholder="Contoh: Volume Air Otomatis / Suhu Jenis Kain"
+                className="w-full text-xs font-bold rounded-md border border-stroke dark:border-gray-700 bg-white dark:bg-slate-900 px-2.5 py-1.5 text-black dark:text-white outline-none focus:border-primary"
+              />
             </div>
+            <button
+              type="button"
+              onClick={() => setShowAdvanced((v) => !v)}
+              className={`shrink-0 inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-md border text-[11px] font-bold transition ${showAdvanced
+                ? 'border-indigo-400 bg-indigo-50 dark:bg-indigo-950/40 text-indigo-700 dark:text-indigo-300'
+                : 'border-stroke dark:border-gray-700 bg-gray-50 dark:bg-slate-900 text-gray-600 dark:text-gray-300 hover:border-primary'
+                }`}
+            >
+              <Sliders className="h-3 w-3" />
+              <span>Pengaturan Lanjutan</span>
+              <ChevronDown className={`h-3 w-3 transition-transform ${showAdvanced ? 'rotate-180' : ''}`} />
+            </button>
+          </div>
 
-            {/* PENGATURAN LANJUTAN (COLLAPSIBLE — KODE, MODE OUTPUT, BATAS MIN/MAKS, FALLBACK) */}
-            {showAdvanced && (
-              <div className="p-3 rounded-lg border border-indigo-200 dark:border-indigo-800/60 bg-indigo-50/30 dark:bg-indigo-950/15 space-y-3">
-                <div className="grid grid-cols-1 sm:grid-cols-12 gap-2.5 items-end">
-                  <div className="sm:col-span-4">
-                    <label className="block text-[10px] font-bold text-gray-500 mb-0.5">Kode (Opsional)</label>
-                    <input
-                      type="text"
-                      value={code}
-                      onChange={(e) => setCode(e.target.value.toUpperCase())}
-                      placeholder="Auto (FX-...)"
-                      className="w-full text-xs font-mono font-bold rounded border border-stroke dark:border-gray-700 bg-white dark:bg-slate-900 px-2 py-1 text-black dark:text-white outline-none focus:border-primary"
-                    />
-                  </div>
-                  <div className="sm:col-span-8 flex items-center justify-between gap-2">
-                    <span className="text-[11px] font-bold text-gray-600 dark:text-gray-300">Mode Output:</span>
-                    <div className="flex rounded-lg overflow-hidden border border-indigo-300 dark:border-indigo-700 text-[11px] font-bold">
-                      <button
-                        type="button"
-                        onClick={() => handleSwitchOutputMode('SINGLE')}
-                        className={`px-2.5 py-1 transition ${
-                          outputMode === 'SINGLE'
-                            ? 'bg-indigo-600 text-white'
-                            : 'bg-white dark:bg-slate-900 text-gray-600 dark:text-gray-300'
+          {/* PENGATURAN LANJUTAN (COLLAPSIBLE — KODE, MODE OUTPUT, BATAS MIN/MAKS, FALLBACK) */}
+          {showAdvanced && (
+            <div className="p-3 rounded-lg border border-indigo-200 dark:border-indigo-800/60 bg-indigo-50/30 dark:bg-indigo-950/15 space-y-3">
+              <div className="grid grid-cols-1 sm:grid-cols-12 gap-2.5 items-end">
+                <div className="sm:col-span-4">
+                  <label className="block text-[10px] font-bold text-gray-500 mb-0.5">Kode (Opsional)</label>
+                  <input
+                    type="text"
+                    value={code}
+                    onChange={(e) => setCode(e.target.value.toUpperCase())}
+                    placeholder="Auto (FX-...)"
+                    className="w-full text-xs font-mono font-bold rounded border border-stroke dark:border-gray-700 bg-white dark:bg-slate-900 px-2 py-1 text-black dark:text-white outline-none focus:border-primary"
+                  />
+                </div>
+                <div className="sm:col-span-8 flex items-center justify-between gap-2">
+                  <span className="text-[11px] font-bold text-gray-600 dark:text-gray-300">Mode Output:</span>
+                  <div className="flex rounded-lg overflow-hidden border border-indigo-300 dark:border-indigo-700 text-[11px] font-bold">
+                    <button
+                      type="button"
+                      onClick={() => handleSwitchOutputMode('SINGLE')}
+                      className={`px-2.5 py-1 transition ${outputMode === 'SINGLE'
+                        ? 'bg-indigo-600 text-white'
+                        : 'bg-white dark:bg-slate-900 text-gray-600 dark:text-gray-300'
                         }`}
-                      >
-                        1 Parameter
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => handleSwitchOutputMode('MULTI')}
-                        className={`px-2.5 py-1 transition ${
-                          outputMode === 'MULTI'
-                            ? 'bg-indigo-600 text-white'
-                            : 'bg-white dark:bg-slate-900 text-gray-600 dark:text-gray-300'
+                    >
+                      1 Parameter
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => handleSwitchOutputMode('MULTI')}
+                      className={`px-2.5 py-1 transition ${outputMode === 'MULTI'
+                        ? 'bg-indigo-600 text-white'
+                        : 'bg-white dark:bg-slate-900 text-gray-600 dark:text-gray-300'
                         }`}
-                      >
-                        Banyak Parameter
-                      </button>
-                    </div>
+                    >
+                      Banyak Parameter
+                    </button>
                   </div>
                 </div>
+              </div>
 
-                {outputMode === 'MULTI' ? (
-                  <div className="space-y-2 pt-1 border-t border-indigo-200/70 dark:border-indigo-800/50">
-                    <div className="flex items-center justify-between">
-                      <span className="text-[10px] font-bold uppercase tracking-wider text-gray-600 dark:text-gray-300">
-                        Daftar Parameter Output ({outputs.length})
-                      </span>
+              {outputMode === 'MULTI' ? (
+                <div className="space-y-2 pt-1 border-t border-indigo-200/70 dark:border-indigo-800/50">
+                  <div className="flex items-center justify-between">
+                    <span className="text-[10px] font-bold uppercase tracking-wider text-gray-600 dark:text-gray-300">
+                      Daftar Parameter Output ({outputs.length})
+                    </span>
+                    <button
+                      type="button"
+                      onClick={handleAddOutputParameter}
+                      className="flex items-center gap-1 px-2 py-0.5 text-[11px] font-bold rounded bg-indigo-600 text-white hover:bg-indigo-700 shrink-0"
+                    >
+                      <Plus className="h-3 w-3" /> Tambah Output
+                    </button>
+                  </div>
+                  <div className="space-y-1.5">
+                    {outputs.map((o, idx) => {
+                      const rowFnParams = getTcFunctionParams(o.target_function_id);
+                      return (
+                        <div key={o.key} className="grid grid-cols-12 gap-1.5 items-center">
+                          <FunctionAutocomplete
+                            value={o.target_function_id ? String(o.target_function_id) : ''}
+                            onChange={(fnIdStr) => {
+                              const fnIdNum = fnIdStr ? Number(fnIdStr) : null;
+                              const fnObj = fnIdStr ? mergedTcFunctions[fnIdStr] : null;
+                              const params = getTcFunctionParams(fnIdStr);
+                              const slot = o.default_param_slot || 1;
+                              const tcP = params.find((tp) => tp.slot === slot) || params[0];
+                              setOutputs((prev) =>
+                                prev.map((item, i) =>
+                                  i === idx
+                                    ? {
+                                      ...item,
+                                      target_function_id: fnIdNum,
+                                      target_function_name: fnObj?.name || null,
+                                      ...(tcP
+                                        ? {
+                                          default_param_slot: tcP.slot,
+                                          label: tcP.name,
+                                          unit: tcP.unit,
+                                          min_value: tcP.min,
+                                          max_value: tcP.max !== undefined ? Math.round(tcP.max) : null,
+                                          default_fallback: tcP.defaultVal,
+                                        }
+                                        : {}),
+                                    }
+                                    : item
+                                )
+                              );
+                            }}
+                            options={tcFunctionOptions}
+                            title="Target Fungsi Mesin untuk output ini"
+                            className="col-span-3"
+                          />
+                          <select
+                            value={o.default_param_slot || 1}
+                            onChange={(e) => {
+                              const slot = Number(e.target.value);
+                              const tcP = rowFnParams.find((tp) => tp.slot === slot);
+                              setOutputs((prev) =>
+                                prev.map((item, i) =>
+                                  i === idx
+                                    ? {
+                                      ...item,
+                                      default_param_slot: slot,
+                                      ...(tcP
+                                        ? {
+                                          label: tcP.name,
+                                          unit: tcP.unit,
+                                          min_value: tcP.min,
+                                          max_value: tcP.max !== undefined ? Math.round(tcP.max) : null,
+                                          default_fallback: tcP.defaultVal,
+                                        }
+                                        : {}),
+                                    }
+                                    : item
+                                )
+                              );
+                            }}
+                            className="col-span-2 text-[11px] font-bold rounded border border-stroke dark:border-gray-700 bg-white dark:bg-slate-900 px-1.5 py-1 text-black dark:text-white"
+                          >
+                            {rowFnParams.length > 0
+                              ? rowFnParams.map((tp) => (
+                                <option key={tp.slot} value={tp.slot}>
+                                  P{tp.slot}: {tp.name}
+                                </option>
+                              ))
+                              : [1, 2, 3, 4, 5, 6].map((s) => (
+                                <option key={s} value={s}>Slot P{s}</option>
+                              ))}
+                          </select>
+                          <input
+                            type="text"
+                            value={o.label}
+                            onChange={(e) =>
+                              setOutputs((prev) => prev.map((it, i) => (i === idx ? { ...it, label: e.target.value } : it)))
+                            }
+                            placeholder="Label parameter"
+                            className="col-span-3 text-xs rounded border border-stroke dark:border-gray-700 bg-white dark:bg-slate-900 px-2 py-1 text-black dark:text-white"
+                          />
+                          <input
+                            type="text"
+                            value={o.unit || ''}
+                            onChange={(e) =>
+                              setOutputs((prev) => prev.map((it, i) => (i === idx ? { ...it, unit: e.target.value } : it)))
+                            }
+                            placeholder="Satuan"
+                            className="col-span-1 text-xs font-mono rounded border border-stroke dark:border-gray-700 bg-white dark:bg-slate-900 px-1.5 py-1 text-black dark:text-white"
+                          />
+                          <input
+                            type="number"
+                            step="any"
+                            value={o.default_fallback ?? 0}
+                            onChange={(e) =>
+                              setOutputs((prev) => prev.map((it, i) => (i === idx ? { ...it, default_fallback: parseFloat(e.target.value) || 0 } : it)))
+                            }
+                            placeholder="Default"
+                            title="Nilai default / fallback"
+                            className="col-span-2 text-xs font-mono rounded border border-stroke dark:border-gray-700 bg-white dark:bg-slate-900 px-2 py-1 text-black dark:text-white"
+                          />
+                          <button
+                            type="button"
+                            disabled={outputs.length <= 1}
+                            onClick={() => setOutputs((prev) => prev.filter((_, i) => i !== idx))}
+                            className="col-span-1 p-1 text-rose-500 hover:bg-rose-50 rounded disabled:opacity-30 flex justify-center"
+                          >
+                            <Trash2 className="h-3.5 w-3.5" />
+                          </button>
+                        </div>
+                      );
+                    })}
+                  </div>
+                </div>
+              ) : (
+                <div className="grid grid-cols-2 sm:grid-cols-5 gap-2 pt-1 border-t border-indigo-200/70 dark:border-indigo-800/50">
+                  <div>
+                    <label className="block text-[10px] font-bold text-gray-500 mb-0.5">Satuan</label>
+                    <input
+                      type="text"
+                      value={unit}
+                      onChange={(e) => setUnit(e.target.value)}
+                      placeholder="L / °C / min"
+                      className="w-full text-xs font-mono rounded border border-stroke dark:border-gray-700 bg-white dark:bg-slate-900 px-2 py-1 text-black dark:text-white"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-[10px] font-bold text-gray-500 mb-0.5">Desimal</label>
+                    <select
+                      value={decimalPlaces}
+                      onChange={(e) => setDecimalPlaces(Number(e.target.value))}
+                      className="w-full text-xs rounded border border-stroke dark:border-gray-700 bg-white dark:bg-slate-900 px-2 py-1 text-black dark:text-white"
+                    >
+                      <option value={0}>0 (Bulat)</option>
+                      <option value={1}>1 angka</option>
+                      <option value={2}>2 angka</option>
+                    </select>
+                  </div>
+                  <div>
+                    <label className="block text-[10px] font-bold text-gray-500 mb-0.5">Batas Min</label>
+                    <input
+                      type="number"
+                      step="any"
+                      value={minValue}
+                      onChange={(e) => setMinValue(e.target.value)}
+                      placeholder="Bebas"
+                      className="w-full text-xs font-mono rounded border border-stroke dark:border-gray-700 bg-white dark:bg-slate-900 px-2 py-1 text-black dark:text-white"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-[10px] font-bold text-gray-500 mb-0.5">Batas Maks</label>
+                    <input
+                      type="number"
+                      step="any"
+                      value={maxValue}
+                      onChange={(e) => setMaxValue(e.target.value)}
+                      placeholder="Bebas"
+                      className="w-full text-xs font-mono rounded border border-stroke dark:border-gray-700 bg-white dark:bg-slate-900 px-2 py-1 text-black dark:text-white"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-[10px] font-bold text-gray-500 mb-0.5">Fallback</label>
+                    <input
+                      type="number"
+                      step="any"
+                      value={defaultFallback}
+                      onChange={(e) => setDefaultFallback(e.target.value)}
+                      className="w-full text-xs font-mono rounded border border-stroke dark:border-gray-700 bg-white dark:bg-slate-900 px-2 py-1 text-black dark:text-white"
+                    />
+                  </div>
+                </div>
+              )}
+            </div>
+          )}
+
+          {/* 2. PILIH JENIS RUMUS (1 BARIS RINGKAS) */}
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="inline-flex flex-wrap rounded-md border border-stroke dark:border-strokedark bg-gray-100/80 dark:bg-slate-900 p-0.5 gap-0.5">
+              {FORMULA_TYPE_TABS.map((tab) => {
+                const Icon = tab.icon;
+                const active = formulaType === tab.id;
+                return (
+                  <button
+                    key={tab.id}
+                    type="button"
+                    onClick={() => handleSwitchType(tab.id)}
+                    title={tab.desc}
+                    className={`inline-flex items-center gap-1 px-2.5 py-1 rounded text-[11px] font-bold transition ${active
+                      ? 'bg-primary text-white shadow-xs'
+                      : 'text-gray-600 dark:text-gray-300 hover:bg-white dark:hover:bg-slate-800'
+                      }`}
+                  >
+                    <Icon className="h-3 w-3 shrink-0" />
+                    <span>{tab.label}</span>
+                  </button>
+                );
+              })}
+            </div>
+            {formulaType !== 'MATH' && (
+              <button
+                type="button"
+                onClick={() => setShowChipBar((v) => !v)}
+                className="text-[11px] font-semibold text-blue-600 dark:text-blue-400 hover:underline inline-flex items-center gap-1"
+              >
+                <span>{showChipBar ? 'Sembunyikan Chip Rumus' : '+ Chip Variabel / Operator'}</span>
+              </button>
+            )}
+          </div>
+
+          {/* VARIABLE & OPERATOR QUICK CHIP BAR (OTOMATIS TAMPIL HANYA DI MATH ATAU SAAT DIKLIK) */}
+          {(formulaType === 'MATH' || showChipBar) && (
+            <div className="p-2 rounded-md bg-slate-50 dark:bg-slate-900/60 border border-stroke dark:border-strokedark space-y-1">
+              <div className="flex flex-wrap gap-1 items-center">
+                <span className="text-[9px] font-bold text-gray-500 uppercase mr-1">Batch:</span>
+                {DEFAULT_BATCH_VARIABLES.filter((v) => v.type === 'number' && v.group !== 'Config Mesin (MACHCONF)').map((v) => (
+                  <button
+                    key={v.key}
+                    type="button"
+                    onClick={() => insertToken(v.key)}
+                    className="px-1.5 py-0.5 rounded text-[10px] font-semibold bg-blue-100 dark:bg-blue-950/60 text-blue-800 dark:text-blue-200 hover:bg-blue-600 hover:text-white transition"
+                    title={`Sisipkan ${v.key} (${v.unit})`}
+                  >
+                    + {v.label}
+                  </button>
+                ))}
+              </div>
+              <div className="flex flex-wrap gap-1 pt-0.5 items-center">
+                <span className="text-[9px] font-bold text-gray-500 uppercase mr-1">Operator:</span>
+                {QUICK_MATH_TOKENS.map((t) => (
+                  <button
+                    key={t.label}
+                    type="button"
+                    onClick={() => insertToken(t.insert)}
+                    className="px-1.5 py-0.5 rounded text-[10px] font-mono font-bold bg-gray-200/80 dark:bg-meta-4 text-gray-800 dark:text-gray-200 hover:bg-primary hover:text-white transition"
+                  >
+                    {t.label}
+                  </button>
+                ))}
+              </div>
+            </div>
+          )}
+
+          {/* 4. BUILDER AREA BY TYPE */}
+          {formulaType === 'MATH' && (
+            <div className="p-3 rounded-lg border border-blue-200 dark:border-blue-800/60 bg-blue-50/30 dark:bg-blue-950/15 space-y-2">
+              <div className="text-[11px] font-bold text-blue-800 dark:text-blue-300">
+                Rumus Matematika Langsung
+              </div>
+              {renderResultInputs(
+                definition.expression ?? '',
+                (v) => setDefinition({ ...definition, expression: v }),
+                definition.expressions || {},
+                (k, v) =>
+                  setDefinition({
+                    ...definition,
+                    expressions: { ...(definition.expressions || {}), [k]: v },
+                  })
+              )}
+            </div>
+          )}
+
+          {formulaType === 'IF_ELSE' && (
+            <div className="space-y-3">
+              {(definition.rules || []).map((rule, rIdx) => {
+                const isMatched = simResult.ok && simResult.matched_rule_index === rIdx;
+                return (
+                  <div
+                    key={rIdx}
+                    className={`p-3.5 rounded-xl border-2 space-y-2.5 transition ${isMatched
+                      ? 'border-emerald-500 bg-emerald-50/50 dark:bg-emerald-950/20'
+                      : 'border-purple-200 dark:border-purple-800/60 bg-purple-50/20 dark:bg-purple-950/10'
+                      }`}
+                  >
+                    <div className="flex items-center justify-between gap-2">
+                      <div className="flex items-center gap-2">
+                        <span className="px-2 py-0.5 rounded text-[10px] font-black uppercase bg-purple-600 text-white">
+                          {rIdx === 0 ? 'JIKA (IF)' : `ELSE IF #${rIdx + 1}`}
+                        </span>
+                      </div>
                       <button
                         type="button"
-                        onClick={handleAddOutputParameter}
-                        className="flex items-center gap-1 px-2 py-0.5 text-[11px] font-bold rounded bg-indigo-600 text-white hover:bg-indigo-700 shrink-0"
+                        onClick={() => {
+                          const rules = (definition.rules || []).filter((_, i) => i !== rIdx);
+                          setDefinition({ ...definition, rules });
+                        }}
+                        className="text-rose-500 hover:bg-rose-50 p-1 rounded"
+                        title="Hapus kondisi"
                       >
-                        <Plus className="h-3 w-3" /> Tambah Output
+                        <Trash2 className="h-3.5 w-3.5" />
                       </button>
                     </div>
-                    <div className="space-y-1.5">
-                      {outputs.map((o, idx) => {
-                        const rowFnParams = getTcFunctionParams(o.target_function_id);
+
+                    {/* Conditions list */}
+                    <div className="space-y-2 pl-2 border-l-2 border-purple-300 dark:border-purple-700">
+                      {(rule.conditions || []).map((cond, cIdx) => {
+                        const isNum = NUMERIC_VAR_KEYS.has(cond.var);
+                        const ops = isNum ? NUMERIC_OPERATORS : TEXT_OPERATORS;
                         return (
-                          <div key={o.key} className="grid grid-cols-12 gap-1.5 items-center">
-                            <FunctionAutocomplete
-                              value={o.target_function_id ? String(o.target_function_id) : ''}
-                              onChange={(fnIdStr) => {
-                                const fnIdNum = fnIdStr ? Number(fnIdStr) : null;
-                                const fnObj = fnIdStr ? mergedTcFunctions[fnIdStr] : null;
-                                const params = getTcFunctionParams(fnIdStr);
-                                const slot = o.default_param_slot || 1;
-                                const tcP = params.find((tp) => tp.slot === slot) || params[0];
-                                setOutputs((prev) =>
-                                  prev.map((item, i) =>
-                                    i === idx
-                                      ? {
-                                          ...item,
-                                          target_function_id: fnIdNum,
-                                          target_function_name: fnObj?.name || null,
-                                          ...(tcP
-                                            ? {
-                                                default_param_slot: tcP.slot,
-                                                label: tcP.name,
-                                                unit: tcP.unit,
-                                                min_value: tcP.min,
-                                                max_value: tcP.max !== undefined ? Math.round(tcP.max) : null,
-                                                default_fallback: tcP.defaultVal,
-                                              }
-                                            : {}),
-                                        }
-                                      : item
-                                  )
-                                );
-                              }}
-                              options={tcFunctionOptions}
-                              title="Target Fungsi Mesin untuk output ini"
-                              className="col-span-3"
-                            />
+                          <div key={cIdx} className="flex flex-wrap items-center gap-1.5">
+                            {cIdx > 0 && (
+                              <select
+                                value={rule.logic || 'AND'}
+                                onChange={(e) => {
+                                  const rules = [...(definition.rules || [])];
+                                  rules[rIdx] = { ...rules[rIdx], logic: e.target.value };
+                                  setDefinition({ ...definition, rules });
+                                }}
+                                className="text-[10px] font-black rounded bg-purple-100 dark:bg-purple-900/50 text-purple-800 dark:text-purple-200 px-1.5 py-1"
+                              >
+                                <option value="AND">DAN</option>
+                                <option value="OR">ATAU</option>
+                              </select>
+                            )}
                             <select
-                              value={o.default_param_slot || 1}
+                              value={cond.var}
                               onChange={(e) => {
-                                const slot = Number(e.target.value);
-                                const tcP = rowFnParams.find((tp) => tp.slot === slot);
-                                setOutputs((prev) =>
-                                  prev.map((item, i) =>
-                                    i === idx
-                                      ? {
-                                          ...item,
-                                          default_param_slot: slot,
-                                          ...(tcP
-                                            ? {
-                                                label: tcP.name,
-                                                unit: tcP.unit,
-                                                min_value: tcP.min,
-                                                max_value: tcP.max !== undefined ? Math.round(tcP.max) : null,
-                                                default_fallback: tcP.defaultVal,
-                                              }
-                                            : {}),
-                                        }
-                                      : item
-                                  )
-                                );
+                                const newVar = e.target.value;
+                                const newIsNum = NUMERIC_VAR_KEYS.has(newVar);
+                                const rules = [...(definition.rules || [])];
+                                const conds = [...(rules[rIdx].conditions || [])];
+                                conds[cIdx] = {
+                                  ...conds[cIdx],
+                                  var: newVar,
+                                  op: newIsNum ? '>' : 'equals',
+                                  value: newIsNum ? 0 : '',
+                                };
+                                rules[rIdx] = { ...rules[rIdx], conditions: conds };
+                                setDefinition({ ...definition, rules });
                               }}
-                              className="col-span-2 text-[11px] font-bold rounded border border-stroke dark:border-gray-700 bg-white dark:bg-slate-900 px-1.5 py-1 text-black dark:text-white"
+                              className="text-xs font-bold rounded border border-stroke dark:border-gray-700 bg-white dark:bg-slate-900 px-2 py-1.5 text-black dark:text-white"
                             >
-                              {rowFnParams.length > 0
-                                ? rowFnParams.map((tp) => (
-                                    <option key={tp.slot} value={tp.slot}>
-                                      P{tp.slot}: {tp.name}
-                                    </option>
-                                  ))
-                                : [1, 2, 3, 4, 5, 6].map((s) => (
-                                    <option key={s} value={s}>Slot P{s}</option>
-                                  ))}
+                              <optgroup label="Fisik & Kapasitas (Angka)">
+                                {DEFAULT_BATCH_VARIABLES.filter((v) => v.type === 'number').map((v) => (
+                                  <option key={v.key} value={v.key}>
+                                    {v.label} ({v.unit})
+                                  </option>
+                                ))}
+                              </optgroup>
+                              <optgroup label="Kain, Warna & Proses">
+                                {DEFAULT_BATCH_VARIABLES.filter((v) => v.type !== 'number').map((v) => (
+                                  <option key={v.key} value={v.key}>
+                                    {v.label}
+                                  </option>
+                                ))}
+                              </optgroup>
                             </select>
-                            <input
-                              type="text"
-                              value={o.label}
-                              onChange={(e) =>
-                                setOutputs((prev) => prev.map((it, i) => (i === idx ? { ...it, label: e.target.value } : it)))
-                              }
-                              placeholder="Label parameter"
-                              className="col-span-3 text-xs rounded border border-stroke dark:border-gray-700 bg-white dark:bg-slate-900 px-2 py-1 text-black dark:text-white"
-                            />
-                            <input
-                              type="text"
-                              value={o.unit || ''}
-                              onChange={(e) =>
-                                setOutputs((prev) => prev.map((it, i) => (i === idx ? { ...it, unit: e.target.value } : it)))
-                              }
-                              placeholder="Satuan"
-                              className="col-span-1 text-xs font-mono rounded border border-stroke dark:border-gray-700 bg-white dark:bg-slate-900 px-1.5 py-1 text-black dark:text-white"
-                            />
-                            <input
-                              type="number"
-                              step="any"
-                              value={o.default_fallback ?? 0}
-                              onChange={(e) =>
-                                setOutputs((prev) => prev.map((it, i) => (i === idx ? { ...it, default_fallback: parseFloat(e.target.value) || 0 } : it)))
-                              }
-                              placeholder="Default"
-                              title="Nilai default / fallback"
-                              className="col-span-2 text-xs font-mono rounded border border-stroke dark:border-gray-700 bg-white dark:bg-slate-900 px-2 py-1 text-black dark:text-white"
-                            />
-                            <button
-                              type="button"
-                              disabled={outputs.length <= 1}
-                              onClick={() => setOutputs((prev) => prev.filter((_, i) => i !== idx))}
-                              className="col-span-1 p-1 text-rose-500 hover:bg-rose-50 rounded disabled:opacity-30 flex justify-center"
+
+                            <select
+                              value={cond.op}
+                              onChange={(e) => {
+                                const rules = [...(definition.rules || [])];
+                                const conds = [...(rules[rIdx].conditions || [])];
+                                conds[cIdx] = { ...conds[cIdx], op: e.target.value };
+                                rules[rIdx] = { ...rules[rIdx], conditions: conds };
+                                setDefinition({ ...definition, rules });
+                              }}
+                              className="text-xs rounded border border-stroke dark:border-gray-700 bg-white dark:bg-slate-900 px-2 py-1.5 text-black dark:text-white"
                             >
-                              <Trash2 className="h-3.5 w-3.5" />
-                            </button>
+                              {ops.map((o) => (
+                                <option key={o.value} value={o.value}>{o.label}</option>
+                              ))}
+                            </select>
+
+                            {renderConditionValueInput(cond, (newVal) => {
+                              const rules = [...(definition.rules || [])];
+                              const conds = [...(rules[rIdx].conditions || [])];
+                              conds[cIdx] = { ...conds[cIdx], value: newVal };
+                              rules[rIdx] = { ...rules[rIdx], conditions: conds };
+                              setDefinition({ ...definition, rules });
+                            })}
+
+                            {cond.op === 'between' && (
+                              <input
+                                type="number"
+                                step="any"
+                                value={cond.value2 ?? ''}
+                                onChange={(e) => {
+                                  const rules = [...(definition.rules || [])];
+                                  const conds = [...(rules[rIdx].conditions || [])];
+                                  conds[cIdx] = { ...conds[cIdx], value2: e.target.value };
+                                  rules[rIdx] = { ...rules[rIdx], conditions: conds };
+                                  setDefinition({ ...definition, rules });
+                                }}
+                                placeholder="Maks"
+                                className="w-20 text-xs font-mono rounded border border-stroke dark:border-gray-700 bg-white dark:bg-slate-900 px-2 py-1.5 text-black dark:text-white"
+                              />
+                            )}
+
+                            {(rule.conditions || []).length > 1 && (
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  const rules = [...(definition.rules || [])];
+                                  rules[rIdx] = {
+                                    ...rules[rIdx],
+                                    conditions: rules[rIdx].conditions.filter((_, i) => i !== cIdx),
+                                  };
+                                  setDefinition({ ...definition, rules });
+                                }}
+                                className="text-gray-400 hover:text-rose-500 p-1"
+                              >
+                                <X className="h-3.5 w-3.5" />
+                              </button>
+                            )}
                           </div>
                         );
                       })}
-                    </div>
-                  </div>
-                ) : (
-                  <div className="grid grid-cols-2 sm:grid-cols-5 gap-2 pt-1 border-t border-indigo-200/70 dark:border-indigo-800/50">
-                    <div>
-                      <label className="block text-[10px] font-bold text-gray-500 mb-0.5">Satuan</label>
-                      <input
-                        type="text"
-                        value={unit}
-                        onChange={(e) => setUnit(e.target.value)}
-                        placeholder="L / °C / min"
-                        className="w-full text-xs font-mono rounded border border-stroke dark:border-gray-700 bg-white dark:bg-slate-900 px-2 py-1 text-black dark:text-white"
-                      />
-                    </div>
-                    <div>
-                      <label className="block text-[10px] font-bold text-gray-500 mb-0.5">Desimal</label>
-                      <select
-                        value={decimalPlaces}
-                        onChange={(e) => setDecimalPlaces(Number(e.target.value))}
-                        className="w-full text-xs rounded border border-stroke dark:border-gray-700 bg-white dark:bg-slate-900 px-2 py-1 text-black dark:text-white"
-                      >
-                        <option value={0}>0 (Bulat)</option>
-                        <option value={1}>1 angka</option>
-                        <option value={2}>2 angka</option>
-                      </select>
-                    </div>
-                    <div>
-                      <label className="block text-[10px] font-bold text-gray-500 mb-0.5">Batas Min</label>
-                      <input
-                        type="number"
-                        step="any"
-                        value={minValue}
-                        onChange={(e) => setMinValue(e.target.value)}
-                        placeholder="Bebas"
-                        className="w-full text-xs font-mono rounded border border-stroke dark:border-gray-700 bg-white dark:bg-slate-900 px-2 py-1 text-black dark:text-white"
-                      />
-                    </div>
-                    <div>
-                      <label className="block text-[10px] font-bold text-gray-500 mb-0.5">Batas Maks</label>
-                      <input
-                        type="number"
-                        step="any"
-                        value={maxValue}
-                        onChange={(e) => setMaxValue(e.target.value)}
-                        placeholder="Bebas"
-                        className="w-full text-xs font-mono rounded border border-stroke dark:border-gray-700 bg-white dark:bg-slate-900 px-2 py-1 text-black dark:text-white"
-                      />
-                    </div>
-                    <div>
-                      <label className="block text-[10px] font-bold text-gray-500 mb-0.5">Fallback</label>
-                      <input
-                        type="number"
-                        step="any"
-                        value={defaultFallback}
-                        onChange={(e) => setDefaultFallback(e.target.value)}
-                        className="w-full text-xs font-mono rounded border border-stroke dark:border-gray-700 bg-white dark:bg-slate-900 px-2 py-1 text-black dark:text-white"
-                      />
-                    </div>
-                  </div>
-                )}
-              </div>
-            )}
 
-            {/* 2. PILIH JENIS RUMUS (1 BARIS RINGKAS) */}
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <div className="inline-flex flex-wrap rounded-lg border border-stroke dark:border-strokedark bg-gray-100/80 dark:bg-slate-900 p-1 gap-1">
-                {FORMULA_TYPE_TABS.map((tab) => {
-                  const Icon = tab.icon;
-                  const active = formulaType === tab.id;
-                  return (
-                    <button
-                      key={tab.id}
-                      type="button"
-                      onClick={() => handleSwitchType(tab.id)}
-                      title={tab.desc}
-                      className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-md text-xs font-bold transition ${
-                        active
-                          ? 'bg-primary text-white shadow-xs'
-                          : 'text-gray-600 dark:text-gray-300 hover:bg-white dark:hover:bg-slate-800'
-                      }`}
-                    >
-                      <Icon className="h-3.5 w-3.5 shrink-0" />
-                      <span>{tab.label}</span>
-                    </button>
-                  );
-                })}
+                      <button
+                        type="button"
+                        onClick={() => {
+                          const rules = [...(definition.rules || [])];
+                          rules[rIdx] = {
+                            ...rules[rIdx],
+                            conditions: [
+                              ...(rules[rIdx].conditions || []),
+                              { var: 'fabric_weight_kg', op: '>', value: 200 },
+                            ],
+                          };
+                          setDefinition({ ...definition, rules });
+                        }}
+                        className="text-[11px] font-bold text-purple-600 dark:text-purple-400 hover:underline flex items-center gap-1"
+                      >
+                        <Plus className="h-3 w-3" /> Tambah Syarat (DAN / ATAU)
+                      </button>
+                    </div>
+
+                    {/* THEN Result */}
+                    <div className="flex flex-col sm:flex-row sm:items-start gap-2 pt-2 border-t border-purple-200/70 dark:border-purple-800/50">
+                      <span className="shrink-0 pt-1 text-[11px] font-black text-indigo-700 dark:text-indigo-300">
+                        → MAKA HASIL:
+                      </span>
+                      {renderResultInputs(
+                        rule.result_expr ?? '',
+                        (v) => {
+                          const rules = [...(definition.rules || [])];
+                          rules[rIdx] = { ...rules[rIdx], result_expr: v };
+                          setDefinition({ ...definition, rules });
+                        },
+                        rule.outputs || {},
+                        (k, v) => {
+                          const rules = [...(definition.rules || [])];
+                          rules[rIdx] = { ...rules[rIdx], outputs: { ...(rules[rIdx].outputs || {}), [k]: v } };
+                          setDefinition({ ...definition, rules });
+                        }
+                      )}
+                    </div>
+                  </div>
+                );
+              })}
+
+              <button
+                type="button"
+                onClick={() => {
+                  const rules = [
+                    ...(definition.rules || []),
+                    {
+                      label: `Kondisi ${(definition.rules || []).length + 1}`,
+                      logic: 'AND',
+                      conditions: [{ var: 'fabric_weight_kg', op: '>', value: 300 }],
+                      result_expr: '0',
+                      outputs: Object.fromEntries(outputs.map((o) => [o.key, '0'])),
+                    },
+                  ];
+                  setDefinition({ ...definition, rules });
+                }}
+                className="w-full py-2 rounded-lg border-2 border-dashed border-purple-300 dark:border-purple-700 text-xs font-bold text-purple-700 dark:text-purple-300 hover:bg-purple-50 dark:hover:bg-purple-950/30 transition flex items-center justify-center gap-1.5"
+              >
+                <Plus className="h-4 w-4" /> Tambah Kondisi Lain
+              </button>
+
+              {/* ELSE / DEFAULT */}
+              <div className="p-3.5 rounded-xl border-2 space-y-2 border-gray-300 dark:border-gray-700 bg-gray-50/70 dark:bg-meta-4/30">
+                <div className="flex items-center justify-between">
+                  <span className="px-2 py-0.5 rounded text-[10px] font-black uppercase bg-slate-700 text-white">
+                    SELAIN ITU (ELSE / DEFAULT)
+                  </span>
+                </div>
+                <div className="flex flex-col sm:flex-row sm:items-start gap-2">
+                  <span className="shrink-0 pt-1 text-[11px] font-bold text-gray-600 dark:text-gray-300">→ HASIL DEFAULT:</span>
+                  {renderResultInputs(
+                    definition.else_expr ?? '',
+                    (v) => setDefinition({ ...definition, else_expr: v }),
+                    definition.else_outputs || {},
+                    (k, v) =>
+                      setDefinition({
+                        ...definition,
+                        else_outputs: { ...(definition.else_outputs || {}), [k]: v },
+                      })
+                  )}
+                </div>
               </div>
-              {formulaType !== 'MATH' && (
+            </div>
+          )}
+
+          {formulaType === 'RANGE_TABLE' && (
+            <div className="p-4 rounded-xl border border-amber-200 dark:border-amber-800/60 bg-amber-50/25 dark:bg-amber-950/10 space-y-3">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="flex items-center gap-2">
+                  <span className="text-xs font-bold text-black dark:text-white">Variabel Rentang:</span>
+                  <select
+                    value={definition.input_var || 'fabric_weight_kg'}
+                    onChange={(e) => setDefinition({ ...definition, input_var: e.target.value })}
+                    className="text-xs font-bold rounded border border-amber-300 dark:border-amber-700 bg-white dark:bg-slate-900 px-2.5 py-1.5 text-black dark:text-white"
+                  >
+                    {DEFAULT_BATCH_VARIABLES.filter((v) => v.type === 'number').map((v) => (
+                      <option key={v.key} value={v.key}>
+                        {v.label} ({v.unit})
+                      </option>
+                    ))}
+                  </select>
+                </div>
                 <button
                   type="button"
-                  onClick={() => setShowChipBar((v) => !v)}
-                  className="text-[11px] font-semibold text-blue-600 dark:text-blue-400 hover:underline inline-flex items-center gap-1"
+                  onClick={() => {
+                    const rows = [
+                      ...(definition.rows || []),
+                      { min: 0, max: null, result_expr: '0', outputs: Object.fromEntries(outputs.map((o) => [o.key, '0'])), label: '' },
+                    ];
+                    setDefinition({ ...definition, rows });
+                  }}
+                  className="flex items-center gap-1 px-2.5 py-1 text-xs font-bold rounded bg-amber-600 text-white hover:bg-amber-700"
                 >
-                  <span>{showChipBar ? 'Sembunyikan Chip Rumus' : '+ Chip Variabel / Operator'}</span>
+                  <Plus className="h-3.5 w-3.5" /> Tambah Baris
                 </button>
-              )}
-            </div>
-
-            {/* VARIABLE & OPERATOR QUICK CHIP BAR (OTOMATIS TAMPIL HANYA DI MATH ATAU SAAT DIKLIK) */}
-            {(formulaType === 'MATH' || showChipBar) && (
-              <div className="p-2.5 rounded-lg bg-slate-50 dark:bg-slate-900/60 border border-stroke dark:border-strokedark space-y-1.5">
-                <div className="flex flex-wrap gap-1.5 items-center">
-                  <span className="text-[10px] font-bold text-gray-500 uppercase mr-1">Batch:</span>
-                  {DEFAULT_BATCH_VARIABLES.filter((v) => v.type === 'number' && v.group !== 'Config Mesin (MACHCONF)').map((v) => (
-                    <button
-                      key={v.key}
-                      type="button"
-                      onClick={() => insertToken(v.key)}
-                      className="px-2 py-0.5 rounded-md text-[11px] font-semibold bg-blue-100 dark:bg-blue-950/60 text-blue-800 dark:text-blue-200 hover:bg-blue-600 hover:text-white transition"
-                      title={`Sisipkan ${v.key} (${v.unit})`}
-                    >
-                      + {v.label}
-                    </button>
-                  ))}
-                </div>
-                <div className="flex flex-wrap gap-1 pt-0.5 items-center">
-                  <span className="text-[10px] font-bold text-gray-500 uppercase mr-1">Operator:</span>
-                  {QUICK_MATH_TOKENS.map((t) => (
-                    <button
-                      key={t.label}
-                      type="button"
-                      onClick={() => insertToken(t.insert)}
-                      className="px-2 py-0.5 rounded text-[11px] font-mono font-bold bg-gray-200/80 dark:bg-meta-4 text-gray-800 dark:text-gray-200 hover:bg-primary hover:text-white transition"
-                    >
-                      {t.label}
-                    </button>
-                  ))}
-                </div>
               </div>
-            )}
 
-            {/* 4. BUILDER AREA BY TYPE */}
-            {formulaType === 'MATH' && (
-              <div className="p-4 rounded-xl border border-blue-200 dark:border-blue-800/60 bg-blue-50/30 dark:bg-blue-950/15 space-y-3">
-                <div className="text-xs font-bold text-blue-800 dark:text-blue-300">
-                  Rumus Matematika Langsung
-                </div>
-                {renderResultInputs(
-                  definition.expression ?? '',
-                  (v) => setDefinition({ ...definition, expression: v }),
-                  definition.expressions || {},
-                  (k, v) =>
-                    setDefinition({
-                      ...definition,
-                      expressions: { ...(definition.expressions || {}), [k]: v },
-                    })
-                )}
-              </div>
-            )}
-
-            {formulaType === 'IF_ELSE' && (
-              <div className="space-y-3">
-                {(definition.rules || []).map((rule, rIdx) => {
-                  const isMatched = simResult.ok && simResult.matched_rule_index === rIdx;
+              <div className="space-y-2">
+                {(definition.rows || []).map((row, idx) => {
+                  const isMatched = simResult.ok && simResult.matched_rule_index === idx;
                   return (
                     <div
-                      key={rIdx}
-                      className={`p-3.5 rounded-xl border-2 space-y-2.5 transition ${
-                        isMatched
-                          ? 'border-emerald-500 bg-emerald-50/50 dark:bg-emerald-950/20'
-                          : 'border-purple-200 dark:border-purple-800/60 bg-purple-50/20 dark:bg-purple-950/10'
-                      }`}
+                      key={idx}
+                      className={`p-2.5 rounded-lg border flex flex-col gap-2 ${isMatched
+                        ? 'border-emerald-500 bg-emerald-50/70 dark:bg-emerald-950/25'
+                        : 'border-stroke dark:border-strokedark bg-white dark:bg-boxdark'
+                        }`}
                     >
-                      <div className="flex items-center justify-between gap-2">
-                        <div className="flex items-center gap-2">
-                          <span className="px-2 py-0.5 rounded text-[10px] font-black uppercase bg-purple-600 text-white">
-                            {rIdx === 0 ? 'JIKA (IF)' : `ELSE IF #${rIdx + 1}`}
-                          </span>
-                        </div>
+                      <div className="flex flex-wrap items-center gap-2">
+                        <span className="text-[10px] font-bold text-gray-500">Dari (≥):</span>
+                        <input
+                          type="number"
+                          step="any"
+                          value={row.min ?? ''}
+                          onChange={(e) => {
+                            const rows = [...(definition.rows || [])];
+                            rows[idx] = { ...rows[idx], min: e.target.value === '' ? null : Number(e.target.value) };
+                            setDefinition({ ...definition, rows });
+                          }}
+                          placeholder="-∞"
+                          className="w-24 text-xs font-mono rounded border border-stroke dark:border-gray-700 bg-transparent px-2 py-1 text-black dark:text-white"
+                        />
+                        <span className="text-[10px] font-bold text-gray-500">Sampai (≤):</span>
+                        <input
+                          type="number"
+                          step="any"
+                          value={row.max ?? ''}
+                          onChange={(e) => {
+                            const rows = [...(definition.rows || [])];
+                            rows[idx] = { ...rows[idx], max: e.target.value === '' ? null : Number(e.target.value) };
+                            setDefinition({ ...definition, rows });
+                          }}
+                          placeholder="∞ (Tak terbatas)"
+                          className="w-28 text-xs font-mono rounded border border-stroke dark:border-gray-700 bg-transparent px-2 py-1 text-black dark:text-white"
+                        />
+                        <input
+                          type="text"
+                          value={row.label || ''}
+                          onChange={(e) => {
+                            const rows = [...(definition.rows || [])];
+                            rows[idx] = { ...rows[idx], label: e.target.value };
+                            setDefinition({ ...definition, rows });
+                          }}
+                          placeholder="Label (mis. Lot Besar)"
+                          className="flex-1 min-w-[110px] text-xs rounded border border-stroke dark:border-gray-700 bg-transparent px-2 py-1 text-black dark:text-white"
+                        />
                         <button
                           type="button"
                           onClick={() => {
-                            const rules = (definition.rules || []).filter((_, i) => i !== rIdx);
-                            setDefinition({ ...definition, rules });
+                            const rows = (definition.rows || []).filter((_, i) => i !== idx);
+                            setDefinition({ ...definition, rows });
                           }}
                           className="text-rose-500 hover:bg-rose-50 p-1 rounded"
-                          title="Hapus kondisi"
                         >
                           <Trash2 className="h-3.5 w-3.5" />
                         </button>
                       </div>
-
-                      {/* Conditions list */}
-                      <div className="space-y-2 pl-2 border-l-2 border-purple-300 dark:border-purple-700">
-                        {(rule.conditions || []).map((cond, cIdx) => {
-                          const isNum = NUMERIC_VAR_KEYS.has(cond.var);
-                          const ops = isNum ? NUMERIC_OPERATORS : TEXT_OPERATORS;
-                          return (
-                            <div key={cIdx} className="flex flex-wrap items-center gap-1.5">
-                              {cIdx > 0 && (
-                                <select
-                                  value={rule.logic || 'AND'}
-                                  onChange={(e) => {
-                                    const rules = [...(definition.rules || [])];
-                                    rules[rIdx] = { ...rules[rIdx], logic: e.target.value };
-                                    setDefinition({ ...definition, rules });
-                                  }}
-                                  className="text-[10px] font-black rounded bg-purple-100 dark:bg-purple-900/50 text-purple-800 dark:text-purple-200 px-1.5 py-1"
-                                >
-                                  <option value="AND">DAN</option>
-                                  <option value="OR">ATAU</option>
-                                </select>
-                              )}
-                              <select
-                                value={cond.var}
-                                onChange={(e) => {
-                                  const newVar = e.target.value;
-                                  const newIsNum = NUMERIC_VAR_KEYS.has(newVar);
-                                  const rules = [...(definition.rules || [])];
-                                  const conds = [...(rules[rIdx].conditions || [])];
-                                  conds[cIdx] = {
-                                    ...conds[cIdx],
-                                    var: newVar,
-                                    op: newIsNum ? '>' : 'equals',
-                                    value: newIsNum ? 0 : '',
-                                  };
-                                  rules[rIdx] = { ...rules[rIdx], conditions: conds };
-                                  setDefinition({ ...definition, rules });
-                                }}
-                                className="text-xs font-bold rounded border border-stroke dark:border-gray-700 bg-white dark:bg-slate-900 px-2 py-1.5 text-black dark:text-white"
-                              >
-                                <optgroup label="Fisik & Kapasitas (Angka)">
-                                  {DEFAULT_BATCH_VARIABLES.filter((v) => v.type === 'number').map((v) => (
-                                    <option key={v.key} value={v.key}>
-                                      {v.label} ({v.unit})
-                                    </option>
-                                  ))}
-                                </optgroup>
-                                <optgroup label="Kain, Warna & Proses">
-                                  {DEFAULT_BATCH_VARIABLES.filter((v) => v.type !== 'number').map((v) => (
-                                    <option key={v.key} value={v.key}>
-                                      {v.label}
-                                    </option>
-                                  ))}
-                                </optgroup>
-                              </select>
-
-                              <select
-                                value={cond.op}
-                                onChange={(e) => {
-                                  const rules = [...(definition.rules || [])];
-                                  const conds = [...(rules[rIdx].conditions || [])];
-                                  conds[cIdx] = { ...conds[cIdx], op: e.target.value };
-                                  rules[rIdx] = { ...rules[rIdx], conditions: conds };
-                                  setDefinition({ ...definition, rules });
-                                }}
-                                className="text-xs rounded border border-stroke dark:border-gray-700 bg-white dark:bg-slate-900 px-2 py-1.5 text-black dark:text-white"
-                              >
-                                {ops.map((o) => (
-                                  <option key={o.value} value={o.value}>{o.label}</option>
-                                ))}
-                              </select>
-
-                              {renderConditionValueInput(cond, (newVal) => {
-                                const rules = [...(definition.rules || [])];
-                                const conds = [...(rules[rIdx].conditions || [])];
-                                conds[cIdx] = { ...conds[cIdx], value: newVal };
-                                rules[rIdx] = { ...rules[rIdx], conditions: conds };
-                                setDefinition({ ...definition, rules });
-                              })}
-
-                              {cond.op === 'between' && (
-                                <input
-                                  type="number"
-                                  step="any"
-                                  value={cond.value2 ?? ''}
-                                  onChange={(e) => {
-                                    const rules = [...(definition.rules || [])];
-                                    const conds = [...(rules[rIdx].conditions || [])];
-                                    conds[cIdx] = { ...conds[cIdx], value2: e.target.value };
-                                    rules[rIdx] = { ...rules[rIdx], conditions: conds };
-                                    setDefinition({ ...definition, rules });
-                                  }}
-                                  placeholder="Maks"
-                                  className="w-20 text-xs font-mono rounded border border-stroke dark:border-gray-700 bg-white dark:bg-slate-900 px-2 py-1.5 text-black dark:text-white"
-                                />
-                              )}
-
-                              {(rule.conditions || []).length > 1 && (
-                                <button
-                                  type="button"
-                                  onClick={() => {
-                                    const rules = [...(definition.rules || [])];
-                                    rules[rIdx] = {
-                                      ...rules[rIdx],
-                                      conditions: rules[rIdx].conditions.filter((_, i) => i !== cIdx),
-                                    };
-                                    setDefinition({ ...definition, rules });
-                                  }}
-                                  className="text-gray-400 hover:text-rose-500 p-1"
-                                >
-                                  <X className="h-3.5 w-3.5" />
-                                </button>
-                              )}
-                            </div>
-                          );
-                        })}
-
-                        <button
-                          type="button"
-                          onClick={() => {
-                            const rules = [...(definition.rules || [])];
-                            rules[rIdx] = {
-                              ...rules[rIdx],
-                              conditions: [
-                                ...(rules[rIdx].conditions || []),
-                                { var: 'fabric_weight_kg', op: '>', value: 200 },
-                              ],
-                            };
-                            setDefinition({ ...definition, rules });
-                          }}
-                          className="text-[11px] font-bold text-purple-600 dark:text-purple-400 hover:underline flex items-center gap-1"
-                        >
-                          <Plus className="h-3 w-3" /> Tambah Syarat (DAN / ATAU)
-                        </button>
-                      </div>
-
-                      {/* THEN Result */}
-                      <div className="flex flex-col sm:flex-row sm:items-start gap-2 pt-2 border-t border-purple-200/70 dark:border-purple-800/50">
-                        <span className="shrink-0 pt-1 text-[11px] font-black text-indigo-700 dark:text-indigo-300">
-                          → MAKA HASIL:
-                        </span>
+                      <div className="flex items-center gap-2">
+                        <span className="text-[10px] font-black text-indigo-700 dark:text-indigo-300 shrink-0">→ HASIL:</span>
                         {renderResultInputs(
-                          rule.result_expr ?? '',
+                          row.result_expr ?? '',
                           (v) => {
-                            const rules = [...(definition.rules || [])];
-                            rules[rIdx] = { ...rules[rIdx], result_expr: v };
-                            setDefinition({ ...definition, rules });
+                            const rows = [...(definition.rows || [])];
+                            rows[idx] = { ...rows[idx], result_expr: v };
+                            setDefinition({ ...definition, rows });
                           },
-                          rule.outputs || {},
+                          row.outputs || {},
                           (k, v) => {
-                            const rules = [...(definition.rules || [])];
-                            rules[rIdx] = { ...rules[rIdx], outputs: { ...(rules[rIdx].outputs || {}), [k]: v } };
-                            setDefinition({ ...definition, rules });
-                          }
+                            const rows = [...(definition.rows || [])];
+                            rows[idx] = { ...rows[idx], outputs: { ...(rows[idx].outputs || {}), [k]: v } };
+                            setDefinition({ ...definition, rows });
+                          },
+                          true
                         )}
                       </div>
                     </div>
                   );
                 })}
+              </div>
 
+              {/* Default outside range */}
+              <div className="flex flex-col sm:flex-row sm:items-center gap-2 pt-2 border-t border-amber-200 dark:border-amber-800/60">
+                <span className="text-[11px] font-bold text-gray-600 dark:text-gray-300 shrink-0">Default (Di luar rentang):</span>
+                {renderResultInputs(
+                  definition.default_expr ?? '',
+                  (v) => setDefinition({ ...definition, default_expr: v }),
+                  definition.default_outputs || {},
+                  (k, v) =>
+                    setDefinition({
+                      ...definition,
+                      default_outputs: { ...(definition.default_outputs || {}), [k]: v },
+                    }),
+                  true
+                )}
+              </div>
+            </div>
+          )}
+
+          {formulaType === 'LOOKUP_TABLE' && (
+            <div className="p-4 rounded-xl border border-emerald-200 dark:border-emerald-800/60 bg-emerald-50/25 dark:bg-emerald-950/10 space-y-3">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="flex flex-wrap items-center gap-2">
+                  <span className="text-xs font-bold text-black dark:text-white">Petakan Berdasarkan:</span>
+                  <select
+                    value={definition.input_var || 'fabric_type'}
+                    onChange={(e) => setDefinition({ ...definition, input_var: e.target.value })}
+                    className="text-xs font-bold rounded border border-emerald-300 dark:border-emerald-700 bg-white dark:bg-slate-900 px-2.5 py-1.5 text-black dark:text-white"
+                  >
+                    {DEFAULT_BATCH_VARIABLES.filter((v) => v.type !== 'number').map((v) => (
+                      <option key={v.key} value={v.key}>
+                        {v.label}
+                      </option>
+                    ))}
+                  </select>
+                  <select
+                    value={definition.match_mode || 'contains'}
+                    onChange={(e) => setDefinition({ ...definition, match_mode: e.target.value })}
+                    className="text-xs rounded border border-stroke dark:border-gray-700 bg-white dark:bg-slate-900 px-2 py-1.5 text-black dark:text-white"
+                  >
+                    <option value="contains">Mengandung kata (fleksibel)</option>
+                    <option value="equals">Sama persis (Exact)</option>
+                  </select>
+                </div>
                 <button
                   type="button"
                   onClick={() => {
-                    const rules = [
-                      ...(definition.rules || []),
-                      {
-                        label: `Kondisi ${(definition.rules || []).length + 1}`,
-                        logic: 'AND',
-                        conditions: [{ var: 'fabric_weight_kg', op: '>', value: 300 }],
-                        result_expr: '0',
-                        outputs: Object.fromEntries(outputs.map((o) => [o.key, '0'])),
-                      },
+                    const rows = [
+                      ...(definition.rows || []),
+                      { match_values: '', match_mode: definition.match_mode || 'contains', result_expr: '0', outputs: Object.fromEntries(outputs.map((o) => [o.key, '0'])), label: '' },
                     ];
-                    setDefinition({ ...definition, rules });
+                    setDefinition({ ...definition, rows });
                   }}
-                  className="w-full py-2 rounded-lg border-2 border-dashed border-purple-300 dark:border-purple-700 text-xs font-bold text-purple-700 dark:text-purple-300 hover:bg-purple-50 dark:hover:bg-purple-950/30 transition flex items-center justify-center gap-1.5"
+                  className="flex items-center gap-1 px-2.5 py-1 text-xs font-bold rounded bg-emerald-600 text-white hover:bg-emerald-700"
                 >
-                  <Plus className="h-4 w-4" /> Tambah Kondisi Lain (ELSE IF)
+                  <Plus className="h-3.5 w-3.5" /> Tambah Baris
                 </button>
-
-                {/* ELSE / DEFAULT */}
-                <div className="p-3.5 rounded-xl border-2 space-y-2 border-gray-300 dark:border-gray-700 bg-gray-50/70 dark:bg-meta-4/30">
-                  <div className="flex items-center justify-between">
-                    <span className="px-2 py-0.5 rounded text-[10px] font-black uppercase bg-slate-700 text-white">
-                      SELAIN ITU (ELSE / DEFAULT)
-                    </span>
-                  </div>
-                  <div className="flex flex-col sm:flex-row sm:items-start gap-2">
-                    <span className="shrink-0 pt-1 text-[11px] font-bold text-gray-600 dark:text-gray-300">→ HASIL DEFAULT:</span>
-                    {renderResultInputs(
-                      definition.else_expr ?? '',
-                      (v) => setDefinition({ ...definition, else_expr: v }),
-                      definition.else_outputs || {},
-                      (k, v) =>
-                        setDefinition({
-                          ...definition,
-                          else_outputs: { ...(definition.else_outputs || {}), [k]: v },
-                        })
-                    )}
-                  </div>
-                </div>
               </div>
-            )}
 
-            {formulaType === 'RANGE_TABLE' && (
-              <div className="p-4 rounded-xl border border-amber-200 dark:border-amber-800/60 bg-amber-50/25 dark:bg-amber-950/10 space-y-3">
-                <div className="flex flex-wrap items-center justify-between gap-2">
-                  <div className="flex items-center gap-2">
-                    <span className="text-xs font-bold text-black dark:text-white">Variabel Rentang:</span>
-                    <select
-                      value={definition.input_var || 'fabric_weight_kg'}
-                      onChange={(e) => setDefinition({ ...definition, input_var: e.target.value })}
-                      className="text-xs font-bold rounded border border-amber-300 dark:border-amber-700 bg-white dark:bg-slate-900 px-2.5 py-1.5 text-black dark:text-white"
-                    >
-                      {DEFAULT_BATCH_VARIABLES.filter((v) => v.type === 'number').map((v) => (
-                        <option key={v.key} value={v.key}>
-                          {v.label} ({v.unit})
-                        </option>
-                      ))}
-                    </select>
-                  </div>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      const rows = [
-                        ...(definition.rows || []),
-                        { min: 0, max: null, result_expr: '0', outputs: Object.fromEntries(outputs.map((o) => [o.key, '0'])), label: '' },
-                      ];
-                      setDefinition({ ...definition, rows });
-                    }}
-                    className="flex items-center gap-1 px-2.5 py-1 text-xs font-bold rounded bg-amber-600 text-white hover:bg-amber-700"
-                  >
-                    <Plus className="h-3.5 w-3.5" /> Tambah Baris
-                  </button>
-                </div>
-
-                <div className="space-y-2">
-                  {(definition.rows || []).map((row, idx) => {
-                    const isMatched = simResult.ok && simResult.matched_rule_index === idx;
-                    return (
-                      <div
-                        key={idx}
-                        className={`p-2.5 rounded-lg border flex flex-col gap-2 ${
-                          isMatched
-                            ? 'border-emerald-500 bg-emerald-50/70 dark:bg-emerald-950/25'
+              {/* Quick suggestion dropdown for category variable */}
+              {(() => {
+                const varMeta = DEFAULT_BATCH_VARIABLES.find((v) => v.key === (definition.input_var || 'fabric_type'));
+                return (
+                  <div className="space-y-2">
+                    {(definition.rows || []).map((row, idx) => {
+                      const isMatched = simResult.ok && simResult.matched_rule_index === idx;
+                      return (
+                        <div
+                          key={idx}
+                          className={`p-2.5 rounded-lg border flex flex-col gap-2 ${isMatched
+                            ? 'border-emerald-500 bg-emerald-50/70 dark:bg-emerald-950/30'
                             : 'border-stroke dark:border-strokedark bg-white dark:bg-boxdark'
-                        }`}
-                      >
-                        <div className="flex flex-wrap items-center gap-2">
-                          <span className="text-[10px] font-bold text-gray-500">Dari (≥):</span>
-                          <input
-                            type="number"
-                            step="any"
-                            value={row.min ?? ''}
-                            onChange={(e) => {
-                              const rows = [...(definition.rows || [])];
-                              rows[idx] = { ...rows[idx], min: e.target.value === '' ? null : Number(e.target.value) };
-                              setDefinition({ ...definition, rows });
-                            }}
-                            placeholder="-∞"
-                            className="w-24 text-xs font-mono rounded border border-stroke dark:border-gray-700 bg-transparent px-2 py-1 text-black dark:text-white"
-                          />
-                          <span className="text-[10px] font-bold text-gray-500">Sampai (≤):</span>
-                          <input
-                            type="number"
-                            step="any"
-                            value={row.max ?? ''}
-                            onChange={(e) => {
-                              const rows = [...(definition.rows || [])];
-                              rows[idx] = { ...rows[idx], max: e.target.value === '' ? null : Number(e.target.value) };
-                              setDefinition({ ...definition, rows });
-                            }}
-                            placeholder="∞ (Tak terbatas)"
-                            className="w-28 text-xs font-mono rounded border border-stroke dark:border-gray-700 bg-transparent px-2 py-1 text-black dark:text-white"
-                          />
-                          <input
-                            type="text"
-                            value={row.label || ''}
-                            onChange={(e) => {
-                              const rows = [...(definition.rows || [])];
-                              rows[idx] = { ...rows[idx], label: e.target.value };
-                              setDefinition({ ...definition, rows });
-                            }}
-                            placeholder="Label (mis. Lot Besar)"
-                            className="flex-1 min-w-[110px] text-xs rounded border border-stroke dark:border-gray-700 bg-transparent px-2 py-1 text-black dark:text-white"
-                          />
-                          <button
-                            type="button"
-                            onClick={() => {
-                              const rows = (definition.rows || []).filter((_, i) => i !== idx);
-                              setDefinition({ ...definition, rows });
-                            }}
-                            className="text-rose-500 hover:bg-rose-50 p-1 rounded"
-                          >
-                            <Trash2 className="h-3.5 w-3.5" />
-                          </button>
-                        </div>
-                        <div className="flex items-center gap-2">
-                          <span className="text-[10px] font-black text-indigo-700 dark:text-indigo-300 shrink-0">→ HASIL:</span>
-                          {renderResultInputs(
-                            row.result_expr ?? '',
-                            (v) => {
-                              const rows = [...(definition.rows || [])];
-                              rows[idx] = { ...rows[idx], result_expr: v };
-                              setDefinition({ ...definition, rows });
-                            },
-                            row.outputs || {},
-                            (k, v) => {
-                              const rows = [...(definition.rows || [])];
-                              rows[idx] = { ...rows[idx], outputs: { ...(rows[idx].outputs || {}), [k]: v } };
-                              setDefinition({ ...definition, rows });
-                            },
-                            true
-                          )}
-                        </div>
-                      </div>
-                    );
-                  })}
-                </div>
-
-                {/* Default outside range */}
-                <div className="flex flex-col sm:flex-row sm:items-center gap-2 pt-2 border-t border-amber-200 dark:border-amber-800/60">
-                  <span className="text-[11px] font-bold text-gray-600 dark:text-gray-300 shrink-0">Default (Di luar rentang):</span>
-                  {renderResultInputs(
-                    definition.default_expr ?? '',
-                    (v) => setDefinition({ ...definition, default_expr: v }),
-                    definition.default_outputs || {},
-                    (k, v) =>
-                      setDefinition({
-                        ...definition,
-                        default_outputs: { ...(definition.default_outputs || {}), [k]: v },
-                      }),
-                    true
-                  )}
-                </div>
-              </div>
-            )}
-
-            {formulaType === 'LOOKUP_TABLE' && (
-              <div className="p-4 rounded-xl border border-emerald-200 dark:border-emerald-800/60 bg-emerald-50/25 dark:bg-emerald-950/10 space-y-3">
-                <div className="flex flex-wrap items-center justify-between gap-2">
-                  <div className="flex flex-wrap items-center gap-2">
-                    <span className="text-xs font-bold text-black dark:text-white">Petakan Berdasarkan:</span>
-                    <select
-                      value={definition.input_var || 'fabric_type'}
-                      onChange={(e) => setDefinition({ ...definition, input_var: e.target.value })}
-                      className="text-xs font-bold rounded border border-emerald-300 dark:border-emerald-700 bg-white dark:bg-slate-900 px-2.5 py-1.5 text-black dark:text-white"
-                    >
-                      {DEFAULT_BATCH_VARIABLES.filter((v) => v.type !== 'number').map((v) => (
-                        <option key={v.key} value={v.key}>
-                          {v.label}
-                        </option>
-                      ))}
-                    </select>
-                    <select
-                      value={definition.match_mode || 'contains'}
-                      onChange={(e) => setDefinition({ ...definition, match_mode: e.target.value })}
-                      className="text-xs rounded border border-stroke dark:border-gray-700 bg-white dark:bg-slate-900 px-2 py-1.5 text-black dark:text-white"
-                    >
-                      <option value="contains">Mengandung kata (fleksibel)</option>
-                      <option value="equals">Sama persis (Exact)</option>
-                    </select>
-                  </div>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      const rows = [
-                        ...(definition.rows || []),
-                        { match_values: '', match_mode: definition.match_mode || 'contains', result_expr: '0', outputs: Object.fromEntries(outputs.map((o) => [o.key, '0'])), label: '' },
-                      ];
-                      setDefinition({ ...definition, rows });
-                    }}
-                    className="flex items-center gap-1 px-2.5 py-1 text-xs font-bold rounded bg-emerald-600 text-white hover:bg-emerald-700"
-                  >
-                    <Plus className="h-3.5 w-3.5" /> Tambah Baris
-                  </button>
-                </div>
-
-                {/* Quick suggestion dropdown for category variable */}
-                {(() => {
-                  const varMeta = DEFAULT_BATCH_VARIABLES.find((v) => v.key === (definition.input_var || 'fabric_type'));
-                  return (
-                    <div className="space-y-2">
-                      {(definition.rows || []).map((row, idx) => {
-                        const isMatched = simResult.ok && simResult.matched_rule_index === idx;
-                        return (
-                          <div
-                            key={idx}
-                            className={`p-2.5 rounded-lg border flex flex-col gap-2 ${
-                              isMatched
-                                ? 'border-emerald-500 bg-emerald-50/70 dark:bg-emerald-950/30'
-                                : 'border-stroke dark:border-strokedark bg-white dark:bg-boxdark'
                             }`}
-                          >
-                            <div className="flex flex-wrap items-center gap-2">
-                              {varMeta?.options && (
-                                <select
-                                  value=""
-                                  onChange={(e) => {
-                                    if (!e.target.value) return;
-                                    const rows = [...(definition.rows || [])];
-                                    const cur = (rows[idx].match_values || '').trim();
-                                    rows[idx] = {
-                                      ...rows[idx],
-                                      match_values: cur ? `${cur}, ${e.target.value}` : e.target.value,
-                                    };
-                                    setDefinition({ ...definition, rows });
-                                  }}
-                                  className="text-[11px] font-semibold rounded border border-emerald-300 dark:border-emerald-700 bg-emerald-50 dark:bg-emerald-950/40 px-2 py-1 text-emerald-800 dark:text-emerald-200"
-                                >
-                                  <option value="">+ Pilih {varMeta.label}...</option>
-                                  {varMeta.options.map((opt) => (
-                                    <option key={opt} value={opt}>
-                                      {varMeta.option_labels?.[opt] || opt}
-                                    </option>
-                                  ))}
-                                </select>
-                              )}
-                              <input
-                                type="text"
-                                value={row.match_values || ''}
+                        >
+                          <div className="flex flex-wrap items-center gap-2">
+                            {varMeta?.options && (
+                              <select
+                                value=""
                                 onChange={(e) => {
+                                  if (!e.target.value) return;
                                   const rows = [...(definition.rows || [])];
-                                  rows[idx] = { ...rows[idx], match_values: e.target.value };
+                                  const cur = (rows[idx].match_values || '').trim();
+                                  rows[idx] = {
+                                    ...rows[idx],
+                                    match_values: cur ? `${cur}, ${e.target.value}` : e.target.value,
+                                  };
                                   setDefinition({ ...definition, rows });
                                 }}
-                                placeholder="Kata kunci (pisahkan koma, mis. POLYESTER, PES)"
-                                className="flex-1 min-w-[160px] text-xs font-bold rounded border border-stroke dark:border-gray-700 bg-transparent px-2 py-1 text-black dark:text-white"
-                              />
-                              <button
-                                type="button"
-                                onClick={() => {
-                                  const rows = (definition.rows || []).filter((_, i) => i !== idx);
-                                  setDefinition({ ...definition, rows });
-                                }}
-                                className="text-rose-500 hover:bg-rose-50 p-1 rounded"
+                                className="text-[11px] font-semibold rounded border border-emerald-300 dark:border-emerald-700 bg-emerald-50 dark:bg-emerald-950/40 px-2 py-1 text-emerald-800 dark:text-emerald-200"
                               >
-                                <Trash2 className="h-3.5 w-3.5" />
-                              </button>
-                            </div>
-                            <div className="flex items-center gap-2">
-                              <span className="text-[10px] font-black text-indigo-700 dark:text-indigo-300 shrink-0">→ HASIL:</span>
-                              {renderResultInputs(
-                                row.result_expr ?? '',
-                                (v) => {
-                                  const rows = [...(definition.rows || [])];
-                                  rows[idx] = { ...rows[idx], result_expr: v };
-                                  setDefinition({ ...definition, rows });
-                                },
-                                row.outputs || {},
-                                (k, v) => {
-                                  const rows = [...(definition.rows || [])];
-                                  rows[idx] = { ...rows[idx], outputs: { ...(rows[idx].outputs || {}), [k]: v } };
-                                  setDefinition({ ...definition, rows });
-                                },
-                                true
-                              )}
-                            </div>
+                                <option value="">+ Pilih {varMeta.label}...</option>
+                                {varMeta.options.map((opt) => (
+                                  <option key={opt} value={opt}>
+                                    {varMeta.option_labels?.[opt] || opt}
+                                  </option>
+                                ))}
+                              </select>
+                            )}
+                            <input
+                              type="text"
+                              value={row.match_values || ''}
+                              onChange={(e) => {
+                                const rows = [...(definition.rows || [])];
+                                rows[idx] = { ...rows[idx], match_values: e.target.value };
+                                setDefinition({ ...definition, rows });
+                              }}
+                              placeholder="Kata kunci (pisahkan koma, mis. POLYESTER, PES)"
+                              className="flex-1 min-w-[160px] text-xs font-bold rounded border border-stroke dark:border-gray-700 bg-transparent px-2 py-1 text-black dark:text-white"
+                            />
+                            <button
+                              type="button"
+                              onClick={() => {
+                                const rows = (definition.rows || []).filter((_, i) => i !== idx);
+                                setDefinition({ ...definition, rows });
+                              }}
+                              className="text-rose-500 hover:bg-rose-50 p-1 rounded"
+                            >
+                              <Trash2 className="h-3.5 w-3.5" />
+                            </button>
                           </div>
+                          <div className="flex items-center gap-2">
+                            <span className="text-[10px] font-black text-indigo-700 dark:text-indigo-300 shrink-0">→ HASIL:</span>
+                            {renderResultInputs(
+                              row.result_expr ?? '',
+                              (v) => {
+                                const rows = [...(definition.rows || [])];
+                                rows[idx] = { ...rows[idx], result_expr: v };
+                                setDefinition({ ...definition, rows });
+                              },
+                              row.outputs || {},
+                              (k, v) => {
+                                const rows = [...(definition.rows || [])];
+                                rows[idx] = { ...rows[idx], outputs: { ...(rows[idx].outputs || {}), [k]: v } };
+                                setDefinition({ ...definition, rows });
+                              },
+                              true
+                            )}
+                          </div>
+                        </div>
+                      );
+                    })}
+                  </div>
+                );
+              })()}
+
+              <div className="flex flex-col sm:flex-row sm:items-center gap-2 pt-2 border-t border-emerald-200 dark:border-emerald-800/60">
+                <span className="text-[11px] font-bold text-gray-600 dark:text-gray-300 shrink-0">Lainnya (Default):</span>
+                {renderResultInputs(
+                  definition.default_expr ?? '',
+                  (v) => setDefinition({ ...definition, default_expr: v }),
+                  definition.default_outputs || {},
+                  (k, v) =>
+                    setDefinition({
+                      ...definition,
+                      default_outputs: { ...(definition.default_outputs || {}), [k]: v },
+                    }),
+                  true
+                )}
+              </div>
+            </div>
+          )}
+
+          {/* RINGKASAN KALIMAT NATURAL */}
+          <div className="p-2.5 rounded-lg bg-gray-100/80 dark:bg-meta-4/50 border border-stroke dark:border-strokedark text-[11px] text-gray-700 dark:text-gray-200 flex items-start gap-2">
+            <Sparkles className="h-3.5 w-3.5 text-primary shrink-0 mt-0.5" />
+            <div>
+              <span className="font-bold">Ringkasan Aturan: </span>
+              <span>{humanSummary}</span>
+            </div>
+          </div>
+
+          {/* PENGIRIMAN CEPAT PER GRUP MESIN & MESIN */}
+          <div className="p-2.5 rounded-lg border border-stroke dark:border-strokedark space-y-2">
+            <div className="flex items-center justify-between">
+              <span className="text-xs font-bold text-black dark:text-white flex items-center gap-1.5">
+                <Globe className="h-4 w-4 text-emerald-600" />
+                Kirim Formula ke Grup / Mesin:
+              </span>
+              <label className="flex items-center gap-1.5 text-xs font-bold text-emerald-700 dark:text-emerald-400 cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={applyAllGroups}
+                  onChange={(e) => setApplyAllGroups(e.target.checked)}
+                  className="accent-emerald-600"
+                />
+                <span>Semua Mesin</span>
+              </label>
+            </div>
+            {!applyAllGroups && (
+              <div className="space-y-2.5">
+                {machineGroups.length > 0 && (
+                  <div className="space-y-1">
+                    <span className="text-[10px] font-bold uppercase tracking-wider text-indigo-600 dark:text-indigo-400">
+                      Pilih Grup Mesin ({selectedGroups.length} dipilih):
+                    </span>
+                    <div className="flex flex-wrap gap-1">
+                      {machineGroups.map((g) => {
+                        const checked = selectedGroups.includes(g.group_name);
+                        return (
+                          <button
+                            key={g.group_name}
+                            type="button"
+                            onClick={() =>
+                              setSelectedGroups((prev) =>
+                                prev.includes(g.group_name)
+                                  ? prev.filter((x) => x !== g.group_name)
+                                  : [...prev, g.group_name]
+                              )
+                            }
+                            className={`px-2 py-0.5 rounded text-[10px] font-bold border transition ${checked
+                              ? 'bg-indigo-600 text-white border-indigo-600'
+                              : 'bg-white dark:bg-slate-900 text-gray-600 dark:text-gray-300 border-stroke dark:border-gray-700 hover:border-indigo-500'
+                              }`}
+                          >
+                            {checked ? '✓ ' : '+ '}
+                            {g.group_name} ({g.machine_count})
+                          </button>
                         );
                       })}
                     </div>
-                  );
-                })()}
+                  </div>
+                )}
 
-                <div className="flex flex-col sm:flex-row sm:items-center gap-2 pt-2 border-t border-emerald-200 dark:border-emerald-800/60">
-                  <span className="text-[11px] font-bold text-gray-600 dark:text-gray-300 shrink-0">Lainnya (Default):</span>
-                  {renderResultInputs(
-                    definition.default_expr ?? '',
-                    (v) => setDefinition({ ...definition, default_expr: v }),
-                    definition.default_outputs || {},
-                    (k, v) =>
-                      setDefinition({
-                        ...definition,
-                        default_outputs: { ...(definition.default_outputs || {}), [k]: v },
-                      }),
-                    true
-                  )}
-                </div>
-              </div>
-            )}
-
-            {/* RINGKASAN KALIMAT NATURAL */}
-            <div className="p-3 rounded-lg bg-gray-100/80 dark:bg-meta-4/50 border border-stroke dark:border-strokedark text-xs text-gray-700 dark:text-gray-200 flex items-start gap-2">
-              <Sparkles className="h-4 w-4 text-primary shrink-0 mt-0.5" />
-              <div>
-                <span className="font-bold">Ringkasan Aturan: </span>
-                <span>{humanSummary}</span>
-              </div>
-            </div>
-
-            {/* PENGIRIMAN CEPAT PER MESIN */}
-            <div className="p-3.5 rounded-lg border border-stroke dark:border-strokedark space-y-2.5">
-              <div className="flex items-center justify-between">
-                <span className="text-xs font-bold text-black dark:text-white flex items-center gap-1.5">
-                  <Globe className="h-4 w-4 text-emerald-600" />
-                  Kirim Formula ke Mesin:
-                </span>
-                <label className="flex items-center gap-1.5 text-xs font-bold text-emerald-700 dark:text-emerald-400 cursor-pointer">
-                  <input
-                    type="checkbox"
-                    checked={applyAllGroups}
-                    onChange={(e) => setApplyAllGroups(e.target.checked)}
-                    className="accent-emerald-600"
-                  />
-                  <span>Semua Mesin</span>
-                </label>
-              </div>
-              {!applyAllGroups && (
                 <div className="space-y-1.5">
                   <div className="flex items-center justify-between gap-2">
                     <span className="text-[10px] font-bold uppercase tracking-wider text-gray-500">
-                      Pilih Mesin ({selectedMachines.length} dipilih):
+                      Pilih Mesin Spesifik ({selectedMachines.length} dipilih):
                     </span>
                     <input
                       type="text"
                       value={machineFilter}
                       onChange={(e) => setMachineFilter(e.target.value)}
-                      placeholder="Cari mesin (DONPRO...)"
+                      placeholder="Cari mesin..."
                       className="w-44 text-[11px] rounded border border-stroke dark:border-gray-700 bg-white dark:bg-slate-900 px-2 py-0.5 text-black dark:text-white outline-none focus:border-primary"
                     />
                   </div>
@@ -2254,7 +2543,8 @@ export default function FormulaEditorModal({
                     {simMachineOptions
                       .filter((m) =>
                         !machineFilter.trim() ||
-                        String(m.no).toLowerCase().includes(machineFilter.trim().toLowerCase())
+                        String(m.no).toLowerCase().includes(machineFilter.trim().toLowerCase()) ||
+                        String(m.group_name || '').toLowerCase().includes(machineFilter.trim().toLowerCase())
                       )
                       .map((m) => {
                         const checked = selectedMachines.includes(m.no);
@@ -2269,11 +2559,11 @@ export default function FormulaEditorModal({
                                   : [...prev, m.no]
                               )
                             }
-                            className={`px-2 py-0.5 rounded text-[10px] font-mono font-bold border transition ${
-                              checked
-                                ? 'bg-cyan-600 text-white border-cyan-600'
-                                : 'bg-white dark:bg-slate-900 text-gray-600 dark:text-gray-300 border-stroke dark:border-gray-700 hover:border-cyan-500'
-                            }`}
+                            className={`px-2 py-0.5 rounded text-[10px] font-mono font-bold border transition ${checked
+                              ? 'bg-cyan-600 text-white border-cyan-600'
+                              : 'bg-white dark:bg-slate-900 text-gray-600 dark:text-gray-300 border-stroke dark:border-gray-700 hover:border-cyan-500'
+                              }`}
+                            title={m.label}
                           >
                             {checked ? '✓ ' : '+ '}
                             {m.no}
@@ -2282,243 +2572,8 @@ export default function FormulaEditorModal({
                       })}
                   </div>
                 </div>
-              )}
-            </div>
-          </div>
-
-          {/* RIGHT: LIVE SIMULATOR (4 cols) */}
-          <div className="lg:col-span-4 bg-gray-50/90 dark:bg-[#0d1624] overflow-y-auto p-4 space-y-4">
-            <div className="flex items-center gap-2 border-b border-stroke dark:border-strokedark pb-2.5">
-              <Play className="h-4 w-4 text-emerald-600" />
-              <div>
-                <h3 className="text-xs font-black uppercase tracking-wider text-black dark:text-white">
-                  Simulator Uji Coba Instan
-                </h3>
-                <p className="text-[10px] text-gray-500">Ubah contoh input batch di bawah untuk cek hasil seketika.</p>
               </div>
-            </div>
-
-            {/* RESULT CARD */}
-            <div
-              className={`p-4 rounded-xl border-2 shadow-xs space-y-2 ${
-                simResult.ok
-                  ? 'border-emerald-500 bg-white dark:bg-boxdark'
-                  : 'border-rose-500 bg-rose-50 dark:bg-rose-950/30'
-              }`}
-            >
-              {simResult.ok ? (
-                <>
-                  <div className="text-[10px] font-bold uppercase tracking-wider text-emerald-600 dark:text-emerald-400">
-                    Hasil Kalkulasi ({simResult.matched_label})
-                  </div>
-                  {outputMode === 'SINGLE' ? (
-                    <div className="flex items-baseline gap-1.5">
-                      <span className="text-3xl font-black font-mono text-black dark:text-white tabular-nums">
-                        {simResult.value}
-                      </span>
-                      {unit && <span className="text-sm font-bold text-gray-500">{unit}</span>}
-                    </div>
-                  ) : (
-                    <div className="space-y-1.5">
-                      {Object.values(simResult.values || {}).map((item) => {
-                        const outSpec = outputs.find((o) => o.key === item.key);
-                        return (
-                          <div
-                            key={item.key}
-                            className="flex items-center justify-between gap-2 text-xs py-1 border-b last:border-b-0 border-stroke dark:border-strokedark"
-                          >
-                            <span className="font-semibold text-gray-600 dark:text-gray-300 truncate">
-                              {outSpec?.target_function_id && (
-                                <span className="mr-1 px-1 py-0.5 rounded text-[9px] font-mono font-bold bg-indigo-100 dark:bg-indigo-900/50 text-indigo-700 dark:text-indigo-300">
-                                  F{outSpec.target_function_id}·P{outSpec.default_param_slot || 1}
-                                </span>
-                              )}
-                              {item.label}
-                            </span>
-                            <span className="font-mono font-black text-emerald-600 dark:text-emerald-400 shrink-0">
-                              {item.value} {item.unit}
-                            </span>
-                          </div>
-                        );
-                      })}
-                    </div>
-                  )}
-                  {simResult.clamped && (
-                    <div className="text-[10px] text-amber-600 dark:text-amber-400 font-semibold flex items-center gap-1">
-                      <AlertTriangle className="h-3 w-3" /> Nilai dibatasi ke rentang aman Min/Maks.
-                    </div>
-                  )}
-                </>
-              ) : (
-                <div className="text-xs font-bold text-rose-600 dark:text-rose-400 flex items-start gap-1.5">
-                  <AlertTriangle className="h-4 w-4 shrink-0 mt-0.5" />
-                  <span>{simResult.error}</span>
-                </div>
-              )}
-            </div>
-
-            {/* SIMULATOR INPUTS (DROPDOWN + ANGKA) */}
-            <div className="space-y-2.5 text-xs">
-              <div className="p-2 rounded-lg bg-emerald-50/70 dark:bg-emerald-950/20 border border-emerald-200 dark:border-emerald-800/60 space-y-1.5">
-                <div className="flex items-center justify-between">
-                  <label className="text-[10px] font-bold text-emerald-800 dark:text-emerald-300 uppercase">
-                    Muat Config Mesin (MACHCONF)
-                  </label>
-                  {loadingSimMachine && <span className="text-[10px] text-emerald-600">Memuat...</span>}
-                </div>
-                <select
-                  value={simMachineNo}
-                  onChange={(e) => handleLoadSimMachineConfig(e.target.value)}
-                  className="w-full font-bold rounded border border-emerald-300 dark:border-emerald-700 bg-white dark:bg-slate-900 px-2 py-1 text-black dark:text-white"
-                >
-                  <option value="">-- Nilai Manual / Default --</option>
-                  {simMachineOptions.map((m) => (
-                    <option key={m.no} value={m.no}>{m.label}</option>
-                  ))}
-                </select>
-                <div className="grid grid-cols-3 gap-1 text-[10px] text-emerald-900 dark:text-emerald-200 font-mono">
-                  <span>Kap: <b>{simCtx.machine_capacity_kg}kg</b></span>
-                  <span>AirMaks: <b>{simCtx.machine_max_fill_l}L</b></span>
-                  <span>Suhu: <b>{simCtx.machine_max_temp_c}°C</b></span>
-                  <span>Winch: <b>{simCtx.machine_winch_max_speed}</b></span>
-                  <span>DT1: <b>{simCtx.machine_dt1_max_l}L</b></span>
-                  <span>ST1: <b>{simCtx.machine_st1_max_l}L</b></span>
-                </div>
-              </div>
-
-              <div className="grid grid-cols-2 gap-2">
-                <div>
-                  <label className="block text-[10px] font-bold text-gray-500 mb-0.5">Berat Kain (kg)</label>
-                  <input
-                    type="number"
-                    value={simCtx.fabric_weight_kg}
-                    onChange={(e) => setSimCtx({ ...simCtx, fabric_weight_kg: Number(e.target.value) })}
-                    className="w-full font-mono font-bold rounded border border-stroke dark:border-gray-700 bg-white dark:bg-slate-900 px-2 py-1.5 text-black dark:text-white"
-                  />
-                </div>
-                <div>
-                  <label className="block text-[10px] font-bold text-gray-500 mb-0.5">Liquor Ratio (1:x)</label>
-                  <input
-                    type="number"
-                    step="0.5"
-                    value={simCtx.liquor_ratio}
-                    onChange={(e) => setSimCtx({ ...simCtx, liquor_ratio: Number(e.target.value) })}
-                    className="w-full font-mono font-bold rounded border border-stroke dark:border-gray-700 bg-white dark:bg-slate-900 px-2 py-1.5 text-black dark:text-white"
-                  />
-                </div>
-              </div>
-
-              <div className="grid grid-cols-2 gap-2">
-                <div>
-                  <label className="block text-[10px] font-bold text-gray-500 mb-0.5">Jenis Kain / Serat</label>
-                  <select
-                    value={simCtx.fabric_type}
-                    onChange={(e) => setSimCtx({ ...simCtx, fabric_type: e.target.value })}
-                    className="w-full font-bold rounded border border-stroke dark:border-gray-700 bg-white dark:bg-slate-900 px-2 py-1.5 text-black dark:text-white"
-                  >
-                    {FABRIC_TYPE_OPTIONS.map((ft) => (
-                      <option key={ft} value={ft}>{ft}</option>
-                    ))}
-                  </select>
-                </div>
-                <div>
-                  <label className="block text-[10px] font-bold text-gray-500 mb-0.5">Kedalaman Warna</label>
-                  <select
-                    value={simCtx.color_shade}
-                    onChange={(e) => setSimCtx({ ...simCtx, color_shade: e.target.value })}
-                    className="w-full font-bold rounded border border-stroke dark:border-gray-700 bg-white dark:bg-slate-900 px-2 py-1.5 text-black dark:text-white"
-                  >
-                    {COLOR_SHADE_OPTIONS.map((sh) => (
-                      <option key={sh} value={sh}>{sh}</option>
-                    ))}
-                  </select>
-                </div>
-              </div>
-
-              <button
-                type="button"
-                onClick={() => setShowExtraSim((v) => !v)}
-                className="w-full flex items-center justify-between px-2 py-1 rounded text-[11px] font-bold text-gray-600 dark:text-gray-300 bg-gray-100/80 dark:bg-slate-800/70 hover:bg-gray-200/70 transition"
-              >
-                <span>Input Batch Tambahan (Zat Warna, Redye, GSM, Artikel)</span>
-                <ChevronDown className={`h-3.5 w-3.5 transition-transform ${showExtraSim ? 'rotate-180' : ''}`} />
-              </button>
-
-              {showExtraSim && (
-                <div className="space-y-2.5 pt-1">
-                  <div className="grid grid-cols-2 gap-2">
-                    <div>
-                      <label className="block text-[10px] font-bold text-gray-500 mb-0.5">Jenis Zat Warna</label>
-                      <select
-                        value={simCtx.dye_type}
-                        onChange={(e) => setSimCtx({ ...simCtx, dye_type: e.target.value })}
-                        className="w-full rounded border border-stroke dark:border-gray-700 bg-white dark:bg-slate-900 px-2 py-1.5 text-black dark:text-white"
-                      >
-                        {DYE_TYPE_OPTIONS.map((dt) => (
-                          <option key={dt} value={dt}>{dt}</option>
-                        ))}
-                      </select>
-                    </div>
-                    <div>
-                      <label className="block text-[10px] font-bold text-gray-500 mb-0.5">Status Redye</label>
-                      <select
-                        value={simCtx.redye}
-                        onChange={(e) => setSimCtx({ ...simCtx, redye: e.target.value })}
-                        className="w-full rounded border border-stroke dark:border-gray-700 bg-white dark:bg-slate-900 px-2 py-1.5 text-black dark:text-white"
-                      >
-                        <option value="0">Normal (0)</option>
-                        <option value="1">Redye (1)</option>
-                      </select>
-                    </div>
-                  </div>
-
-                  <div className="grid grid-cols-3 gap-2">
-                    <div>
-                      <label className="block text-[10px] font-bold text-gray-500 mb-0.5">GSM</label>
-                      <input
-                        type="number"
-                        value={simCtx.fabric_gsm}
-                        onChange={(e) => setSimCtx({ ...simCtx, fabric_gsm: Number(e.target.value) })}
-                        className="w-full font-mono rounded border border-stroke dark:border-gray-700 bg-white dark:bg-slate-900 px-2 py-1 text-black dark:text-white"
-                      />
-                    </div>
-                    <div>
-                      <label className="block text-[10px] font-bold text-gray-500 mb-0.5">Panjang (m)</label>
-                      <input
-                        type="number"
-                        value={simCtx.fabric_length}
-                        onChange={(e) => setSimCtx({ ...simCtx, fabric_length: Number(e.target.value) })}
-                        className="w-full font-mono rounded border border-stroke dark:border-gray-700 bg-white dark:bg-slate-900 px-2 py-1 text-black dark:text-white"
-                      />
-                    </div>
-                    <div>
-                      <label className="block text-[10px] font-bold text-gray-500 mb-0.5">Kap. Mesin</label>
-                      <input
-                        type="number"
-                        value={simCtx.machine_capacity_kg}
-                        onChange={(e) => setSimCtx({ ...simCtx, machine_capacity_kg: Number(e.target.value) })}
-                        className="w-full font-mono rounded border border-stroke dark:border-gray-700 bg-white dark:bg-slate-900 px-2 py-1 text-black dark:text-white"
-                      />
-                    </div>
-                  </div>
-
-                  <div>
-                    <label className="block text-[10px] font-bold text-gray-500 mb-0.5">Artikel Kain</label>
-                    <input
-                      type="text"
-                      value={simCtx.article}
-                      onChange={(e) => setSimCtx({ ...simCtx, article: e.target.value })}
-                      className="w-full rounded border border-stroke dark:border-gray-700 bg-white dark:bg-slate-900 px-2 py-1 text-black dark:text-white"
-                    />
-                  </div>
-                </div>
-              )}
-
-              <div className="p-2 rounded bg-white dark:bg-boxdark border border-stroke dark:border-strokedark text-[10px] text-gray-500 flex justify-between">
-                <span>Total Air: <strong className="font-mono text-black dark:text-white">{(simCtx.fabric_weight_kg * simCtx.liquor_ratio).toFixed(0)} L</strong></span>
-                <span>Beban Mesin: <strong className="font-mono text-black dark:text-white">{simCtx.machine_capacity_kg > 0 ? ((simCtx.fabric_weight_kg / simCtx.machine_capacity_kg) * 100).toFixed(0) : 100}%</strong></span>
-              </div>
-            </div>
+            )}
           </div>
         </div>
 
@@ -2528,6 +2583,14 @@ export default function FormulaEditorModal({
             Formula akan otomatis divalidasi & tersedia di Program Studio sesuai Grup Mesin terpilih.
           </span>
           <div className="flex items-center gap-2">
+            <button
+              type="button"
+              onClick={() => setShowSimulatorModal(true)}
+              className="flex items-center gap-1.5 px-3.5 py-2 text-xs font-bold rounded-lg border border-emerald-400 dark:border-emerald-700 bg-emerald-50 dark:bg-emerald-950/30 text-emerald-700 dark:text-emerald-300 hover:bg-emerald-100 dark:hover:bg-emerald-950/60 transition"
+            >
+              <Play className="h-3.5 w-3.5" />
+              <span>Uji Coba Simulator</span>
+            </button>
             <button
               type="button"
               onClick={onClose}
@@ -2547,6 +2610,412 @@ export default function FormulaEditorModal({
           </div>
         </div>
       </div>
+
+      {/* POPUP: SIMULATOR UJI COBA INSTAN */}
+      {showSimulatorModal && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-label="Simulator Uji Coba Instan"
+          onClick={() => setShowSimulatorModal(false)}
+          className="fixed inset-0 z-[80] flex items-center justify-center bg-black/60 backdrop-blur-xs p-4 animate-in fade-in"
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className="w-full max-w-2xl max-h-[90vh] rounded-xl border border-stroke dark:border-strokedark bg-gray-50 dark:bg-[#0d1624] shadow-2xl flex flex-col overflow-hidden"
+          >
+            <div className="flex items-center justify-between px-5 py-3.5 border-b border-stroke dark:border-strokedark bg-white dark:bg-boxdark">
+              <div className="flex items-center gap-2">
+                <Play className="h-4 w-4 text-emerald-600" />
+                <div>
+                  <h3 className="text-xs font-black uppercase tracking-wider text-black dark:text-white">
+                    Simulator Uji Coba Instan
+                  </h3>
+                  <p className="text-[10px] text-gray-500">Ubah contoh input batch di bawah untuk cek hasil seketika.</p>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => setShowSimulatorModal(false)}
+                className="p-1.5 rounded-lg text-gray-400 hover:text-black dark:hover:text-white hover:bg-gray-100 dark:hover:bg-meta-4"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+
+            <div className="flex-1 overflow-y-auto p-5 space-y-4">
+
+              {/* RESULT CARD */}
+              <div
+                className={`p-4 rounded-xl border-2 shadow-xs space-y-2 ${simResult.ok
+                  ? 'border-emerald-500 bg-white dark:bg-boxdark'
+                  : 'border-rose-500 bg-rose-50 dark:bg-rose-950/30'
+                  }`}
+              >
+                {simResult.ok ? (
+                  <>
+                    <div className="text-[10px] font-bold uppercase tracking-wider text-emerald-600 dark:text-emerald-400">
+                      Hasil Kalkulasi ({simResult.matched_label})
+                    </div>
+                    {outputMode === 'SINGLE' ? (
+                      <div className="flex items-baseline gap-1.5">
+                        <span className="text-3xl font-black font-mono text-black dark:text-white tabular-nums">
+                          {simResult.value}
+                        </span>
+                        {unit && <span className="text-sm font-bold text-gray-500">{unit}</span>}
+                      </div>
+                    ) : (
+                      <div className="space-y-1.5">
+                        {Object.values(simResult.values || {}).map((item) => {
+                          const outSpec = outputs.find((o) => o.key === item.key);
+                          return (
+                            <div
+                              key={item.key}
+                              className="flex items-center justify-between gap-2 text-xs py-1 border-b last:border-b-0 border-stroke dark:border-strokedark"
+                            >
+                              <span className="font-semibold text-gray-600 dark:text-gray-300 truncate">
+                                {outSpec?.target_function_id && (
+                                  <span className="mr-1 px-1 py-0.5 rounded text-[9px] font-mono font-bold bg-indigo-100 dark:bg-indigo-900/50 text-indigo-700 dark:text-indigo-300">
+                                    F{outSpec.target_function_id}·P{outSpec.default_param_slot || 1}
+                                  </span>
+                                )}
+                                {item.label}
+                              </span>
+                              <span className="font-mono font-black text-emerald-600 dark:text-emerald-400 shrink-0">
+                                {item.value} {item.unit}
+                              </span>
+                            </div>
+                          );
+                        })}
+                      </div>
+                    )}
+                    {simResult.clamped && (
+                      <div className="text-[10px] text-amber-600 dark:text-amber-400 font-semibold flex items-center gap-1">
+                        <AlertTriangle className="h-3 w-3" /> Nilai dibatasi ke rentang aman Min/Maks.
+                      </div>
+                    )}
+                  </>
+                ) : (
+                  <div className="text-xs font-bold text-rose-600 dark:text-rose-400 flex items-start gap-1.5">
+                    <AlertTriangle className="h-4 w-4 shrink-0 mt-0.5" />
+                    <span>{simResult.error}</span>
+                  </div>
+                )}
+              </div>
+
+              {/* SIMULATOR INPUTS (DROPDOWN + ANGKA) */}
+              <div className="space-y-2.5 text-xs">
+                <div className="p-2 rounded-lg bg-emerald-50/70 dark:bg-emerald-950/20 border border-emerald-200 dark:border-emerald-800/60 space-y-1.5">
+                  <div className="flex items-center justify-between">
+                    <label className="text-[10px] font-bold text-emerald-800 dark:text-emerald-300 uppercase">
+                      Muat Config Mesin (MACHCONF)
+                    </label>
+                    {loadingSimMachine && <span className="text-[10px] text-emerald-600">Memuat...</span>}
+                  </div>
+                  <select
+                    value={simMachineNo}
+                    onChange={(e) => handleLoadSimMachineConfig(e.target.value)}
+                    className="w-full font-bold rounded border border-emerald-300 dark:border-emerald-700 bg-white dark:bg-slate-900 px-2 py-1 text-black dark:text-white"
+                  >
+                    <option value="">-- Nilai Manual / Default --</option>
+                    {simMachineOptions.map((m) => (
+                      <option key={m.no} value={m.no}>{m.label}</option>
+                    ))}
+                  </select>
+                  <div className="grid grid-cols-3 gap-1 text-[10px] text-emerald-900 dark:text-emerald-200 font-mono">
+                    <span>Kap: <b>{simCtx.machine_capacity_kg}kg</b></span>
+                    <span>AirMaks: <b>{simCtx.machine_max_fill_l}L</b></span>
+                    <span>Suhu: <b>{simCtx.machine_max_temp_c}°C</b></span>
+                    <span>Winch: <b>{simCtx.machine_winch_max_speed}</b></span>
+                    <span>DT1: <b>{simCtx.machine_dt1_max_l}L</b></span>
+                    <span>ST1: <b>{simCtx.machine_st1_max_l}L</b></span>
+                  </div>
+                </div>
+
+                <div className="grid grid-cols-2 gap-2">
+                  <div>
+                    <label className="block text-[10px] font-bold text-gray-500 mb-0.5">Berat Kain (kg)</label>
+                    <input
+                      type="number"
+                      value={simCtx.fabric_weight_kg}
+                      onChange={(e) => setSimCtx({ ...simCtx, fabric_weight_kg: Number(e.target.value) })}
+                      className="w-full font-mono font-bold rounded border border-stroke dark:border-gray-700 bg-white dark:bg-slate-900 px-2 py-1.5 text-black dark:text-white"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-[10px] font-bold text-gray-500 mb-0.5">Liquor Ratio (1:x)</label>
+                    <input
+                      type="number"
+                      step="0.5"
+                      value={simCtx.liquor_ratio}
+                      onChange={(e) => setSimCtx({ ...simCtx, liquor_ratio: Number(e.target.value) })}
+                      className="w-full font-mono font-bold rounded border border-stroke dark:border-gray-700 bg-white dark:bg-slate-900 px-2 py-1.5 text-black dark:text-white"
+                    />
+                  </div>
+                </div>
+
+                <div className="grid grid-cols-2 gap-2">
+                  <div>
+                    <label className="block text-[10px] font-bold text-gray-500 mb-0.5">Jenis Kain / Serat</label>
+                    <select
+                      value={simCtx.fabric_type}
+                      onChange={(e) => setSimCtx({ ...simCtx, fabric_type: e.target.value })}
+                      className="w-full font-bold rounded border border-stroke dark:border-gray-700 bg-white dark:bg-slate-900 px-2 py-1.5 text-black dark:text-white"
+                    >
+                      {FABRIC_TYPE_OPTIONS.map((ft) => (
+                        <option key={ft} value={ft}>{ft}</option>
+                      ))}
+                    </select>
+                  </div>
+                  <div>
+                    <label className="block text-[10px] font-bold text-gray-500 mb-0.5">Kedalaman Warna</label>
+                    <select
+                      value={simCtx.color_shade}
+                      onChange={(e) => setSimCtx({ ...simCtx, color_shade: e.target.value })}
+                      className="w-full font-bold rounded border border-stroke dark:border-gray-700 bg-white dark:bg-slate-900 px-2 py-1.5 text-black dark:text-white"
+                    >
+                      {COLOR_SHADE_OPTIONS.map((sh) => (
+                        <option key={sh} value={sh}>{sh}</option>
+                      ))}
+                    </select>
+                  </div>
+                </div>
+
+                <button
+                  type="button"
+                  onClick={() => setShowExtraSim((v) => !v)}
+                  className="w-full flex items-center justify-between px-2 py-1 rounded text-[11px] font-bold text-gray-600 dark:text-gray-300 bg-gray-100/80 dark:bg-slate-800/70 hover:bg-gray-200/70 transition"
+                >
+                  <span>Input Batch Tambahan (Zat Warna, Redye, GSM, Artikel)</span>
+                  <ChevronDown className={`h-3.5 w-3.5 transition-transform ${showExtraSim ? 'rotate-180' : ''}`} />
+                </button>
+
+                {showExtraSim && (
+                  <div className="space-y-2.5 pt-1">
+                    <div className="grid grid-cols-2 gap-2">
+                      <div>
+                        <label className="block text-[10px] font-bold text-gray-500 mb-0.5">Jenis Zat Warna</label>
+                        <select
+                          value={simCtx.dye_type}
+                          onChange={(e) => setSimCtx({ ...simCtx, dye_type: e.target.value })}
+                          className="w-full rounded border border-stroke dark:border-gray-700 bg-white dark:bg-slate-900 px-2 py-1.5 text-black dark:text-white"
+                        >
+                          {DYE_TYPE_OPTIONS.map((dt) => (
+                            <option key={dt} value={dt}>{dt}</option>
+                          ))}
+                        </select>
+                      </div>
+                      <div>
+                        <label className="block text-[10px] font-bold text-gray-500 mb-0.5">Status Redye</label>
+                        <select
+                          value={simCtx.redye}
+                          onChange={(e) => setSimCtx({ ...simCtx, redye: e.target.value })}
+                          className="w-full rounded border border-stroke dark:border-gray-700 bg-white dark:bg-slate-900 px-2 py-1.5 text-black dark:text-white"
+                        >
+                          <option value="0">Normal (0)</option>
+                          <option value="1">Redye (1)</option>
+                        </select>
+                      </div>
+                    </div>
+
+                    <div className="grid grid-cols-3 gap-2">
+                      <div>
+                        <label className="block text-[10px] font-bold text-gray-500 mb-0.5">GSM</label>
+                        <input
+                          type="number"
+                          value={simCtx.fabric_gsm}
+                          onChange={(e) => setSimCtx({ ...simCtx, fabric_gsm: Number(e.target.value) })}
+                          className="w-full font-mono rounded border border-stroke dark:border-gray-700 bg-white dark:bg-slate-900 px-2 py-1 text-black dark:text-white"
+                        />
+                      </div>
+                      <div>
+                        <label className="block text-[10px] font-bold text-gray-500 mb-0.5">Panjang (m)</label>
+                        <input
+                          type="number"
+                          value={simCtx.fabric_length}
+                          onChange={(e) => setSimCtx({ ...simCtx, fabric_length: Number(e.target.value) })}
+                          className="w-full font-mono rounded border border-stroke dark:border-gray-700 bg-white dark:bg-slate-900 px-2 py-1 text-black dark:text-white"
+                        />
+                      </div>
+                      <div>
+                        <label className="block text-[10px] font-bold text-gray-500 mb-0.5">Kap. Mesin</label>
+                        <input
+                          type="number"
+                          value={simCtx.machine_capacity_kg}
+                          onChange={(e) => setSimCtx({ ...simCtx, machine_capacity_kg: Number(e.target.value) })}
+                          className="w-full font-mono rounded border border-stroke dark:border-gray-700 bg-white dark:bg-slate-900 px-2 py-1 text-black dark:text-white"
+                        />
+                      </div>
+                    </div>
+
+                    <div>
+                      <label className="block text-[10px] font-bold text-gray-500 mb-0.5">Artikel Kain</label>
+                      <input
+                        type="text"
+                        value={simCtx.article}
+                        onChange={(e) => setSimCtx({ ...simCtx, article: e.target.value })}
+                        className="w-full rounded border border-stroke dark:border-gray-700 bg-white dark:bg-slate-900 px-2 py-1 text-black dark:text-white"
+                      />
+                    </div>
+
+                    <div className="grid grid-cols-3 gap-2">
+                      <div>
+                        <label className="block text-[10px] font-bold text-gray-500 mb-0.5">Batch No</label>
+                        <input
+                          type="text"
+                          value={simCtx.batch_no || ''}
+                          onChange={(e) => setSimCtx({ ...simCtx, batch_no: e.target.value })}
+                          className="w-full font-mono rounded border border-stroke dark:border-gray-700 bg-white dark:bg-slate-900 px-2 py-1 text-black dark:text-white"
+                        />
+                      </div>
+                      <div>
+                        <label className="block text-[10px] font-bold text-gray-500 mb-0.5">Program No</label>
+                        <input
+                          type="number"
+                          value={simCtx.program_no ?? 1}
+                          onChange={(e) => setSimCtx({ ...simCtx, program_no: Number(e.target.value) })}
+                          className="w-full font-mono rounded border border-stroke dark:border-gray-700 bg-white dark:bg-slate-900 px-2 py-1 text-black dark:text-white"
+                        />
+                      </div>
+                      <div>
+                        <label className="block text-[10px] font-bold text-gray-500 mb-0.5">Warna (RGB)</label>
+                        <input
+                          type="color"
+                          value={simCtx.color_hex || '#800080'}
+                          onChange={(e) => setSimCtx({ ...simCtx, color_hex: e.target.value.toUpperCase() })}
+                          className="w-full h-7 rounded border border-stroke dark:border-gray-700 bg-white dark:bg-slate-900 cursor-pointer p-0.5"
+                        />
+                      </div>
+                    </div>
+
+                    <div>
+                      <label className="block text-[10px] font-bold text-gray-500 mb-0.5">Note1</label>
+                      <input
+                        type="text"
+                        value={simCtx.note1 || ''}
+                        onChange={(e) => setSimCtx({ ...simCtx, note1: e.target.value })}
+                        placeholder="LOT-001A,LOT-001B"
+                        className="w-full rounded border border-stroke dark:border-gray-700 bg-white dark:bg-slate-900 px-2 py-1 text-black dark:text-white"
+                      />
+                    </div>
+
+                    <div className="grid grid-cols-2 gap-2">
+                      <div>
+                        <label className="block text-[10px] font-bold text-gray-500 mb-0.5">ImportState</label>
+                        <input
+                          type="number"
+                          value={simCtx.import_state ?? 0}
+                          onChange={(e) => setSimCtx({ ...simCtx, import_state: Number(e.target.value) })}
+                          className="w-full font-mono rounded border border-stroke dark:border-gray-700 bg-white dark:bg-slate-900 px-2 py-1 text-black dark:text-white"
+                        />
+                      </div>
+                      <div>
+                        <label className="block text-[10px] font-bold text-gray-500 mb-0.5">TypeOfProcedureNo</label>
+                        <input
+                          type="number"
+                          value={simCtx.type_of_procedure_no ?? 1}
+                          onChange={(e) => setSimCtx({ ...simCtx, type_of_procedure_no: Number(e.target.value) })}
+                          className="w-full font-mono rounded border border-stroke dark:border-gray-700 bg-white dark:bg-slate-900 px-2 py-1 text-black dark:text-white"
+                        />
+                      </div>
+                      <div>
+                        <label className="block text-[10px] font-bold text-gray-500 mb-0.5">ProcessType1</label>
+                        <input
+                          type="number"
+                          value={simCtx.process_type_1 ?? 1}
+                          onChange={(e) => setSimCtx({ ...simCtx, process_type_1: Number(e.target.value) })}
+                          className="w-full font-mono rounded border border-stroke dark:border-gray-700 bg-white dark:bg-slate-900 px-2 py-1 text-black dark:text-white"
+                        />
+                      </div>
+                      <div>
+                        <label className="block text-[10px] font-bold text-gray-500 mb-0.5">ProcessType2</label>
+                        <input
+                          type="number"
+                          value={simCtx.process_type_2 ?? 1}
+                          onChange={(e) => setSimCtx({ ...simCtx, process_type_2: Number(e.target.value) })}
+                          className="w-full font-mono rounded border border-stroke dark:border-gray-700 bg-white dark:bg-slate-900 px-2 py-1 text-black dark:text-white"
+                        />
+                      </div>
+                    </div>
+
+                    <div className="grid grid-cols-3 gap-2">
+                      <div>
+                        <label className="block text-[10px] font-bold text-gray-500 mb-0.5">Param11 (Cycle)</label>
+                        <input
+                          type="number"
+                          value={simCtx.parameter_11 ?? 2}
+                          onChange={(e) => setSimCtx({ ...simCtx, parameter_11: Number(e.target.value) })}
+                          className="w-full font-mono rounded border border-stroke dark:border-gray-700 bg-white dark:bg-slate-900 px-2 py-1 text-black dark:text-white"
+                        />
+                      </div>
+                      <div>
+                        <label className="block text-[10px] font-bold text-gray-500 mb-0.5">Param15 (Soda)</label>
+                        <input
+                          type="number"
+                          value={simCtx.parameter_15 ?? 0}
+                          onChange={(e) => setSimCtx({ ...simCtx, parameter_15: Number(e.target.value) })}
+                          className="w-full font-mono rounded border border-stroke dark:border-gray-700 bg-white dark:bg-slate-900 px-2 py-1 text-black dark:text-white"
+                        />
+                      </div>
+                      <div>
+                        <label className="block text-[10px] font-bold text-gray-500 mb-0.5">Param16 (Salt)</label>
+                        <input
+                          type="number"
+                          value={simCtx.parameter_16 ?? 0}
+                          onChange={(e) => setSimCtx({ ...simCtx, parameter_16: Number(e.target.value) })}
+                          className="w-full font-mono rounded border border-stroke dark:border-gray-700 bg-white dark:bg-slate-900 px-2 py-1 text-black dark:text-white"
+                        />
+                      </div>
+                      <div>
+                        <label className="block text-[10px] font-bold text-gray-500 mb-0.5">Param17 (Dye)</label>
+                        <input
+                          type="number"
+                          value={simCtx.parameter_17 ?? 0}
+                          onChange={(e) => setSimCtx({ ...simCtx, parameter_17: Number(e.target.value) })}
+                          className="w-full font-mono rounded border border-stroke dark:border-gray-700 bg-white dark:bg-slate-900 px-2 py-1 text-black dark:text-white"
+                        />
+                      </div>
+                      <div>
+                        <label className="block text-[10px] font-bold text-gray-500 mb-0.5">Param18 (Water)</label>
+                        <input
+                          type="number"
+                          value={simCtx.parameter_18 ?? 0}
+                          onChange={(e) => setSimCtx({ ...simCtx, parameter_18: Number(e.target.value) })}
+                          className="w-full font-mono rounded border border-stroke dark:border-gray-700 bg-white dark:bg-slate-900 px-2 py-1 text-black dark:text-white"
+                        />
+                      </div>
+                      <div>
+                        <label className="block text-[10px] font-bold text-gray-500 mb-0.5">Param20 (Width)</label>
+                        <input
+                          type="number"
+                          value={simCtx.parameter_20 ?? 6}
+                          onChange={(e) => setSimCtx({ ...simCtx, parameter_20: Number(e.target.value) })}
+                          className="w-full font-mono rounded border border-stroke dark:border-gray-700 bg-white dark:bg-slate-900 px-2 py-1 text-black dark:text-white"
+                        />
+                      </div>
+                    </div>
+                  </div>
+                )}
+
+                <div className="p-2 rounded bg-white dark:bg-boxdark border border-stroke dark:border-strokedark text-[10px] text-gray-500 flex justify-between">
+                  <span>Total Air: <strong className="font-mono text-black dark:text-white">{(simCtx.fabric_weight_kg * simCtx.liquor_ratio).toFixed(0)} L</strong></span>
+                  <span>Beban Mesin: <strong className="font-mono text-black dark:text-white">{simCtx.machine_capacity_kg > 0 ? ((simCtx.fabric_weight_kg / simCtx.machine_capacity_kg) * 100).toFixed(0) : 100}%</strong></span>
+                </div>
+              </div>
+            </div>
+
+            <div className="px-5 py-3 border-t border-stroke dark:border-strokedark bg-white dark:bg-boxdark flex justify-end">
+              <button
+                type="button"
+                onClick={() => setShowSimulatorModal(false)}
+                className="px-4 py-1.5 text-xs font-bold rounded-lg bg-primary text-white hover:bg-primary/90"
+              >
+                Tutup Simulator
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

@@ -103,6 +103,7 @@ const Sidebar = ({ sidebarOpen, setSidebarOpen, desktopCollapsed = false, setDes
       groupTitle: 'PENGATURAN',
       items: [
         { name: 'Konfigurasi Mesin', path: '/machines', icon: Settings },
+        { name: 'Grup Mesin', path: '/machine-groups', icon: Layers },
         { name: 'Tag Mapping & IW', path: '/tag-mapping', icon: Tags },
       ]
     }

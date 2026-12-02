@@ -60,6 +60,7 @@ EMQX_PASS = os.getenv("EMQX_PASS", CFG["emqx"].get("password", "sensorSMM!"))
 POLL_INTERVAL = int(os.getenv("POLL_INTERVAL_SEC", CFG["worker"].get("poll_interval_sec", 60)))
 MAX_WORKERS = int(os.getenv("MAX_WORKERS", CFG["worker"].get("max_workers", 6)))
 SOCKET_TIMEOUT = float(os.getenv("SOCKET_TIMEOUT_SEC", CFG["worker"].get("socket_timeout_sec", 0.35)))
+AUTO_DISABLE_FTP_FAILURES = int(os.getenv("AUTO_DISABLE_FTP_FAILURES", CFG["worker"].get("auto_disable_ftp_failures", 20)))
 DB_URL = os.getenv("DATABASE_URL", CFG["database"].get("url", ""))
 
 # Global State
@@ -820,10 +821,14 @@ def get_active_machines() -> List[Dict[str, Any]]:
         try:
             conn = psycopg2.connect(DB_URL, connect_timeout=3)
             cur = conn.cursor()
+            cur.execute("ALTER TABLE machines ADD COLUMN IF NOT EXISTS scan_ftp BOOLEAN DEFAULT TRUE;")
+            conn.commit()
             cur.execute("""
                 SELECT machine_no, ip_address, ftp_port, controller_type, current_batch 
                 FROM machines 
-                WHERE ip_address IS NOT NULL AND ip_address != '' 
+                WHERE COALESCE(is_active, TRUE) = TRUE
+                  AND COALESCE(scan_ftp, TRUE) = TRUE
+                  AND ip_address IS NOT NULL AND ip_address != '' 
                   AND ip_address NOT IN ('127.0.0.1', 'localhost', '0.0.0.0')
                 ORDER BY machine_no;
             """)
@@ -1491,6 +1496,24 @@ def save_ftp_cycle_status_to_db(results: List[Dict[str, Any]]) -> None:
                 checked_at if can_read else None,
                 worker_name,
             ))
+
+        if AUTO_DISABLE_FTP_FAILURES > 0:
+            cur.execute("""
+                UPDATE machines m
+                SET scan_ftp = FALSE
+                FROM machine_ftp_status s
+                WHERE m.machine_no = s.machine_no
+                  AND COALESCE(m.scan_ftp, TRUE) = TRUE
+                  AND s.can_read_ftp = FALSE
+                  AND COALESCE(s.consecutive_failures, 0) >= %s
+                RETURNING m.machine_no;
+            """, (AUTO_DISABLE_FTP_FAILURES,))
+            disabled_machines = [row[0] for row in cur.fetchall()]
+            if disabled_machines:
+                logger.info(
+                    f"Auto-disabled FTP scan (scan_ftp=FALSE) for {len(disabled_machines)} machine(s) "
+                    f"after >= {AUTO_DISABLE_FTP_FAILURES} consecutive failures: {', '.join(disabled_machines)}"
+                )
 
         conn.commit()
     except Exception as e:

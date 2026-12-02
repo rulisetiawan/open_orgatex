@@ -24,6 +24,7 @@ import {
 import { useNavigate } from 'react-router-dom';
 import { useToast } from '../../context/ToastContext';
 import BatchFormulaPreview from '../../components/Formulas/BatchFormulaPreview';
+import MachineAutocomplete from '../../components/Forms/MachineAutocomplete';
 import { FABRIC_TYPE_OPTIONS, COLOR_SHADE_OPTIONS, DYE_TYPE_OPTIONS } from '../../utils/formulaEval';
 
 const API_BASE = '/api/planning';
@@ -46,6 +47,7 @@ const BatchListView = () => {
   const [loading, setLoading] = useState(false);
   const [syncing, setSyncing] = useState(false);
   const [searchTerm, setSearchTerm] = useState('');
+  const [selectedGroup, setSelectedGroup] = useState('SEMUA');
   const [selectedMachine, setSelectedMachine] = useState('SEMUA');
   const [selectedStatus, setSelectedStatus] = useState('SEMUA');
 
@@ -216,30 +218,73 @@ const BatchListView = () => {
     setIsModalOpen(true);
   };
 
-  // Compute machine options list with M_95 and DA01 at top
-  const machineOptions = React.useMemo(() => {
-    const list = ['SEMUA', 'M_95', 'DA01'];
+  // Map machine_no -> group_name and compute available jalur/area groups
+  const { machineGroupMap, availableGroups, groupMachineCounts } = React.useMemo(() => {
+    const gMap = {};
+    const counts = {};
     machineList.forEach(m => {
-      if (!list.includes(m.machine_no)) {
-        list.push(m.machine_no);
-      }
+      const g = (m.group_name || '').trim();
+      if (m.machine_no) gMap[m.machine_no] = g;
+      if (g) counts[g] = (counts[g] || 0) + 1;
     });
-    return list;
+    const sortedGroups = Object.keys(counts).sort((a, b) => a.localeCompare(b));
+    return {
+      machineGroupMap: gMap,
+      availableGroups: ['SEMUA', ...sortedGroups],
+      groupMachineCounts: counts,
+    };
   }, [machineList]);
+
+  const machinesForFilter = React.useMemo(() => {
+    if (selectedGroup === 'SEMUA') return machineList;
+    return machineList.filter(m => (m.group_name || '').trim() === selectedGroup);
+  }, [machineList, selectedGroup]);
+
+  const handleSelectGroup = (groupVal) => {
+    setSelectedGroup(groupVal);
+    if (groupVal !== 'SEMUA' && selectedMachine !== 'SEMUA') {
+      if (machineGroupMap[selectedMachine] !== groupVal) {
+        setSelectedMachine('SEMUA');
+      }
+    }
+  };
 
   // Filter batches
   const filteredBatches = batches.filter(b => {
+    const matchGroup = selectedGroup === 'SEMUA' || machineGroupMap[b.machine_no] === selectedGroup;
     const matchMach = selectedMachine === 'SEMUA' || b.machine_no === selectedMachine;
     const matchStatus = selectedStatus === 'SEMUA' || b.status === selectedStatus;
     const term = searchTerm.toLowerCase();
-    const matchSearch = !searchTerm || 
+    const matchSearch = !searchTerm ||
       (b.batch_no && b.batch_no.toLowerCase().includes(term)) ||
       (b.reference_no && b.reference_no.toLowerCase().includes(term)) ||
+      (b.machine_no && b.machine_no.toLowerCase().includes(term)) ||
       (b.recipe_name && b.recipe_name.toLowerCase().includes(term)) ||
       (b.customer && b.customer.toLowerCase().includes(term)) ||
       (b.article && b.article.toLowerCase().includes(term));
-    return matchMach && matchStatus && matchSearch;
+    return matchGroup && matchMach && matchStatus && matchSearch;
   });
+
+  const statusCounts = React.useMemo(() => {
+    const counts = { SEMUA: 0 };
+    batches.forEach(b => {
+      const matchGroup = selectedGroup === 'SEMUA' || machineGroupMap[b.machine_no] === selectedGroup;
+      const matchMach = selectedMachine === 'SEMUA' || b.machine_no === selectedMachine;
+      if (!matchGroup || !matchMach) return;
+      counts.SEMUA += 1;
+      const st = b.status || 'PLANNING';
+      counts[st] = (counts[st] || 0) + 1;
+    });
+    return counts;
+  }, [batches, selectedGroup, selectedMachine, machineGroupMap]);
+
+  const hasActiveFilters = searchTerm.trim() !== '' || selectedGroup !== 'SEMUA' || selectedMachine !== 'SEMUA' || selectedStatus !== 'SEMUA';
+  const resetFilters = () => {
+    setSearchTerm('');
+    setSelectedGroup('SEMUA');
+    setSelectedMachine('SEMUA');
+    setSelectedStatus('SEMUA');
+  };
 
   // Handle Create Batch
   const handleCreateBatch = async (e) => {
@@ -451,50 +496,95 @@ const BatchListView = () => {
       </div>
 
       {/* FILTER & SEARCH BAR */}
-      <div className="bg-white dark:bg-boxdark border border-stroke dark:border-strokedark rounded-lg p-3.5 shadow-sm">
-        <div className="grid grid-cols-1 sm:grid-cols-12 gap-3 items-center">
+      <div className="bg-white dark:bg-boxdark border border-stroke dark:border-strokedark rounded-lg p-3.5 shadow-sm space-y-3">
+        <div className="grid grid-cols-1 md:grid-cols-12 gap-3 items-center">
           {/* Search box */}
-          <div className="sm:col-span-5 relative">
+          <div className="md:col-span-5 relative">
             <Search className="h-4 w-4 absolute left-3 top-2.5 text-gray-400" />
             <input
               type="text"
-              placeholder="Cari No Lot, Referensi, Resep, Customer, atau Kain..."
+              placeholder="Cari No Lot, Referensi, Mesin, Resep, Customer, atau Kain..."
               value={searchTerm}
               onChange={(e) => setSearchTerm(e.target.value)}
               className="w-full bg-gray-50 dark:bg-meta-4 border border-stroke dark:border-strokedark text-black dark:text-white text-xs rounded pl-9 pr-3 py-2 outline-none focus:border-primary"
             />
           </div>
 
-          {/* Machine Filter */}
-          <div className="sm:col-span-3 flex items-center gap-2">
-            <span className="text-xs text-gray-500 dark:text-gray-400 whitespace-nowrap">Mesin:</span>
+          {/* Jalur Filter */}
+          <div className="md:col-span-3 flex items-center gap-2">
+            <span className="text-xs font-semibold text-gray-500 dark:text-gray-400 whitespace-nowrap">Jalur:</span>
             <select
-              value={selectedMachine}
-              onChange={(e) => setSelectedMachine(e.target.value)}
-              className="w-full bg-gray-50 dark:bg-meta-4 border border-stroke dark:border-strokedark text-black dark:text-white text-xs rounded px-2.5 py-2 outline-none font-mono"
+              value={selectedGroup}
+              onChange={(e) => handleSelectGroup(e.target.value)}
+              className="w-full bg-gray-50 dark:bg-meta-4 border border-stroke dark:border-strokedark text-black dark:text-white text-xs rounded px-2.5 py-2 outline-none font-semibold"
             >
-              {machineOptions.map(m => (
-                <option key={m} value={m} className="bg-white dark:bg-boxdark text-black dark:text-white">{m}</option>
+              <option value="SEMUA">Semua Jalur ({machineList.length} mesin)</option>
+              {availableGroups.filter(g => g !== 'SEMUA').map(g => (
+                <option key={g} value={g}>{g} ({groupMachineCounts[g] || 0})</option>
               ))}
             </select>
           </div>
 
-          {/* Status Filter */}
-          <div className="sm:col-span-4 flex items-center gap-2">
-            <span className="text-xs text-gray-500 dark:text-gray-400 whitespace-nowrap">Status:</span>
-            <select
-              value={selectedStatus}
-              onChange={(e) => setSelectedStatus(e.target.value)}
-              className="w-full bg-gray-50 dark:bg-meta-4 border border-stroke dark:border-strokedark text-black dark:text-white text-xs rounded px-2.5 py-2 outline-none font-mono"
-            >
-              <option value="SEMUA" className="bg-white dark:bg-boxdark text-black dark:text-white">SEMUA STATUS</option>
-              <option value="PLANNING" className="bg-white dark:bg-boxdark text-black dark:text-white">Perencanaan (Planning)</option>
-              <option value="QUEUED" className="bg-white dark:bg-boxdark text-black dark:text-white">Antrean (Queued)</option>
-              <option value="WAITING_LA" className="bg-white dark:bg-boxdark text-black dark:text-white">Menunggu LA</option>
-              <option value="RUNNING" className="bg-white dark:bg-boxdark text-black dark:text-white">Sedang Proses (Running)</option>
-              <option value="COMPLETED" className="bg-white dark:bg-boxdark text-black dark:text-white">Selesai (Completed)</option>
-              <option value="HOLD" className="bg-white dark:bg-boxdark text-black dark:text-white">Ditahan (Hold)</option>
-            </select>
+          {/* Machine Autocomplete Filter */}
+          <div className="md:col-span-4 flex items-center gap-2">
+            <span className="text-xs font-semibold text-gray-500 dark:text-gray-400 whitespace-nowrap">Mesin:</span>
+            <MachineAutocomplete
+              machines={machinesForFilter}
+              value={selectedMachine}
+              onChange={setSelectedMachine}
+              allowAll
+              allLabel={selectedGroup === 'SEMUA' ? 'SEMUA MESIN' : `SEMUA (${selectedGroup})`}
+              placeholder="Ketik mesin / IP..."
+              className="flex-1"
+            />
+          </div>
+        </div>
+
+        {/* Jalur Quick Pills + Status Quick Pills + Counter */}
+        <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-stroke dark:border-strokedark">
+          <div className="flex flex-wrap items-center gap-1.5">
+            <span className="text-[11px] font-bold text-gray-400 uppercase mr-1">Status:</span>
+            {[
+              { key: 'SEMUA', label: 'Semua' },
+              { key: 'PLANNING', label: 'Planning' },
+              { key: 'QUEUED', label: 'Queued' },
+              { key: 'WAITING_LA', label: 'Waiting LA' },
+              { key: 'RUNNING', label: 'Running' },
+              { key: 'COMPLETED', label: 'Completed' },
+              { key: 'HOLD', label: 'Hold' },
+            ].map((st) => {
+              const active = selectedStatus === st.key;
+              const cnt = statusCounts[st.key] || 0;
+              return (
+                <button
+                  key={st.key}
+                  type="button"
+                  onClick={() => setSelectedStatus(st.key)}
+                  className={`px-2.5 py-1 rounded-full text-[11px] font-semibold transition border ${
+                    active
+                      ? 'bg-primary text-white border-primary shadow-xs'
+                      : 'bg-gray-50 dark:bg-meta-4 text-gray-600 dark:text-gray-300 border-stroke dark:border-strokedark hover:border-primary/50'
+                  }`}
+                >
+                  {st.label} <span className={`ml-0.5 text-[10px] ${active ? 'opacity-90' : 'text-gray-400'}`}>({cnt})</span>
+                </button>
+              );
+            })}
+          </div>
+
+          <div className="flex items-center gap-2 text-[11px] text-gray-500 dark:text-gray-400">
+            <span>
+              Menampilkan <strong className="text-black dark:text-white">{filteredBatches.length}</strong> dari {batches.length} batch
+            </span>
+            {hasActiveFilters && (
+              <button
+                type="button"
+                onClick={resetFilters}
+                className="px-2 py-0.5 rounded bg-rose-50 text-rose-600 dark:bg-rose-950/40 dark:text-rose-300 border border-rose-200 dark:border-rose-800 hover:bg-rose-100 font-semibold"
+              >
+                Reset
+              </button>
+            )}
           </div>
         </div>
       </div>
@@ -742,10 +832,10 @@ const BatchListView = () => {
               <div className="grid grid-cols-1 md:grid-cols-12 gap-3 bg-slate-50 dark:bg-slate-900/60 p-3 rounded-lg border border-stroke dark:border-strokedark">
                 <div className="md:col-span-5">
                   <label className="block text-gray-700 dark:text-gray-300 font-semibold mb-1">Target Mesin Celup:</label>
-                  <select
+                  <MachineAutocomplete
+                    machines={machineList}
                     value={form.machine_no}
-                    onChange={(e) => {
-                      const nextMach = e.target.value;
+                    onChange={(nextMach) => {
                       const machProgs = getProgramsForMachine(nextMach);
                       const firstProg = machProgs[0];
                       setForm((prev) => ({
@@ -759,24 +849,8 @@ const BatchListView = () => {
                           : {}),
                       }));
                     }}
-                    className="w-full bg-white dark:bg-slate-900 border border-stroke dark:border-gray-700 text-black dark:text-white px-3 py-2 rounded font-mono outline-none focus:border-primary font-bold"
-                  >
-                    <optgroup label="⭐ SETEX 797CE Controllers (Prioritas)">
-                      <option value="M_95">M_95 - SETEX 797CE Mesin DA01 (192.168.1.95)</option>
-                      <option value="DA01">DA01 - SETEX 797CE Mesin DA01 (192.168.1.95)</option>
-                    </optgroup>
-                    {machineList.filter(m => m.machine_no !== 'M_95' && m.machine_no !== 'DA01').length > 0 && (
-                      <optgroup label="SECOM 777 / Novatech Mesin Produksi">
-                        {machineList
-                          .filter(m => m.machine_no !== 'M_95' && m.machine_no !== 'DA01')
-                          .map(m => (
-                            <option key={m.machine_no} value={m.machine_no}>
-                              {m.machine_no} - {m.display_name} ({m.ip_address})
-                            </option>
-                          ))}
-                      </optgroup>
-                    )}
-                  </select>
+                    placeholder="Ketik kode mesin, jalur, atau IP..."
+                  />
                 </div>
                 <div className="md:col-span-7">
                   <label className="block text-gray-700 dark:text-gray-300 font-semibold mb-1">

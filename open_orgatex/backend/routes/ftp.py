@@ -1616,7 +1616,7 @@ def _load_machines_for_ftp_status(db: Session, include_inactive: bool = False) -
     """Loads factory machines from DB with fallback to static MACHINES_DATA."""
     query = db.query(Machine)
     if not include_inactive:
-        query = query.filter(Machine.is_active == True)
+        query = query.filter(Machine.is_active == True, Machine.scan_ftp.isnot(False))
     rows = query.order_by(Machine.machine_no.asc()).all()
 
     machines_list: List[Dict[str, Any]] = []
@@ -1631,6 +1631,7 @@ def _load_machines_for_ftp_status(db: Session, include_inactive: bool = False) -
                 "tcp_port": int(m.tcp_port or 50000),
                 "controller_type": str(m.controller_type or "SECOM 777").strip(),
                 "is_active": bool(m.is_active),
+                "scan_ftp": True if m.scan_ftp is None else bool(m.scan_ftp),
                 "db_status": str(m.status or "").strip().upper(),
                 "last_ping_time": m.last_ping_time,
             })
@@ -1717,6 +1718,7 @@ def get_batch_worker_ftp_status(
                 "ftp_port": int(st.ftp_port or m["ftp_port"] or 21),
                 "controller_type": m["controller_type"],
                 "is_active": m["is_active"],
+                "scan_ftp": m.get("scan_ftp", True),
                 "can_read_ftp": bool(st.can_read_ftp),
                 "ftp_status": str(st.ftp_status or ("OK" if st.can_read_ftp else "FAILED")),
                 "failure_category": str(st.failure_category or "UNKNOWN"),
@@ -1740,6 +1742,7 @@ def get_batch_worker_ftp_status(
                 "ftp_port": m["ftp_port"],
                 "controller_type": m["controller_type"],
                 "is_active": m["is_active"],
+                "scan_ftp": m.get("scan_ftp", True),
                 "can_read_ftp": False,
                 "ftp_status": "PENDING",
                 "failure_category": "NO_WORKER_DATA",

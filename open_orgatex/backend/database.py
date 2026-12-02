@@ -85,6 +85,8 @@ def ensure_essential_machines(target_engine, is_postgres: bool = True):
     try:
         with target_engine.connect() as conn:
             conn.execute(text("ALTER TABLE public.machines ADD COLUMN IF NOT EXISTS orgatex_id VARCHAR(50);"))
+            conn.execute(text("ALTER TABLE public.machines ADD COLUMN IF NOT EXISTS scan_ftp BOOLEAN DEFAULT TRUE;"))
+            conn.execute(text("UPDATE public.machines SET scan_ftp = TRUE WHERE scan_ftp IS NULL;"))
             conn.execute(text("CREATE INDEX IF NOT EXISTS idx_public_machines_orgatex_id ON public.machines (orgatex_id);"))
             conn.execute(text("""
                 INSERT INTO public.machines (

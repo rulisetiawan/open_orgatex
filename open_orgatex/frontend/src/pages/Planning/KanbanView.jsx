@@ -17,6 +17,7 @@ import {
 import axios from 'axios';
 import { useToast } from '../../context/ToastContext';
 import BatchFormulaPreview from '../../components/Formulas/BatchFormulaPreview';
+import MachineAutocomplete from '../../components/Forms/MachineAutocomplete';
 import { FABRIC_TYPE_OPTIONS, COLOR_SHADE_OPTIONS, DYE_TYPE_OPTIONS } from '../../utils/formulaEval';
 
 const API_BASE = '/api/planning';
@@ -718,84 +719,125 @@ const KanbanView = () => {
           <div className="flex-1 min-w-0 space-y-1">
             
             {/* Filter Toolbar Ringkas */}
-            <div className="bg-white dark:bg-boxdark px-2.5 py-1.5 rounded-lg border border-stroke dark:border-strokedark shadow-xs flex flex-wrap items-center justify-between gap-2 text-[11px]">
-              <div className="flex flex-wrap items-center gap-1.5">
-                <span className="font-bold text-gray-400 text-[10px] uppercase">Filter:</span>
-                
-                <button
-                  type="button"
-                  onClick={() => {
-                    setMachineFilterType('KEY_MACHINES');
-                    setSelectedGroup('SEMUA');
-                  }}
-                  className={`px-2 py-1 rounded-md font-bold transition shrink-0 ${
-                    machineFilterType === 'KEY_MACHINES'
-                      ? 'bg-primary text-white shadow-xs'
-                      : 'bg-gray-100 dark:bg-meta-4 text-gray-600 dark:text-gray-300 hover:bg-gray-200 dark:hover:bg-meta-4/80'
-                  }`}
-                >
-                  DA01 & M_95
-                </button>
-
-                <button
-                  type="button"
-                  onClick={() => setMachineFilterType('WITH_QUEUES')}
-                  className={`px-2 py-1 rounded-md font-bold transition shrink-0 flex items-center gap-1 ${
-                    machineFilterType === 'WITH_QUEUES'
-                      ? 'bg-emerald-600 text-white shadow-xs'
-                      : 'bg-gray-100 dark:bg-meta-4 text-gray-600 dark:text-gray-300 hover:bg-gray-200 dark:hover:bg-meta-4/80'
-                  }`}
-                >
-                  <span>Ada Antrean ({totalMachinesWithQueue})</span>
-                </button>
-
-                <button
-                  type="button"
-                  onClick={() => setMachineFilterType('ALL')}
-                  className={`px-2 py-1 rounded-md font-bold transition shrink-0 ${
-                    machineFilterType === 'ALL'
-                      ? 'bg-primary text-white shadow-xs'
-                      : 'bg-gray-100 dark:bg-meta-4 text-gray-600 dark:text-gray-300 hover:bg-gray-200 dark:hover:bg-meta-4/80'
-                  }`}
-                >
-                  Semua ({machineList.length})
-                </button>
-
-                <div className="flex items-center gap-1.5 pl-1 border-l border-stroke dark:border-strokedark">
-                  <label
-                    htmlFor="board-jalur-filter"
-                    className="font-bold text-gray-400 text-[10px] uppercase shrink-0"
+            <div className="bg-white dark:bg-boxdark px-3 py-2 rounded-lg border border-stroke dark:border-strokedark shadow-xs space-y-2 text-[11px]">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="flex flex-wrap items-center gap-1.5">
+                  <span className="font-bold text-gray-400 text-[10px] uppercase">Tampilan:</span>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setMachineFilterType('KEY_MACHINES');
+                      setSelectedGroup('SEMUA');
+                    }}
+                    className={`px-2 py-1 rounded-md font-bold transition shrink-0 ${
+                      machineFilterType === 'KEY_MACHINES'
+                        ? 'bg-primary text-white shadow-xs'
+                        : 'bg-gray-100 dark:bg-meta-4 text-gray-600 dark:text-gray-300 hover:bg-gray-200 dark:hover:bg-meta-4/80'
+                    }`}
                   >
-                    Jalur:
-                  </label>
-                  <select
-                    id="board-jalur-filter"
-                    value={selectedGroup}
-                    onChange={(e) => handleSelectGroup(e.target.value)}
-                    className="py-1 px-2 rounded-md border border-stroke dark:border-strokedark bg-gray-50 dark:bg-boxdark-2 text-[11px] font-semibold text-black dark:text-white focus:border-primary focus:outline-none cursor-pointer"
-                    title="Filter mesin berdasarkan jalur / area"
+                    DA01 & M_95
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => setMachineFilterType('WITH_QUEUES')}
+                    className={`px-2 py-1 rounded-md font-bold transition shrink-0 flex items-center gap-1 ${
+                      machineFilterType === 'WITH_QUEUES'
+                        ? 'bg-emerald-600 text-white shadow-xs'
+                        : 'bg-gray-100 dark:bg-meta-4 text-gray-600 dark:text-gray-300 hover:bg-gray-200 dark:hover:bg-meta-4/80'
+                    }`}
                   >
-                    <option value="SEMUA">Semua Jalur ({machineList.length})</option>
-                    {availableGroups
-                      .filter((g) => g !== 'SEMUA')
-                      .map((g) => (
-                        <option key={g} value={g}>
-                          {g} ({groupCounts[g] || 0})
-                        </option>
-                      ))}
-                  </select>
+                    <span>Ada Antrean ({totalMachinesWithQueue})</span>
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => setMachineFilterType('ALL')}
+                    className={`px-2 py-1 rounded-md font-bold transition shrink-0 ${
+                      machineFilterType === 'ALL'
+                        ? 'bg-primary text-white shadow-xs'
+                        : 'bg-gray-100 dark:bg-meta-4 text-gray-600 dark:text-gray-300 hover:bg-gray-200 dark:hover:bg-meta-4/80'
+                    }`}
+                  >
+                    Semua ({machineList.length})
+                  </button>
+                </div>
+
+                <div className="flex items-center gap-2">
+                  <div className="relative shrink-0">
+                    <Search className="absolute left-2 top-1.5 h-3 w-3 text-gray-400" />
+                    <input
+                      type="text"
+                      placeholder="Cari mesin / IP..."
+                      value={machineSearch}
+                      onChange={(e) => setMachineSearch(e.target.value)}
+                      className="pl-6 pr-6 py-1 rounded-md border border-stroke dark:border-strokedark bg-gray-50 dark:bg-boxdark-2 text-[11px] text-black dark:text-white focus:border-primary focus:outline-none w-36 sm:w-44"
+                    />
+                    {machineSearch && (
+                      <button
+                        type="button"
+                        onClick={() => setMachineSearch('')}
+                        className="absolute right-1.5 top-1 text-gray-400 hover:text-gray-700 dark:hover:text-white"
+                        title="Hapus pencarian"
+                      >
+                        <X className="h-3 w-3" />
+                      </button>
+                    )}
+                  </div>
+
+                  <span className="text-[10px] text-gray-500 dark:text-gray-400 hidden sm:inline">
+                    <strong className="text-black dark:text-white">{displayedMachines.length}</strong>/{machineList.length} mesin
+                  </span>
+
+                  {(selectedGroup !== 'SEMUA' || machineSearch.trim() !== '' || machineFilterType !== 'ALL') && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setSelectedGroup('SEMUA');
+                        setMachineSearch('');
+                        setMachineFilterType('ALL');
+                      }}
+                      className="px-2 py-1 rounded-md bg-rose-50 text-rose-600 dark:bg-rose-950/40 dark:text-rose-300 border border-rose-200 dark:border-rose-800 hover:bg-rose-100 font-semibold text-[10px]"
+                    >
+                      Reset
+                    </button>
+                  )}
                 </div>
               </div>
 
-              <div className="relative shrink-0">
-                <Search className="absolute left-2 top-1.5 h-3 w-3 text-gray-400" />
-                <input
-                  type="text"
-                  placeholder="Cari mesin..."
-                  value={machineSearch}
-                  onChange={(e) => setMachineSearch(e.target.value)}
-                  className="pl-6 pr-2 py-1 rounded-md border border-stroke dark:border-strokedark bg-gray-50 dark:bg-boxdark-2 text-[11px] text-black dark:text-white focus:border-primary focus:outline-none w-32 sm:w-40"
-                />
+              {/* Filter Per Jalur / Area (Quick Pills) */}
+              <div className="flex flex-wrap items-center gap-1 pt-1.5 border-t border-stroke dark:border-strokedark">
+                <span className="font-bold text-gray-400 text-[10px] uppercase mr-1 shrink-0">Jalur:</span>
+                <button
+                  type="button"
+                  onClick={() => handleSelectGroup('SEMUA')}
+                  className={`px-2 py-0.5 rounded-full text-[10px] font-semibold transition border ${
+                    selectedGroup === 'SEMUA'
+                      ? 'bg-primary text-white border-primary'
+                      : 'bg-gray-50 dark:bg-meta-4 text-gray-600 dark:text-gray-300 border-stroke dark:border-strokedark hover:border-primary/50'
+                  }`}
+                >
+                  Semua Jalur ({machineList.length})
+                </button>
+                {availableGroups
+                  .filter((g) => g !== 'SEMUA')
+                  .map((g) => {
+                    const active = selectedGroup === g;
+                    return (
+                      <button
+                        key={g}
+                        type="button"
+                        onClick={() => handleSelectGroup(g)}
+                        className={`px-2 py-0.5 rounded-full text-[10px] font-semibold transition border ${
+                          active
+                            ? 'bg-primary text-white border-primary'
+                            : 'bg-gray-50 dark:bg-meta-4 text-gray-600 dark:text-gray-300 border-stroke dark:border-strokedark hover:border-primary/50'
+                        }`}
+                      >
+                        {g} <span className={active ? 'opacity-90' : 'text-gray-400'}>({groupCounts[g] || 0})</span>
+                      </button>
+                    );
+                  })}
               </div>
             </div>
 
@@ -1050,19 +1092,13 @@ const KanbanView = () => {
                   <label className="block text-[10px] font-bold text-gray-700 dark:text-gray-300 mb-0.5">
                     Mesin Target *
                   </label>
-                  <select
+                  <MachineAutocomplete
+                    machines={machineList}
                     value={form.machine_no}
-                    onChange={(e) => setForm({ ...form, machine_no: e.target.value })}
-                    className="w-full rounded border border-stroke px-2 py-1 text-xs font-bold dark:border-strokedark dark:bg-boxdark-2 focus:border-primary focus:outline-none"
-                  >
-                    <option value="DA01">DA01 - SETEX 797CE (192.168.1.95)</option>
-                    <option value="M_95">M_95 - SETEX 797CE (192.168.1.95)</option>
-                    {machineList
-                      .filter(m => m.machine_no !== 'M_95' && m.machine_no !== 'DA01')
-                      .map(m => (
-                        <option key={m.machine_no} value={m.machine_no}>{m.machine_no} - {m.display_name}</option>
-                      ))}
-                  </select>
+                    onChange={(nextMach) => setForm({ ...form, machine_no: nextMach })}
+                    size="sm"
+                    placeholder="Ketik mesin / jalur / IP..."
+                  />
                 </div>
               </div>
 

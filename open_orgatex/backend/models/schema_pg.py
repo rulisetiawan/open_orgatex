@@ -86,12 +86,26 @@ class Machine(Base):
     share_folder_path = Column(String(500), default='/app/STATUS')
     polling_interval_sec = Column(Integer, default=5)
     is_active = Column(Boolean, default=True)
+    scan_ftp = Column(Boolean, default=True)
     status = Column(String(30), default='ONLINE')
     current_batch = Column(String(50))
     current_step = Column(Integer)
     current_temp = Column(Numeric(5, 2))
     last_ping_time = Column(DateTime(timezone=True))
     created_at = Column(DateTime(timezone=True), server_default=func.now())
+
+
+class MachineGroup(Base):
+    """Master Grup Mesin untuk mengelompokkan mesin berdasarkan lini/section/controller."""
+    __tablename__ = 'machine_groups'
+
+    id = Column(Integer, primary_key=True, autoincrement=True)
+    name = Column(String(100), unique=True, nullable=False, index=True)
+    description = Column(Text, nullable=True)
+    color = Column(String(20), default='#3C50E0')
+    is_active = Column(Boolean, default=True)
+    created_at = Column(DateTime(timezone=True), server_default=func.now())
+    updated_at = Column(DateTime(timezone=True), onupdate=func.now())
 
 
 class MachineFtpStatus(Base):
