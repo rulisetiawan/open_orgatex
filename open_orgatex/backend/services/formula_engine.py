@@ -306,6 +306,33 @@ BATCH_VARIABLES_CATALOG: List[Dict[str, Any]] = [
         "sample": "PT. SMM JETFLOW",
         "description": "Nama pelanggan / buyer"
     },
+    {
+        "key": "quality_no",
+        "label": "Quality No (_QualityNo)",
+        "type": "text",
+        "unit": "",
+        "group": "Kain, Warna & Proses",
+        "sample": "30S RIB TWIST",
+        "description": "Kode kualitas kain OrgaTEX (default dari Artikel). Contoh: 16S, 18S, TWICE, TWIST"
+    },
+    {
+        "key": "color_digit4",
+        "label": "Digit ke-4 Kode Warna",
+        "type": "number",
+        "unit": "",
+        "group": "Kain, Warna & Proses",
+        "sample": 5,
+        "description": "Karakter ke-4 dari Kode Warna (setara Mid(RTrim(_ColorNo),4,1)); 0 jika kosong/bukan angka"
+    },
+    {
+        "key": "group_no",
+        "label": "Group No (_GroupNo)",
+        "type": "number",
+        "unit": "",
+        "group": "Fisik & Kapasitas",
+        "sample": 1,
+        "description": "Nomor grup step/program OrgaTEX (1-15)"
+    },
     # OrgaTEX Batch Metadata & Parameter Resep (Parameter11, 15..18, 20)
     {
         "key": "batch_no",
@@ -903,6 +930,14 @@ def load_machine_config_catalog(machine_no: Optional[str]) -> List[Dict[str, Any
         return []
 
 
+def _color_digit(color_code: Any, pos: int) -> float:
+    """Mid(RTrim(code), pos, 1) as number; 0 when missing or non-digit."""
+    s = str(color_code or "").rstrip()
+    if len(s) >= pos and s[pos - 1].isdigit():
+        return float(s[pos - 1])
+    return 0.0
+
+
 def build_batch_context(
     batch_dict: Dict[str, Any],
     machine_capacity_kg: Optional[float] = None,
@@ -1028,6 +1063,9 @@ def build_batch_context(
         "color_name": str(b.get("color_name") or "").strip(),
         "color_code": str(b.get("color_code") or "").strip(),
         "customer": str(b.get("customer") or "").strip(),
+        "quality_no": str(b.get("quality_no") or article_str or "").strip(),
+        "color_digit4": _color_digit(b.get("color_code"), 4),
+        "group_no": _to_float(b.get("group_no"), 1.0),
         # OrgaTEX Batch Metadata
         "batch_no": str(b.get("batch_no") or "").strip(),
         "program_no": _to_float(b.get("program_no"), 1.0),
@@ -1117,6 +1155,10 @@ def _eval_condition(cond: Dict[str, Any], context: Dict[str, Any]) -> bool:
             return True
         tokens = [tok.strip() for tok in t_str.split(",") if tok.strip()]
         return all(tok not in a_str for tok in tokens)
+    if op == "contains_not_first":
+        # VB: InStr(1, text, token) > 1  (found, but not at position 1)
+        tokens = [tok.strip() for tok in t_str.split(",") if tok.strip()]
+        return any(a_str.find(tok) > 0 for tok in tokens)
     if op == "starts_with":
         return a_str.startswith(t_str) if t_str else False
     if op == "in":
@@ -1498,3 +1540,8 @@ def resolve_program_steps_for_batch(
                     step["summary_water_l"] = params[1]
 
     return resolved_steps, resolved_items
+
+
+# OrgaTEX legacy formula migration (13 formulas)
+from .orgatex_legacy_formulas import LEGACY_FORMULA_TEMPLATES as _LEGACY_TPL  # noqa: E402
+FORMULA_TEMPLATES.extend(_LEGACY_TPL)

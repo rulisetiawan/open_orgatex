@@ -1758,11 +1758,12 @@ def get_batch_worker_ftp_status(
                 "last_success_at": None,
             })
 
-    # Urutkan: FAILED dulu -> PARTIAL -> PENDING -> OK
-    status_order = {"FAILED": 0, "PARTIAL": 1, "PENDING": 2, "OK": 3}
+    # Urutkan: FAILED dulu -> PARTIAL -> PENDING -> IDLE -> OK
+    status_order = {"FAILED": 0, "PARTIAL": 1, "PENDING": 2, "IDLE": 3, "OK": 4}
     results.sort(key=lambda r: (status_order.get(r["ftp_status"], 9), -r["consecutive_failures"], r["machine_no"]))
 
     ok_count = sum(1 for r in results if r["ftp_status"] == "OK")
+    idle_count = sum(1 for r in results if r["ftp_status"] == "IDLE")
     partial_count = sum(1 for r in results if r["ftp_status"] == "PARTIAL")
     failed_count = sum(1 for r in results if r["ftp_status"] == "FAILED")
     pending_count = sum(1 for r in results if r["ftp_status"] == "PENDING")
@@ -1775,6 +1776,7 @@ def get_batch_worker_ftp_status(
         "summary": {
             "total_machines": len(results),
             "ftp_ok_count": ok_count,
+            "ftp_idle_count": idle_count,
             "ftp_partial_count": partial_count,
             "ftp_failed_count": failed_count,
             "ftp_pending_count": pending_count,

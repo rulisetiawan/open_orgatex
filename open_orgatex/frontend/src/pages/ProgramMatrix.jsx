@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useMemo, useCallback } from 'react';
+import React, { useState, useEffect, useMemo, useCallback, useRef } from 'react';
 import { useNavigate } from 'react-router-dom';
 import axios from 'axios';
 import {
@@ -111,6 +111,23 @@ export default function ProgramMatrix() {
   // Action states
   const [isSaving, setIsSaving] = useState(false);
   const [isCompiling, setIsCompiling] = useState(false);
+
+  // Dirty tracking: program TIDAK disimpan otomatis, hanya lewat tombol Simpan.
+  const snapshotOf = (no, name, st) => JSON.stringify({ no: String(no), name, steps: st });
+  const baselineRef = useRef(snapshotOf('901', 'PROGRAM BARU DA02', createDefaultSteps()));
+  const [baseline, setBaseline] = useState(baselineRef.current);
+  const isDirty = viewMode === 'GRID' && snapshotOf(programNo, programName, steps) !== baseline;
+  const markSaved = () => setBaseline(snapshotOf(programNo, programName, steps));
+
+  useEffect(() => {
+    if (!isDirty) return undefined;
+    const handler = (e) => {
+      e.preventDefault();
+      e.returnValue = '';
+    };
+    window.addEventListener('beforeunload', handler);
+    return () => window.removeEventListener('beforeunload', handler);
+  }, [isDirty]);
 
   // Fetch machine TYPECONF.CNF (DA02 / DA03)
   useEffect(() => {
@@ -255,13 +272,14 @@ export default function ProgramMatrix() {
     try {
       const res = await axios.get(`/api/programs/${pNo}`, { params: { machine_code: mc } });
       const data = res.data;
-      setProgramNo(String(data.program_number || pNo));
-      setProgramName(data.name || data.program_name || `PROGRAM ${pNo}`);
-      if (Array.isArray(data.steps) && data.steps.length > 0) {
-        setSteps(reindexSteps(data.steps));
-      } else {
-        setSteps(createDefaultSteps());
-      }
+      const loadedNo = String(data.program_number || pNo);
+      const loadedName = data.name || data.program_name || `PROGRAM ${pNo}`;
+      const loadedSteps =
+        Array.isArray(data.steps) && data.steps.length > 0 ? reindexSteps(data.steps) : createDefaultSteps();
+      setProgramNo(loadedNo);
+      setProgramName(loadedName);
+      setSteps(loadedSteps);
+      setBaseline(snapshotOf(loadedNo, loadedName, loadedSteps));
       setSelectedCell({ stepIdx: 0, slotId: 1 });
       setIsParamModalOpen(false);
       setViewMode('GRID');
@@ -272,9 +290,13 @@ export default function ProgramMatrix() {
 
   // Start a new program in Grid Matrix
   const handleStartNewGridProgram = () => {
+    const newName = `PROGRAM BARU ${activeMachine}`;
+    const newSteps = createDefaultSteps();
     setProgramNo('901');
-    setProgramName(`PROGRAM BARU ${activeMachine}`);
-    setSteps(createDefaultSteps());
+    setProgramName(newName);
+    setSteps(newSteps);
+    // Program baru belum tersimpan: baseline kosong agar tombol Simpan menandai perubahan
+    setBaseline('');
     setSelectedCell({ stepIdx: 1, slotId: 1 });
     setIsParamModalOpen(false);
     setShowCreateChoiceModal(false);
@@ -323,37 +345,38 @@ export default function ProgramMatrix() {
   };
 
   // Append a new step
-  const handleAddStep = (initialMainFuncId = 3, insertIndex = null) => {
-    const fDef = machineFunctions?.[String(initialMainFuncId)] || machineFunctions?.['3'];
-    const fid = fDef ? Number(fDef.id) : 3;
+  // Tambah langkah. Tanpa initialMainFuncId => langkah KOSONG (tanpa fungsi apa pun).
+  // Dengan initialMainFuncId (drop dari palet) => langkah berisi fungsi tersebut.
+  const handleAddStep = (initialMainFuncId = null, insertIndex = null) => {
+    const fDef = initialMainFuncId != null ? machineFunctions?.[String(initialMainFuncId)] : null;
     const newStep = {
       step_no: steps.length + 1,
-      label: fDef?.name || 'No Operation',
-      functions: [
-        {
-          function_id: fid,
-          name: fDef?.name || 'No Operation',
-          column: 1,
-          flags: 0,
-          params: buildDefaultParams(fDef, machineParameters, machineTextChoices),
-          param_formulas: {}
-        }
-      ]
+      label: fDef?.name || '',
+      functions: fDef
+        ? [
+            {
+              function_id: Number(fDef.id),
+              name: fDef.name,
+              column: 1,
+              flags: 0,
+              params: buildDefaultParams(fDef, machineParameters, machineTextChoices),
+              param_formulas: {}
+            }
+          ]
+        : []
     };
 
     let targetIdx = insertIndex;
+    if (targetIdx === null) {
+      const lastIsEnd = steps.length > 0 && steps[steps.length - 1]?.functions?.some((f) => Number(f.function_id) === 2);
+      targetIdx = lastIsEnd ? steps.length - 1 : steps.length;
+    }
     setSteps((prev) => {
       const next = [...prev];
-      if (targetIdx === null) {
-        const lastIsEnd = next.length > 0 && next[next.length - 1]?.functions?.some((f) => Number(f.function_id) === 2);
-        targetIdx = lastIsEnd ? next.length - 1 : next.length;
-      }
-      next.splice(targetIdx, 0, newStep);
+      next.splice(Math.min(targetIdx, next.length), 0, newStep);
       return reindexSteps(next);
     });
-    if (targetIdx !== null) {
-      setSelectedCell({ stepIdx: targetIdx, slotId: 1 });
-    }
+    setSelectedCell({ stepIdx: targetIdx, slotId: 1 });
   };
 
   const handleDuplicateStep = (stepIdx) => {
@@ -592,6 +615,7 @@ export default function ProgramMatrix() {
       };
       const res = await axios.post('/api/programs/', payload);
       toast.success(res.data?.message || `Program #${pNo} (${activeMachine}) tersimpan.`);
+      markSaved();
       fetchProgramList();
     } catch (err) {
       toast.error(`Gagal menyimpan: ${err.response?.data?.detail || err.message}`);
@@ -796,7 +820,10 @@ export default function ProgramMatrix() {
             <div className="flex items-center gap-2.5 flex-wrap">
               <button
                 type="button"
-                onClick={() => setViewMode('LIST')}
+                onClick={() => {
+                  if (isDirty && !window.confirm('Ada perubahan yang belum disimpan. Tetap keluar tanpa menyimpan?')) return;
+                  setViewMode('LIST');
+                }}
                 className="inline-flex items-center gap-1.5 rounded-lg border border-stroke dark:border-strokedark px-3 py-1.5 text-xs font-bold text-gray-700 dark:text-gray-200 hover:bg-gray-100 dark:hover:bg-meta-4 transition"
               >
                 <ArrowLeft className="w-3.5 h-3.5" />
@@ -871,10 +898,13 @@ export default function ProgramMatrix() {
                 type="button"
                 onClick={handleSaveProgram}
                 disabled={isSaving}
-                className="inline-flex items-center gap-1.5 rounded-lg bg-primary px-3.5 py-1.5 text-xs font-bold text-white hover:bg-primary/90 disabled:opacity-60 transition shadow-xs"
+                className={`inline-flex items-center gap-1.5 rounded-lg px-3.5 py-1.5 text-xs font-bold text-white disabled:opacity-60 transition shadow-xs ${
+                  isDirty ? 'bg-amber-500 hover:bg-amber-600 ring-2 ring-amber-300' : 'bg-primary hover:bg-primary/90'
+                }`}
+                title={isDirty ? 'Ada perubahan belum disimpan — klik Simpan' : 'Tidak ada perubahan'}
               >
                 <Save className="w-3.5 h-3.5" />
-                <span>{isSaving ? 'Menyimpan...' : 'Simpan'}</span>
+                <span>{isSaving ? 'Menyimpan...' : isDirty ? 'Simpan *' : 'Simpan'}</span>
               </button>
 
               <button
@@ -911,7 +941,7 @@ export default function ProgramMatrix() {
               <div className="flex items-center gap-1.5">
                 <button
                   type="button"
-                  onClick={() => handleAddStep(3)}
+                  onClick={() => handleAddStep()}
                   className="inline-flex items-center gap-1 rounded-lg bg-primary/10 text-primary hover:bg-primary hover:text-white px-2.5 py-1 text-xs font-bold transition"
                 >
                   <Plus className="w-3.5 h-3.5" />
@@ -981,8 +1011,7 @@ export default function ProgramMatrix() {
                         <th
                           scope="row"
                           onClick={() => {
-                            const slotKey = String(row.id);
-                            setPaletteSlotFilter((prev) => (prev === slotKey ? 'ALL' : slotKey));
+                            setPaletteSlotFilter(String(row.id));
                             setSelectedCell((prev) => ({
                               stepIdx: prev?.stepIdx ?? 0,
                               slotId: row.id
@@ -1074,6 +1103,8 @@ export default function ProgramMatrix() {
                               onDrop={(e) => handleCellDrop(e, stepIdx, row.id)}
                               onClick={() => {
                                 setSelectedCell({ stepIdx, slotId: row.id });
+                                // Palet fungsi di bawah menyesuaikan baris (slot) yang diklik
+                                setPaletteSlotFilter(String(row.id));
                                 if (fn) {
                                   setIsParamModalOpen(true);
                                 }
@@ -1153,7 +1184,7 @@ export default function ProgramMatrix() {
                             if (row.isMain) handleDropNewStep(e);
                           }}
                           onClick={() => {
-                            if (row.isMain) handleAddStep(3);
+                            if (row.isMain) handleAddStep();
                           }}
                           className={`w-[88px] min-w-[88px] border border-dashed border-stroke dark:border-strokedark p-1 text-center align-middle transition ${
                             row.isMain

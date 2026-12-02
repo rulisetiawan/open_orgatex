@@ -237,7 +237,24 @@ class SetexFolderReader:
                     result["is_ftp_success"] = True
                     result["source_url"] = f"ftp://{ip}:{ftp_port}{status_path_str}/STATUS.ACT"
             except Exception as e_st:
-                logger.warning(f"FTP RETR STATUS.ACT warning: {e_st}")
+                st_err = str(e_st).strip()
+                low_st_err = st_err.lower()
+                result["status_retr_error"] = st_err
+                # Kontroler SETEX tidak membuat STATUS.ACT saat tidak ada batch aktif.
+                # FTP server WinCE membalas 550 (file tidak ada) -> tandai sebagai idle, bukan error.
+                result["status_act_missing"] = bool(
+                    in_status_dir and (
+                        st_err.startswith("550")
+                        or "not found" in low_st_err
+                        or "no such file" in low_st_err
+                        or "cannot find" in low_st_err
+                    )
+                )
+                if result["status_act_missing"]:
+                    logger.info(f"STATUS.ACT tidak ada di {ip}{status_path_str} (kemungkinan tidak ada batch aktif): {st_err}")
+                else:
+                    logger.warning(f"FTP RETR STATUS.ACT warning: {e_st}")
+            result["status_dir"] = status_path_str if in_status_dir else ""
 
             # RETR ALARM.ACT
             bio_alarm = io.BytesIO()

@@ -116,7 +116,7 @@ class MachineFtpStatus(Base):
     ip_address = Column(String(50))
     ftp_port = Column(Integer, default=21)
     can_read_ftp = Column(Boolean, default=False)
-    ftp_status = Column(String(20), default='FAILED')  # OK | PARTIAL | FAILED
+    ftp_status = Column(String(20), default='FAILED')  # OK | IDLE | PARTIAL | FAILED
     failure_category = Column(String(50), default='UNKNOWN')
     error_detail = Column(Text)
     status_act_readable = Column(Boolean, default=False)

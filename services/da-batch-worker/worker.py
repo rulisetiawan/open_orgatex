@@ -1120,9 +1120,9 @@ def process_single_machine(m: Dict[str, Any]) -> Dict[str, Any]:
             "ip_address": ip,
             "ftp_port": ftp_port,
             "status": "mqtt_unavailable",
-            "can_read_ftp": bool(bundle.get("status_bytes")),
-            "ftp_status": "OK" if bundle.get("status_bytes") else "PARTIAL",
-            "failure_category": "OK" if bundle.get("status_bytes") else "STATUS_ACT_NOT_FOUND",
+            "can_read_ftp": bool(bundle.get("status_bytes")) or bool(bundle.get("status_act_missing")),
+            "ftp_status": "OK" if bundle.get("status_bytes") else ("IDLE" if bundle.get("status_act_missing") else "PARTIAL"),
+            "failure_category": "OK" if bundle.get("status_bytes") else ("NO_ACTIVE_BATCH" if bundle.get("status_act_missing") else "STATUS_ACT_NOT_FOUND"),
             "error_detail": "FTP terbaca, namun EMQX broker sedang tidak tersedia.",
             "status_act_readable": bool(bundle.get("status_bytes")),
             "batch": "",
@@ -1377,17 +1377,34 @@ def process_single_machine(m: Dict[str, Any]) -> Dict[str, Any]:
         else:
             fail_cat = "FTP_ERROR"
         err_detail = bundle_err
+    elif bundle.get("status_act_missing"):
+        # Folder STATUS terbaca, tetapi STATUS.ACT tidak ada -> kontroler tidak sedang menjalankan batch.
+        ftp_status = "IDLE"
+        fail_cat = "NO_ACTIVE_BATCH"
+        err_detail = (
+            f"FTP normal — folder {bundle.get('status_dir') or 'STATUS'} terbaca, "
+            "STATUS.ACT tidak ada karena tidak ada batch aktif di mesin."
+        )
     else:
         ftp_status = "PARTIAL"
         fail_cat = "STATUS_ACT_NOT_FOUND"
-        err_detail = "FTP terhubung, tetapi file STATUS.ACT tidak ditemukan atau tidak terbaca."
+        retr_err = str(bundle.get("status_retr_error") or "").strip()
+        if not bundle.get("status_dir"):
+            err_detail = "FTP terhubung, tetapi folder STATUS tidak ditemukan di kontroler."
+        else:
+            err_detail = "FTP terhubung, tetapi file STATUS.ACT tidak terbaca."
+        if retr_err:
+            err_detail += f" ({retr_err})"
+
+    is_idle = ftp_status == "IDLE"
+    ftp_readable = has_status_act or is_idle
 
     return {
         "machine_no": m_no,
         "ip_address": ip,
         "ftp_port": ftp_port,
-        "status": "success" if has_status_act else ("error" if bundle_err else "partial"),
-        "can_read_ftp": has_status_act,
+        "status": "success" if has_status_act else ("idle" if is_idle else ("error" if bundle_err else "partial")),
+        "can_read_ftp": ftp_readable,
         "ftp_status": ftp_status,
         "failure_category": fail_cat,
         "error_detail": err_detail,
@@ -1473,8 +1490,14 @@ def save_ftp_cycle_status_to_db(results: List[Dict[str, Any]]) -> None:
                     failure_category = EXCLUDED.failure_category,
                     error_detail = EXCLUDED.error_detail,
                     status_act_readable = EXCLUDED.status_act_readable,
-                    active_batch = COALESCE(EXCLUDED.active_batch, machine_ftp_status.active_batch),
-                    current_step = COALESCE(EXCLUDED.current_step, machine_ftp_status.current_step),
+                    active_batch = CASE
+                        WHEN EXCLUDED.ftp_status = 'IDLE' THEN NULL
+                        ELSE COALESCE(EXCLUDED.active_batch, machine_ftp_status.active_batch)
+                    END,
+                    current_step = CASE
+                        WHEN EXCLUDED.ftp_status = 'IDLE' THEN NULL
+                        ELSE COALESCE(EXCLUDED.current_step, machine_ftp_status.current_step)
+                    END,
                     curve_points = EXCLUDED.curve_points,
                     latency_ms = EXCLUDED.latency_ms,
                     consecutive_failures = CASE

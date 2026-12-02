@@ -17,6 +17,7 @@ import {
   Filter,
   ShieldAlert,
   HelpCircle,
+  PauseCircle,
 } from 'lucide-react';
 
 const STATUS_BADGE = {
@@ -40,10 +41,16 @@ const STATUS_BADGE = {
     cls: 'bg-emerald-100 text-emerald-700 border-emerald-200 dark:bg-emerald-500/15 dark:text-emerald-400 dark:border-emerald-500/30',
     icon: CheckCircle2,
   },
+  IDLE: {
+    label: 'Tidak Ada Batch Aktif',
+    cls: 'bg-sky-100 text-sky-700 border-sky-200 dark:bg-sky-500/15 dark:text-sky-300 dark:border-sky-500/30',
+    icon: PauseCircle,
+  },
 };
 
 const CATEGORY_LABELS = {
   OK: 'Normal',
+  NO_ACTIVE_BATCH: 'FTP OK — Mesin Idle',
   FTP_421_TOO_MANY_CONN: 'FTP 421 (Koneksi Penuh)',
   FTP_429_TOO_MANY_CONN: 'FTP 429 (Limit Koneksi)',
   FTP_LOGIN_FAILED: 'FTP 530 (Login Ditolak)',
@@ -148,7 +155,8 @@ const FtpHealthMonitor = () => {
     return machines.filter((m) => {
       if (statusFilter === 'UNREADABLE' && !['FAILED', 'PARTIAL'].includes(m.ftp_status)) return false;
       if (statusFilter === 'PENDING' && m.ftp_status !== 'PENDING') return false;
-      if (statusFilter === 'OK' && m.ftp_status !== 'OK') return false;
+      if (statusFilter === 'OK' && !['OK', 'IDLE'].includes(m.ftp_status)) return false;
+      if (statusFilter === 'IDLE' && m.ftp_status !== 'IDLE') return false;
       if (groupFilter !== 'ALL' && m.group_name !== groupFilter) return false;
       if (q) {
         const hay = `${m.machine_no} ${m.display_name} ${m.ip_address} ${m.group_name} ${m.error_detail} ${m.failure_category}`.toLowerCase();
@@ -301,10 +309,10 @@ const FtpHealthMonitor = () => {
           </div>
           <div className="mt-2 flex items-baseline gap-2">
             <span className="text-2xl font-bold text-emerald-600 dark:text-emerald-400">
-              {summary.ftp_ok_count}
+              {(summary.ftp_ok_count || 0) + (summary.ftp_idle_count || 0)}
             </span>
             <span className="text-[11px] text-body dark:text-bodydark">
-              STATUS.ACT terbaca lancar
+              {summary.ftp_ok_count || 0} ada batch, {summary.ftp_idle_count || 0} idle
             </span>
           </div>
         </button>
@@ -367,7 +375,8 @@ const FtpHealthMonitor = () => {
           {[
             { id: 'UNREADABLE', label: `Tidak Bisa Baca FTP (${summary.ftp_unreadable_count})` },
             { id: 'PENDING', label: `Belum Dicek (${summary.ftp_pending_count})` },
-            { id: 'OK', label: `FTP Normal (${summary.ftp_ok_count})` },
+            { id: 'OK', label: `FTP Normal (${(summary.ftp_ok_count || 0) + (summary.ftp_idle_count || 0)})` },
+            { id: 'IDLE', label: `Tanpa Batch Aktif (${summary.ftp_idle_count || 0})` },
             { id: 'ALL', label: `Semua (${summary.total_machines})` },
           ].map((tab) => (
             <button
