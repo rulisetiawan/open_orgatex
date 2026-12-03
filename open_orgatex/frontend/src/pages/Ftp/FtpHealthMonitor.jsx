@@ -18,6 +18,7 @@ import {
   ShieldAlert,
   HelpCircle,
   PauseCircle,
+  Power,
 } from 'lucide-react';
 
 const STATUS_BADGE = {
@@ -100,6 +101,7 @@ const FtpHealthMonitor = () => {
   const [groupFilter, setGroupFilter] = useState('ALL');
   const [searchTerm, setSearchTerm] = useState('');
   const [includeInactive, setIncludeInactive] = useState(false);
+  const [togglingMap, setTogglingMap] = useState({});
 
   const fetchWorkerStatus = useCallback(
     async (customIncludeInactive = includeInactive, silent = false) => {
@@ -142,6 +144,33 @@ const FtpHealthMonitor = () => {
     fetchWorkerStatus(includeInactive, true);
   }, 30000);
 
+  const handleToggleScanFtp = useCallback(
+    async (machine) => {
+      const mNo = machine.machine_no;
+      const nextScan = machine.scan_ftp === false;
+      setTogglingMap((prev) => ({ ...prev, [mNo]: true }));
+      try {
+        const res = await api.patch(`/ftp/worker-status/${encodeURIComponent(mNo)}/scan-ftp`, {
+          scan_ftp: nextScan,
+        });
+        const updatedScan = res.data?.scan_ftp ?? nextScan;
+        setMachines((prev) =>
+          prev.map((item) =>
+            item.machine_no === mNo ? { ...item, scan_ftp: updatedScan } : item
+          )
+        );
+        toast?.success?.(
+          `Scan FTP mesin ${mNo} ${updatedScan ? 'diaktifkan' : 'dinonaktifkan'}.`
+        );
+      } catch (err) {
+        toast?.error?.(getApiErrorMessage(err, `Gagal mengubah status Scan FTP mesin ${mNo}.`));
+      } finally {
+        setTogglingMap((prev) => ({ ...prev, [mNo]: false }));
+      }
+    },
+    [toast]
+  );
+
   const groups = useMemo(() => {
     const set = new Set();
     machines.forEach((m) => {
@@ -178,6 +207,7 @@ const FtpHealthMonitor = () => {
       'IP Address',
       'FTP Port',
       'Status FTP',
+      'Scan FTP',
       'Kategori',
       'Batch Aktif',
       'Latency (ms)',
@@ -194,6 +224,7 @@ const FtpHealthMonitor = () => {
         m.ip_address,
         m.ftp_port,
         m.ftp_status,
+        m.scan_ftp === false ? 'Non-aktif' : 'Aktif',
         CATEGORY_LABELS[m.failure_category] || m.failure_category,
         m.active_batch || '-',
         m.latency_ms,
@@ -285,9 +316,6 @@ const FtpHealthMonitor = () => {
           <div className="mt-2 flex items-baseline gap-2">
             <span className="text-2xl font-bold text-red-600 dark:text-red-400">
               {summary.ftp_unreadable_count}
-            </span>
-            <span className="text-[11px] text-body dark:text-bodydark">
-              ({summary.ftp_failed_count} gagal, {summary.ftp_partial_count} tanpa STATUS.ACT)
             </span>
           </div>
         </button>
@@ -432,6 +460,7 @@ const FtpHealthMonitor = () => {
                 <th className="py-3 px-4">Mesin</th>
                 <th className="py-3 px-4">IP &amp; Port</th>
                 <th className="py-3 px-4">Status Baca FTP</th>
+                <th className="py-3 px-4">Scan FTP</th>
                 <th className="py-3 px-4">Terakhir Dibaca</th>
                 <th className="py-3 px-4">Penyebab / Detail</th>
               </tr>
@@ -439,14 +468,14 @@ const FtpHealthMonitor = () => {
             <tbody className="divide-y divide-stroke dark:divide-strokedark text-xs">
               {loading && machines.length === 0 ? (
                 <tr>
-                  <td colSpan={5} className="py-12 text-center text-body dark:text-bodydark">
+                  <td colSpan={6} className="py-12 text-center text-body dark:text-bodydark">
                     <RefreshCw className="h-6 w-6 animate-spin mx-auto mb-2 text-primary" />
                     Memuat status FTP terbaru dari <code className="font-mono">da-batch-worker</code>...
                   </td>
                 </tr>
               ) : filteredMachines.length === 0 ? (
                 <tr>
-                  <td colSpan={5} className="py-12 text-center text-body dark:text-bodydark">
+                  <td colSpan={6} className="py-12 text-center text-body dark:text-bodydark">
                     {statusFilter === 'UNREADABLE' && summary.total_machines > 0 && summary.ftp_unreadable_count === 0 ? (
                       summary.ftp_pending_count === summary.total_machines ? (
                         <div className="flex flex-col items-center gap-1.5 text-amber-600 dark:text-amber-400">
@@ -527,6 +556,31 @@ const FtpHealthMonitor = () => {
                             Batch: {m.active_batch}
                           </div>
                         )}
+                      </td>
+
+                      <td className="py-3 px-4 align-top">
+                        <button
+                          type="button"
+                          onClick={() => handleToggleScanFtp(m)}
+                          disabled={Boolean(togglingMap[m.machine_no])}
+                          title={
+                            m.scan_ftp === false
+                              ? 'Klik untuk mengaktifkan kembali scan FTP mesin ini'
+                              : 'Klik untuk menonaktifkan scan FTP mesin ini'
+                          }
+                          className={`inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1 text-[11px] font-semibold transition disabled:opacity-50 ${
+                            m.scan_ftp === false
+                              ? 'border-amber-300 bg-amber-50 text-amber-700 hover:bg-amber-100 dark:border-amber-500/30 dark:bg-amber-500/15 dark:text-amber-300 dark:hover:bg-amber-500/25'
+                              : 'border-emerald-300 bg-emerald-50 text-emerald-700 hover:bg-emerald-100 dark:border-emerald-500/30 dark:bg-emerald-500/15 dark:text-emerald-300 dark:hover:bg-emerald-500/25'
+                          }`}
+                        >
+                          <Power className={`h-3 w-3 shrink-0 ${togglingMap[m.machine_no] ? 'animate-pulse' : ''}`} />
+                          {togglingMap[m.machine_no]
+                            ? 'Menyimpan...'
+                            : m.scan_ftp === false
+                              ? 'Scan Non-aktif'
+                              : 'Scan Aktif'}
+                        </button>
                       </td>
 
                       <td className="py-3 px-4 align-top text-[11px]">

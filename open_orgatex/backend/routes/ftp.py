@@ -1616,7 +1616,7 @@ def _load_machines_for_ftp_status(db: Session, include_inactive: bool = False) -
     """Loads factory machines from DB with fallback to static MACHINES_DATA."""
     query = db.query(Machine)
     if not include_inactive:
-        query = query.filter(Machine.is_active == True, Machine.scan_ftp.isnot(False))
+        query = query.filter(Machine.is_active == True)
     rows = query.order_by(Machine.machine_no.asc()).all()
 
     machines_list: List[Dict[str, Any]] = []
@@ -1783,5 +1783,34 @@ def get_batch_worker_ftp_status(
             "ftp_unreadable_count": unreadable_count,
         },
         "machines": results,
+    }
+
+
+class ScanFtpToggleRequest(BaseModel):
+    scan_ftp: bool
+
+
+@router.patch("/worker-status/{machine_no}/scan-ftp")
+def toggle_machine_scan_ftp(
+    machine_no: str,
+    payload: ScanFtpToggleRequest,
+    db: Session = Depends(get_db),
+):
+    """Mengaktifkan atau menonaktifkan polling FTP (scan_ftp) untuk satu mesin."""
+    clean_no = str(machine_no or "").strip().upper()
+    machine = db.query(Machine).filter(func.upper(Machine.machine_no) == clean_no).first()
+    if not machine:
+        raise HTTPException(status_code=404, detail=f"Mesin '{clean_no}' tidak ditemukan.")
+
+    machine.scan_ftp = bool(payload.scan_ftp)
+    if payload.scan_ftp:
+        st = db.query(MachineFtpStatus).filter(func.upper(MachineFtpStatus.machine_no) == clean_no).first()
+        if st is not None:
+            st.consecutive_failures = 0
+    db.commit()
+
+    return {
+        "machine_no": machine.machine_no,
+        "scan_ftp": bool(machine.scan_ftp),
     }
 
