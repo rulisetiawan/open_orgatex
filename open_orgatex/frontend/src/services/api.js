@@ -1,5 +1,7 @@
 import axios from 'axios';
 
+export const AUTH_TOKEN_KEY = 'orgatex_auth_token';
+
 export const api = axios.create({
   baseURL: '/api',
   timeout: 30000,
@@ -7,6 +9,35 @@ export const api = axios.create({
     'Content-Type': 'application/json',
   },
 });
+
+api.interceptors.request.use((config) => {
+  try {
+    const token = localStorage.getItem(AUTH_TOKEN_KEY);
+    if (token) {
+      config.headers = config.headers || {};
+      config.headers.Authorization = `Bearer ${token}`;
+    }
+  } catch {
+    // Abaikan jika localStorage tidak tersedia
+  }
+  return config;
+});
+
+api.interceptors.response.use(
+  (response) => response,
+  (error) => {
+    const reqUrl = error?.config?.url || '';
+    if (error?.response?.status === 401 && !reqUrl.includes('/auth/login')) {
+      try {
+        localStorage.removeItem(AUTH_TOKEN_KEY);
+        window.dispatchEvent(new CustomEvent('orgatex:unauthorized'));
+      } catch {
+        // Abaikan
+      }
+    }
+    return Promise.reject(error);
+  }
+);
 
 export function getApiErrorMessage(err, fallback = 'Terjadi kesalahan saat menghubungi server.') {
   if (!err) return fallback;

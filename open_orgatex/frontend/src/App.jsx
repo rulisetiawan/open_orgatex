@@ -1,8 +1,10 @@
 import React, { Suspense, lazy } from 'react';
-import { BrowserRouter as Router, Routes, Route, Navigate } from 'react-router-dom';
+import { BrowserRouter as Router, Routes, Route, Navigate, useLocation } from 'react-router-dom';
 import DefaultLayout from './layout/DefaultLayout';
 import ErrorBoundary from './components/UI/ErrorBoundary';
 import NotFound from './components/UI/NotFound';
+import { useAuth } from './context/AuthContext';
+import Login from './pages/Login';
 
 function lazyWithRetry(importer) {
   return lazy(() =>
@@ -65,48 +67,82 @@ function PageLoader() {
   );
 }
 
+function RequireAuth({ children }) {
+  const { isAuthenticated, loading } = useAuth();
+  const location = useLocation();
+
+  if (loading) {
+    return (
+      <div className="min-h-screen flex items-center justify-center bg-whiten dark:bg-boxdark-2">
+        <div className="flex flex-col items-center gap-3">
+          <div className="h-8 w-8 rounded-full border-4 border-primary border-t-transparent animate-spin" />
+          <p className="text-xs font-medium text-body dark:text-bodydark">
+            Memeriksa sesi login...
+          </p>
+        </div>
+      </div>
+    );
+  }
+
+  if (!isAuthenticated) {
+    return <Navigate to="/login" state={{ from: location }} replace />;
+  }
+
+  return children;
+}
+
 function App() {
   return (
     <Router>
-      <DefaultLayout>
-        <ErrorBoundary>
-          <Suspense fallback={<PageLoader />}>
-            <Routes>
-              <Route path="/" element={<Dashboard />} />
-              <Route path="/process-analyser" element={<Logs />} />
-              <Route path="/batch-history" element={<Logs defaultTab="archive" />} />
-              <Route path="/logs" element={<Navigate to="/process-analyser" replace />} />
-              <Route path="/machines" element={<Machines />} />
-              <Route path="/machine-groups" element={<MachineGroups />} />
-              <Route path="/tag-mapping" element={<TagMapping />} />
-              <Route path="/recipes" element={<Recipes />} />
-              <Route path="/programs" element={<Programs routeMode="LIST" />} />
-              <Route path="/programs/new" element={<Programs routeMode="NEW" />} />
-              <Route path="/programs/:programNo/edit" element={<Programs routeMode="EDITOR" />} />
-              <Route path="/programs-matrix" element={<ProgramMatrix />} />
-              <Route path="/formulas" element={<Formulas />} />
-              <Route path="/formulas/new" element={<FormulaEditorPage functionOnly={false} />} />
-              <Route path="/formulas/:id/edit" element={<FormulaEditorPage functionOnly={false} />} />
-              <Route path="/functions" element={<ValueFunctions />} />
-              <Route path="/functions/new" element={<FormulaEditorPage functionOnly={true} />} />
-              <Route path="/functions/:id/edit" element={<FormulaEditorPage functionOnly={true} />} />
-              <Route path="/function-formulas" element={<FunctionFormulas />} />
-              <Route path="/function-formulas/new" element={<FormulaEditorPage functionOnly={true} />} />
-              <Route path="/function-formulas/:id/edit" element={<FormulaEditorPage functionOnly={true} />} />
-              {/* Sementara dialihkan ke /programs agar tidak bingung */}
-              <Route path="/programs-edx" element={<Navigate to="/programs" replace />} />
-              <Route path="/planning" element={<Navigate to="/planning/list" replace />} />
-              <Route path="/planning/list" element={<BatchListView />} />
-              <Route path="/planning/kanban" element={<KanbanView />} />
-              <Route path="/planning/calendar" element={<CalendarView />} />
-              <Route path="/ftp" element={<FtpManager />} />
-              <Route path="/ftp-monitor" element={<FtpHealthMonitor />} />
-              <Route path="/alarms" element={<Alarms />} />
-              <Route path="*" element={<NotFound />} />
-            </Routes>
-          </Suspense>
-        </ErrorBoundary>
-      </DefaultLayout>
+      <Routes>
+        <Route path="/login" element={<Login />} />
+        <Route
+          path="/*"
+          element={
+            <RequireAuth>
+              <DefaultLayout>
+                <ErrorBoundary>
+                  <Suspense fallback={<PageLoader />}>
+                    <Routes>
+                      <Route path="/" element={<Dashboard />} />
+                      <Route path="/process-analyser" element={<Logs />} />
+                      <Route path="/batch-history" element={<Logs defaultTab="archive" />} />
+                      <Route path="/logs" element={<Navigate to="/process-analyser" replace />} />
+                      <Route path="/machines" element={<Machines />} />
+                      <Route path="/machine-groups" element={<MachineGroups />} />
+                      <Route path="/tag-mapping" element={<TagMapping />} />
+                      <Route path="/recipes" element={<Recipes />} />
+                      <Route path="/programs" element={<Programs routeMode="LIST" />} />
+                      <Route path="/programs/new" element={<Programs routeMode="NEW" />} />
+                      <Route path="/programs/:programNo/edit" element={<Programs routeMode="EDITOR" />} />
+                      <Route path="/programs-matrix" element={<ProgramMatrix />} />
+                      <Route path="/formulas" element={<Formulas />} />
+                      <Route path="/formulas/new" element={<FormulaEditorPage functionOnly={false} />} />
+                      <Route path="/formulas/:id/edit" element={<FormulaEditorPage functionOnly={false} />} />
+                      <Route path="/functions" element={<ValueFunctions />} />
+                      <Route path="/functions/new" element={<FormulaEditorPage functionOnly={true} />} />
+                      <Route path="/functions/:id/edit" element={<FormulaEditorPage functionOnly={true} />} />
+                      <Route path="/function-formulas" element={<FunctionFormulas />} />
+                      <Route path="/function-formulas/new" element={<FormulaEditorPage functionOnly={true} />} />
+                      <Route path="/function-formulas/:id/edit" element={<FormulaEditorPage functionOnly={true} />} />
+                      {/* Sementara dialihkan ke /programs agar tidak bingung */}
+                      <Route path="/programs-edx" element={<Navigate to="/programs" replace />} />
+                      <Route path="/planning" element={<Navigate to="/planning/list" replace />} />
+                      <Route path="/planning/list" element={<BatchListView />} />
+                      <Route path="/planning/kanban" element={<KanbanView />} />
+                      <Route path="/planning/calendar" element={<CalendarView />} />
+                      <Route path="/ftp" element={<FtpManager />} />
+                      <Route path="/ftp-monitor" element={<FtpHealthMonitor />} />
+                      <Route path="/alarms" element={<Alarms />} />
+                      <Route path="*" element={<NotFound />} />
+                    </Routes>
+                  </Suspense>
+                </ErrorBoundary>
+              </DefaultLayout>
+            </RequireAuth>
+          }
+        />
+      </Routes>
     </Router>
   );
 }

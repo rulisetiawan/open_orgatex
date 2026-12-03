@@ -1,9 +1,11 @@
 import React, { useState, useEffect } from 'react';
-import { Menu, Sun, Moon, Clock, PanelLeftClose, PanelLeftOpen } from 'lucide-react';
+import { Menu, Sun, Moon, Clock, PanelLeftClose, PanelLeftOpen, LogOut } from 'lucide-react';
 import { useTheme } from '../context/ThemeContext';
+import { useAuth } from '../context/AuthContext';
 
 const Header = ({ sidebarOpen, setSidebarOpen, desktopCollapsed, setDesktopCollapsed, darkMode, setDarkMode }) => {
   const { theme, toggleTheme } = useTheme();
+  const { user, logout } = useAuth();
   const [clock, setClock] = useState('');
   const [isOnline, setIsOnline] = useState(() =>
     typeof navigator !== 'undefined' ? navigator.onLine : true
@@ -121,19 +123,39 @@ const Header = ({ sidebarOpen, setSidebarOpen, desktopCollapsed, setDesktopColla
             )}
           </button>
 
-          {/* User Profile Info */}
+          {/* User Profile Info & Logout */}
           <div className="flex items-center gap-2.5 pl-2">
             <div className="hidden text-right lg:block">
-              <span className="block text-xs font-bold text-black dark:text-bodydark1">
-                Operator
+              <span className="block text-xs font-bold text-black dark:text-bodydark1 leading-tight">
+                {user?.display_name || user?.username || 'Operator'}
               </span>
+              {user?.role_name || user?.role_code ? (
+                <span className="block text-[10px] font-medium text-body dark:text-bodydark">
+                  {user.role_name || user.role_code}
+                </span>
+              ) : null}
             </div>
             <div
               aria-hidden="true"
+              title={user?.display_name || user?.username || 'Operator'}
               className="h-8 w-8 rounded-lg bg-primary/10 border border-primary/20 text-primary dark:bg-primary/20 dark:text-secondary flex items-center justify-center font-bold text-xs shadow-xs"
             >
-              OP
+              {(user?.display_name || user?.username || 'OP')
+                .split(/[\s-]+/)
+                .filter(Boolean)
+                .slice(0, 2)
+                .map((part) => part[0]?.toUpperCase())
+                .join('') || 'OP'}
             </div>
+            <button
+              type="button"
+              onClick={logout}
+              aria-label="Keluar"
+              title="Keluar (Logout)"
+              className="flex h-8 w-8 items-center justify-center rounded-lg border border-stroke bg-gray text-body hover:border-rose-500/40 hover:bg-rose-500/10 hover:text-rose-600 dark:border-strokedark dark:bg-meta-4 dark:text-bodydark dark:hover:text-rose-400 transition-colors cursor-pointer"
+            >
+              <LogOut className="h-4 w-4" />
+            </button>
           </div>
         </div>
       </div>

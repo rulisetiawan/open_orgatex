@@ -24,8 +24,22 @@ if default_pg_url.startswith("postgresql://"):
 
 DATABASE_URL = default_pg_url
 
+def _resolve_scada_url(jetflow_url: str) -> str:
+    env_scada = os.getenv("SCADA_DATABASE_URL")
+    if env_scada:
+        if env_scada.startswith("postgresql://"):
+            return env_scada.replace("postgresql://", "postgresql+psycopg2://", 1)
+        return env_scada
+    if "/pt_smm_jetflow" in jetflow_url:
+        return jetflow_url.replace("/pt_smm_jetflow", "/pt_smm_scada", 1)
+    return "postgresql+psycopg2://postgres:sensorSMM!@192.168.100.30:5433/pt_smm_scada"
+
+SCADA_DATABASE_URL = _resolve_scada_url(DATABASE_URL)
+
 engine = None
 SessionLocal = None
+scada_engine = None
+ScadaSessionLocal = None
 IS_POSTGRES = True
 
 
@@ -368,6 +382,35 @@ def get_db():
     if SessionLocal is None:
         raise RuntimeError("PostgreSQL database session could not be initialized")
     db = SessionLocal()
+    try:
+        yield db
+    finally:
+        db.close()
+
+
+def init_scada_db():
+    global scada_engine, ScadaSessionLocal
+    cur_url = _resolve_scada_url(os.getenv("DATABASE_URL", DATABASE_URL))
+    logger.info("Connecting to PostgreSQL pt_smm_scada for user authentication")
+    scada_engine = create_engine(
+        cur_url,
+        pool_pre_ping=True,
+        pool_size=5,
+        max_overflow=10,
+        pool_recycle=300,
+        pool_timeout=10,
+        connect_args={"connect_timeout": 3}
+    )
+    ScadaSessionLocal = sessionmaker(autocommit=False, autoflush=False, bind=scada_engine)
+
+
+def get_scada_db():
+    global ScadaSessionLocal
+    if ScadaSessionLocal is None:
+        init_scada_db()
+    if ScadaSessionLocal is None:
+        raise RuntimeError("PostgreSQL pt_smm_scada session could not be initialized")
+    db = ScadaSessionLocal()
     try:
         yield db
     finally:

@@ -223,12 +223,12 @@ function ValueOrConfigInput({
   );
 
   const validation = useMemo(() => {
-    if (!isFormulaInput || mode !== 'free') return null;
+    if (!isFormulaInput) return null;
     return validateFormulaSyntax(value, activeVars, extraKnownVars);
-  }, [isFormulaInput, mode, value, activeVars, extraKnownVars]);
+  }, [isFormulaInput, value, activeVars, extraKnownVars]);
 
   const acSuggestions = useMemo(() => {
-    if (!isFormulaInput || mode !== 'free' || !acOpen || !acQuery) return [];
+    if (!isFormulaInput || !acOpen || !acQuery) return [];
     const q = acQuery.toLowerCase();
     const varItems = DEFAULT_BATCH_VARIABLES
       .filter((v) => v.type === 'number')
@@ -349,7 +349,7 @@ function ValueOrConfigInput({
           </button>
         </div>
 
-        {mode === 'free' ? (
+        {mode === 'free' || isFormulaInput ? (
           <div className="relative flex-1 min-w-[90px]">
             <input
               ref={inputRef}
@@ -1765,7 +1765,7 @@ export default function FormulaEditorModal({
               value={singleVal ?? ''}
               onFocus={() => targetMeta && setActiveFieldTarget({ ...targetMeta, replaceValue: false })}
               onOpenMachconfPanel={() => {
-                if (targetMeta) setActiveFieldTarget({ ...targetMeta, replaceValue: true });
+                if (targetMeta) setActiveFieldTarget({ ...targetMeta, replaceValue: false });
                 setShowMachconfPanel(true);
               }}
               onCloseMachconfPanel={() => setShowMachconfPanel(false)}
@@ -1867,7 +1867,7 @@ export default function FormulaEditorModal({
                       ...targetMeta,
                       outKey: o.key,
                       label: `${targetMeta.label} (${o.label})`,
-                      replaceValue: true,
+                      replaceValue: false,
                     });
                   }
                   setShowMachconfPanel(true);
