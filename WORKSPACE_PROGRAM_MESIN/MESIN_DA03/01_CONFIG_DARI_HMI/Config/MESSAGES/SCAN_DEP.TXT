@@ -1,0 +1,10 @@
+File: D:\JOB\CODESYS\东宝\2026\DBFB\土库曼斯坦圆缸程序\1\CONFIG\MESSAGES\SCAN_DEP.TXT
+Report File for SECOM Configuration - Scan Depandencies
+
+Date: (DD.MM.JJJJ) 10.10.2026
+Time: (HH:MM:SS)   13:58:35
+
+
+
+
+No errors detected.

@@ -1,6 +1,6 @@
 {
   "source": "MACHCONF.CNF",
-  "sha256": "4a192b1bd975cdfb396b49d08346f1565dac0c4c9eafd5136e844c4481b1d3ad",
+  "sha256": "ad5131d533754c0bfb3a136d54997af468a43a83e103c30ecedc904580bb1e7e",
   "size_bytes": 6656,
   "record_count": 59,
   "summary": {
@@ -40,8 +40,8 @@
         "filling_valves": 4,
         "draining_types": 4,
         "level_min_pct": 5,
-        "level_mid_pct": 50,
-        "level_rinse_pct": 60,
+        "level_mid_pct": 20,
+        "level_rinse_pct": 40,
         "level_max_pct": 100,
         "power_drain_level_pct": 10
       },
@@ -65,12 +65,12 @@
       },
       "stock_tank": {
         "enabled": true,
-        "max_fill_l": 3000,
-        "max_temp_c": 40,
+        "max_fill_l": 3500,
+        "max_temp_c": 60,
         "filling_valves": 1,
         "level_min_pct": 3,
-        "level_mid_pct": 40,
-        "level_max_pct": 90
+        "level_mid_pct": 30,
+        "level_max_pct": 99
       }
     }
   },
@@ -183,12 +183,12 @@
     "24": {
       "id": 24,
       "name": "level mid, MT",
-      "value": 50
+      "value": 20
     },
     "25": {
       "id": 25,
       "name": "level rins, MT",
-      "value": 60
+      "value": 40
     },
     "26": {
       "id": 26,
@@ -308,7 +308,7 @@
     "51": {
       "id": 51,
       "name": "max.fill.quant. ST1",
-      "value": 3000
+      "value": 3500
     },
     "52": {
       "id": 52,
@@ -333,12 +333,12 @@
     "56": {
       "id": 56,
       "name": "level middle, ST1",
-      "value": 40
+      "value": 30
     },
     "57": {
       "id": 57,
       "name": "level max, ST1",
-      "value": 90
+      "value": 99
     },
     "58": {
       "id": 58,
@@ -348,7 +348,7 @@
     "59": {
       "id": 59,
       "name": "max. temp. ST",
-      "value": 40
+      "value": 60
     },
     "60": {
       "id": 60,
@@ -500,7 +500,7 @@
     "10": {
       "id": 10,
       "name": "Winch start delay",
-      "value": 10
+      "value": 20
     },
     "11": {
       "id": 11,
@@ -520,17 +520,17 @@
     "14": {
       "id": 14,
       "name": "Winch start delay",
-      "value": 10
+      "value": 0
     },
     "15": {
       "id": 15,
       "name": "Winch start delay",
-      "value": 20
+      "value": 25
     },
     "16": {
       "id": 16,
       "name": "MPstop delay",
-      "value": 10
+      "value": 3
     },
     "18": {
       "id": 18,
@@ -705,7 +705,7 @@
     "74": {
       "id": 74,
       "name": "ST->MT required time",
-      "value": 2
+      "value": 10
     },
     "75": {
       "id": 75,
@@ -730,12 +730,12 @@
     "80": {
       "id": 80,
       "name": "Reverse time",
-      "value": 10
+      "value": 2
     },
     "81": {
       "id": 81,
       "name": "Hold time Tangle",
-      "value": 10
+      "value": 3
     },
     "82": {
       "id": 82,
@@ -822,7 +822,7 @@
     "1": {
       "id": 1,
       "name": "max. no of batches",
-      "value": 10
+      "value": 5
     },
     "2": {
       "id": 2,
@@ -847,22 +847,22 @@
     "6": {
       "id": 6,
       "name": "program selection",
-      "value": 2
+      "value": 0
     },
     "7": {
       "id": 7,
       "name": "batch mode",
-      "value": 1
+      "value": 0
     },
     "8": {
       "id": 8,
       "name": "data logging",
-      "value": 4
+      "value": 1
     },
     "9": {
       "id": 9,
       "name": "host report",
-      "value": 2
+      "value": 0
     },
     "10": {
       "id": 10,
@@ -897,7 +897,7 @@
     "16": {
       "id": 16,
       "name": "max no alarm changes",
-      "value": 5
+      "value": 1
     },
     "18": {
       "id": 18,
@@ -932,7 +932,7 @@
     "24": {
       "id": 24,
       "name": "max. logging time",
-      "value": 0
+      "value": 24
     },
     "25": {
       "id": 25,
@@ -962,7 +962,7 @@
     "30": {
       "id": 30,
       "name": "host mode",
-      "value": 2
+      "value": 0
     },
     "31": {
       "id": 31,
@@ -1212,12 +1212,12 @@
     "100": {
       "id": 100,
       "name": "OT-DRQ communication",
-      "value": 1
+      "value": 0
     },
     "101": {
       "id": 101,
       "name": "recipe display",
-      "value": 1
+      "value": 0
     },
     "102": {
       "id": 102,
@@ -1418,9 +1418,9 @@
       ],
       "name": "MK Cloth 1",
       "values": [
-        3500.0,
+        4668.0,
         0.0,
-        7200.0,
+        8488.0,
         1000.0
       ]
     },
@@ -1432,9 +1432,9 @@
       ],
       "name": "MK Cloth 2",
       "values": [
-        3600.0,
+        4470.0,
         0.0,
-        7500.0,
+        10000.0,
         1000.0,
         1.0,
         0.0,
@@ -1456,9 +1456,9 @@
       ],
       "name": "Turbidimeter",
       "values": [
-        2000.0,
+        2020.0,
         0.0,
-        10000.0,
+        9911.0,
         100.0,
         20.0,
         30.0,
@@ -1579,7 +1579,7 @@
       "points": [
         {
           "volume_l": 0.0,
-          "raw_adc": 2080.0
+          "raw_adc": 2181.0
         },
         {
           "volume_l": 450.0,
@@ -1694,5 +1694,5 @@
     "SETEX DA03",
     "\\OT\\CFG\\USER"
   ],
-  "generated_at": "2026-11-30T17:00:06.235528"
+  "generated_at": "2026-12-03T12:45:20.581671"
 }

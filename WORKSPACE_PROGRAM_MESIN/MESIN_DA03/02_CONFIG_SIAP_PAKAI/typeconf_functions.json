@@ -8642,8 +8642,8 @@
       }
     ]
   },
-  "cnf_sha256": "68f002aa495847688101ad41f7e53b7924506a2bb8a7962d90ee142a675fc50a",
+  "cnf_sha256": "d53632c8bc176b544a84f0377fbd8fb1f99221aa2fe3776ef0f55d5aa4463924",
   "source": "TYPECONF.CNF",
   "source_policy": "Function ID & parameters strictly decoded from Config/TYPECONF.CNF (never from .AWL PLC logic).",
-  "generated_at": "2026-11-30T17:00:06.160780"
+  "generated_at": "2026-12-03T12:45:20.504963"
 }
