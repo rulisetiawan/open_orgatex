@@ -2383,7 +2383,7 @@ const Logs = ({ defaultTab = 'active' }) => {
                   for (const reg of decodedIwList) {
                     const isNonZero = reg.raw_val !== 0;
                     const isKey = [1, 2, 10, 11, 12, 13, 15, 16, 21, 22, 25, 27, 28, 30, 34].includes(reg.index || reg.address);
-                    if (iwShowAllRegisters || isNonZero || isKey) {
+                    if (iwShowAllRegisters || reg.is_configured || isNonZero || isKey) {
                       iwRows.push({
                         num: reg.index || reg.address,
                         val: reg.raw_val ?? reg.raw,
@@ -2561,7 +2561,7 @@ const Logs = ({ defaultTab = 'active' }) => {
                           <Activity className="h-3.5 w-3.5" />
                           <span>Objek 1025: IW (Sensor PV)</span>
                           <span className="px-1.5 py-0.2 rounded-full text-[10px] font-mono bg-emerald-500/15 text-emerald-600 dark:text-emerald-400">
-                            {Object.keys(currentIw?.non_zero || {}).length || iwRows.filter(r => r.isNonZero).length}
+                            {iwRows.length}
                           </span>
                         </button>
 
@@ -2646,9 +2646,9 @@ const Logs = ({ defaultTab = 'active' }) => {
                                 ? 'bg-primary text-white border-primary'
                                 : 'bg-gray-100 dark:bg-meta-4 text-gray-600 dark:text-gray-300 border-stroke dark:border-strokedark hover:bg-gray-200'
                             }`}
-                            title="Beralih antara menampilkan semua register terkonfigurasi (1..200) atau hanya register yang sedang aktif / non-zero"
+                            title="Beralih antara menampilkan semua register terkonfigurasi atau seluruh register (1..200)"
                           >
-                            {iwShowAllRegisters ? 'Tampil: Semua (1..200)' : 'Tampil: Aktif Saja'}
+                            {iwShowAllRegisters ? 'Tampil: Semua (1..200)' : 'Tampil: Terkonfigurasi'}
                           </button>
                         )}
                       </div>

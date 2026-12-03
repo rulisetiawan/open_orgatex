@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useCallback, useMemo } from 'react';
+import { useNavigate } from 'react-router-dom';
 import {
   Sliders,
   Search,
@@ -16,16 +17,16 @@ import {
 import api, { getApiErrorMessage } from '../services/api';
 import { useToast } from '../context/ToastContext';
 import typeconfData from '../data/typeconf_functions.json';
-import FormulaEditorModal from '../components/Formulas/FormulaEditorModal';
 import { summarizeFormulaIndonesian } from '../utils/formulaEval';
 
 const ALL_TC_FUNCTIONS = typeconfData.functions || {};
 const ALL_TC_PARAMETERS = typeconfData.parameters || {};
 
 export default function FunctionFormulas() {
+  const navigate = useNavigate();
   const { toast } = useToast();
 
-  const [activeTab, setActiveTab] = useState('mapping'); // 'mapping' | 'config'
+  const [activeTab, setActiveTab] = useState('mapping'); // 'mapping' | 'groups' | 'config'
   const [formulas, setFormulas] = useState([]);
   const [machineGroups, setMachineGroups] = useState([]);
   const [selectedMachine, setSelectedMachine] = useState('DONPRO');
@@ -36,11 +37,6 @@ export default function FunctionFormulas() {
   // Machine HMI config inspection (TYPEFORM.CNF, MACHCONF.CNF, TYPECONF.CNF)
   const [machineConfig, setMachineConfig] = useState(null);
   const [configLoading, setConfigLoading] = useState(false);
-
-  // Editor Modal
-  const [editorOpen, setEditorOpen] = useState(false);
-  const [editorInitial, setEditorInitial] = useState(null);
-  const [editorIsEdit, setEditorIsEdit] = useState(false);
 
   const allMachines = useMemo(() => {
     const list = [];
@@ -191,25 +187,59 @@ export default function FunctionFormulas() {
       target_function_id: Number(fn.id),
       target_function_name: fn.name,
     }));
-    setEditorInitial({
-      name: `Formula F${fn.id} - ${fn.name}`,
-      formula_type: 'IF_ELSE',
-      output_mode: autoOuts.length > 1 ? 'MULTI' : 'SINGLE',
-      target_function_id: Number(fn.id),
-      target_function_name: fn.name,
-      outputs: autoOuts,
-      unit: autoOuts[0]?.unit || '',
-      apply_all_groups: false,
-      machine_nos: ['DONPRO'],
+    navigate('/formulas/new', {
+      state: {
+        initialFormula: {
+          name: `Formula F${fn.id} - ${fn.name}`,
+          formula_type: 'IF_ELSE',
+          output_mode: autoOuts.length > 1 ? 'MULTI' : 'SINGLE',
+          target_function_id: Number(fn.id),
+          target_function_name: fn.name,
+          outputs: autoOuts,
+          unit: autoOuts[0]?.unit || '',
+          apply_all_groups: false,
+          machine_nos: ['DONPRO'],
+        },
+        isEdit: false,
+        isTemplateSeed: true,
+        functionOnly: false,
+        machineGroups,
+        backPath: '/function-formulas',
+      },
     });
-    setEditorIsEdit(false);
-    setEditorOpen(true);
+  };
+
+  const valueFunctions = useMemo(() => {
+    const q = searchTerm.trim().toLowerCase();
+    return formulas.filter((f) => {
+      const hasTargetFn =
+        Boolean(f.target_function_id) ||
+        (f.output_mode === 'MULTI' && (f.outputs || []).some((o) => Boolean(o.target_function_id)));
+      if (hasTargetFn) return false;
+      if (q) {
+        const hay = `${f.code || ''} ${f.name || ''} ${f.description || ''}`.toLowerCase();
+        if (!hay.includes(q)) return false;
+      }
+      return true;
+    });
+  }, [formulas, searchTerm]);
+
+  const handleCreateValueFunction = () => {
+    navigate('/function-formulas/new', {
+      state: { isEdit: false, functionOnly: true, machineGroups, backPath: '/function-formulas' },
+    });
+  };
+
+  const handleEditValueFunction = (f) => {
+    navigate(`/function-formulas/${f.id}/edit`, {
+      state: { initialFormula: f, isEdit: true, functionOnly: true, machineGroups, backPath: '/function-formulas' },
+    });
   };
 
   const handleEditFormula = (f) => {
-    setEditorInitial(f);
-    setEditorIsEdit(true);
-    setEditorOpen(true);
+    navigate(`/formulas/${f.id}/edit`, {
+      state: { initialFormula: f, isEdit: true, functionOnly: false, machineGroups, backPath: '/function-formulas' },
+    });
   };
 
   return (
@@ -241,6 +271,14 @@ export default function FunctionFormulas() {
           </div>
           <button
             type="button"
+            onClick={handleCreateValueFunction}
+            className="flex items-center gap-1.5 px-3.5 py-2 text-xs font-bold rounded-lg bg-primary text-white hover:bg-primary/90 shadow-sm transition"
+          >
+            <Plus className="h-4 w-4" />
+            <span>Buat Fungsi Baru</span>
+          </button>
+          <button
+            type="button"
             onClick={() => {
               fetchAll();
               fetchMachineConfig(selectedMachine);
@@ -258,12 +296,22 @@ export default function FunctionFormulas() {
       <div className="flex flex-wrap items-center gap-2 border-b border-stroke dark:border-strokedark pb-2">
         <button
           type="button"
-          onClick={() => setActiveTab('mapping')}
-          className={`flex items-center gap-1.5 px-3.5 py-2 rounded-lg text-xs font-bold transition ${
-            activeTab === 'mapping'
+          onClick={() => setActiveTab('value_functions')}
+          className={`flex items-center gap-1.5 px-3.5 py-2 rounded-lg text-xs font-bold transition ${activeTab === 'value_functions'
               ? 'bg-primary text-white shadow-xs'
               : 'bg-white dark:bg-boxdark text-gray-600 dark:text-gray-300 border border-stroke dark:border-strokedark hover:border-primary'
-          }`}
+            }`}
+        >
+          <Calculator className="h-4 w-4" />
+          <span>Fungsi Nilai (_Value) ({valueFunctions.length})</span>
+        </button>
+        <button
+          type="button"
+          onClick={() => setActiveTab('mapping')}
+          className={`flex items-center gap-1.5 px-3.5 py-2 rounded-lg text-xs font-bold transition ${activeTab === 'mapping'
+              ? 'bg-primary text-white shadow-xs'
+              : 'bg-white dark:bg-boxdark text-gray-600 dark:text-gray-300 border border-stroke dark:border-strokedark hover:border-primary'
+            }`}
         >
           <Layers className="h-4 w-4" />
           <span>Mapping Fungsi ({Object.keys(formulasByFunction).length})</span>
@@ -271,11 +319,10 @@ export default function FunctionFormulas() {
         <button
           type="button"
           onClick={() => setActiveTab('groups')}
-          className={`flex items-center gap-1.5 px-3.5 py-2 rounded-lg text-xs font-bold transition ${
-            activeTab === 'groups'
+          className={`flex items-center gap-1.5 px-3.5 py-2 rounded-lg text-xs font-bold transition ${activeTab === 'groups'
               ? 'bg-primary text-white shadow-xs'
               : 'bg-white dark:bg-boxdark text-gray-600 dark:text-gray-300 border border-stroke dark:border-strokedark hover:border-primary'
-          }`}
+            }`}
         >
           <Cpu className="h-4 w-4" />
           <span>Grup ID Mesin ({machineGroups.length})</span>
@@ -283,16 +330,110 @@ export default function FunctionFormulas() {
         <button
           type="button"
           onClick={() => setActiveTab('config')}
-          className={`flex items-center gap-1.5 px-3.5 py-2 rounded-lg text-xs font-bold transition ${
-            activeTab === 'config'
+          className={`flex items-center gap-1.5 px-3.5 py-2 rounded-lg text-xs font-bold transition ${activeTab === 'config'
               ? 'bg-primary text-white shadow-xs'
               : 'bg-white dark:bg-boxdark text-gray-600 dark:text-gray-300 border border-stroke dark:border-strokedark hover:border-primary'
-          }`}
+            }`}
         >
           <FileCog className="h-4 w-4" />
           <span>Config Mesin ({selectedMachine})</span>
         </button>
       </div>
+
+      {/* TAB 0: FUNGSI NILAI (_VALUE) TANPA REPLACE PARAMETER LANGSUNG */}
+      {activeTab === 'value_functions' && (
+        <div className="space-y-4">
+          <div className="p-3 rounded-xl border border-emerald-300/70 dark:border-emerald-800/60 bg-emerald-50/50 dark:bg-emerald-950/20 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+            <div className="text-xs text-emerald-900 dark:text-emerald-200">
+              <strong>Menu Fungsi Parameter:</strong> Fungsi di sini hanya menghitung & mengembalikan nilai tanpa me-replace parameter mesin secara langsung. Mapping ke parameter dilakukan secara manual di menu <strong>Program (DA02/03)</strong>.
+            </div>
+            <div className="relative w-full sm:w-64 shrink-0">
+              <Search className="h-4 w-4 text-gray-400 absolute left-3 top-1/2 -translate-y-1/2" />
+              <input
+                type="text"
+                value={searchTerm}
+                onChange={(e) => setSearchTerm(e.target.value)}
+                placeholder="Cari nama / kode fungsi..."
+                className="w-full pl-9 pr-3 py-1.5 text-xs rounded-lg border border-stroke dark:border-strokedark bg-white dark:bg-boxdark text-black dark:text-white outline-none focus:border-primary"
+              />
+            </div>
+          </div>
+
+          {valueFunctions.length === 0 ? (
+            <div className="p-8 rounded-xl border border-dashed border-stroke dark:border-strokedark text-center space-y-2 bg-white dark:bg-boxdark">
+              <p className="text-sm font-bold text-black dark:text-white">Belum ada Fungsi Nilai (_Value)</p>
+              <p className="text-xs text-gray-500">
+                Klik &quot;Buat Fungsi Baru&quot; untuk membuat fungsi penghitung nilai (seperti OverflowCelup, Air_AwalSulfur, dll.) yang akan di-mapping manual di Program.
+              </p>
+              <button
+                type="button"
+                onClick={handleCreateValueFunction}
+                className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-bold rounded-lg bg-primary text-white hover:bg-primary/90 transition"
+              >
+                <Plus className="h-4 w-4" /> Buat Fungsi Baru
+              </button>
+            </div>
+          ) : (
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-3.5">
+              {valueFunctions.map((f) => (
+                <div
+                  key={f.id}
+                  className="rounded-xl border border-stroke dark:border-strokedark bg-white dark:bg-boxdark p-4 space-y-2.5 hover:border-primary/60 transition"
+                >
+                  <div className="flex items-start justify-between gap-2">
+                    <div className="min-w-0">
+                      <div className="flex items-center gap-1.5 flex-wrap">
+                        <span className="px-2 py-0.5 rounded text-[10px] font-mono font-bold bg-emerald-100 dark:bg-emerald-950/60 text-emerald-800 dark:text-emerald-200">
+                          {f.code}
+                        </span>
+                        <span className="px-2 py-0.5 rounded text-[10px] font-bold bg-gray-100 dark:bg-meta-4 text-gray-600 dark:text-gray-300">
+                          {f.formula_type}
+                        </span>
+                        {f.unit && (
+                          <span className="px-1.5 py-0.5 rounded text-[10px] font-mono font-bold bg-blue-50 dark:bg-blue-950/40 text-blue-700 dark:text-blue-300">
+                            {f.unit}
+                          </span>
+                        )}
+                      </div>
+                      <h3 className="text-sm font-bold text-black dark:text-white mt-1 truncate">{f.name}</h3>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => handleEditValueFunction(f)}
+                      className="inline-flex items-center gap-1 px-2.5 py-1 text-[11px] font-bold rounded-lg border border-stroke dark:border-strokedark text-gray-700 dark:text-gray-200 hover:border-primary hover:text-primary shrink-0"
+                    >
+                      <Edit3 className="h-3.5 w-3.5" /> Edit
+                    </button>
+                  </div>
+                  <p className="text-[11px] text-gray-600 dark:text-gray-300 bg-gray-50 dark:bg-meta-4/30 rounded-lg px-2.5 py-1.5 border border-stroke/60 dark:border-strokedark">
+                    {summarizeFormulaIndonesian(f)}
+                  </p>
+                  <div className="flex flex-wrap items-center gap-1 text-[10px] text-gray-500">
+                    {f.apply_all_groups ? (
+                      <span className="px-1.5 py-0.5 rounded bg-emerald-50 dark:bg-emerald-950/40 text-emerald-700 dark:text-emerald-300 font-semibold">
+                        Semua Mesin
+                      </span>
+                    ) : (
+                      <>
+                        {(f.machine_groups || []).map((g) => (
+                          <span key={g} className="px-1.5 py-0.5 rounded bg-indigo-50 dark:bg-indigo-950/40 text-indigo-700 dark:text-indigo-300 font-semibold">
+                            {g}
+                          </span>
+                        ))}
+                        {(f.machine_nos || []).map((m) => (
+                          <span key={m} className="px-1.5 py-0.5 rounded bg-cyan-50 dark:bg-cyan-950/40 text-cyan-700 dark:text-cyan-300 font-mono font-semibold">
+                            {m}
+                          </span>
+                        ))}
+                      </>
+                    )}
+                  </div>
+                </div>
+              ))}
+            </div>
+          )}
+        </div>
+      )}
 
       {/* TAB 1: FUNCTION -> FORMULA MAPPING */}
       {activeTab === 'mapping' && (
@@ -323,11 +464,10 @@ export default function FunctionFormulas() {
             {functionRows.slice(0, 60).map((fn) => (
               <div
                 key={fn.id}
-                className={`rounded-xl border bg-white dark:bg-boxdark p-4 space-y-3 transition ${
-                  fn.mapped.length > 0
+                className={`rounded-xl border bg-white dark:bg-boxdark p-4 space-y-3 transition ${fn.mapped.length > 0
                     ? 'border-indigo-300 dark:border-indigo-700/70'
                     : 'border-stroke dark:border-strokedark'
-                }`}
+                  }`}
               >
                 <div className="flex items-start justify-between gap-2">
                   <div className="flex items-center gap-2">
@@ -428,11 +568,10 @@ export default function FunctionFormulas() {
                         setActiveTab('config');
                       }}
                       title={`${m.display_name || m.machine_no} · HMI: ${m.hmi_controller || m.controller_type || '-'} ${m.hmi_type ? `(${m.hmi_type})` : ''}`}
-                      className={`px-2 py-1 rounded text-[11px] font-mono font-bold border transition flex items-center gap-1 ${
-                        selectedMachine === m.machine_no
+                      className={`px-2 py-1 rounded text-[11px] font-mono font-bold border transition flex items-center gap-1 ${selectedMachine === m.machine_no
                           ? 'bg-primary text-white border-primary'
                           : 'bg-gray-50 dark:bg-slate-900 text-black dark:text-white border-stroke dark:border-gray-700 hover:border-primary'
-                      }`}
+                        }`}
                     >
                       <span>{m.machine_no}</span>
                       {m.hmi_controller && (
@@ -611,17 +750,6 @@ export default function FunctionFormulas() {
           )}
         </div>
       )}
-
-      {/* FORMULA EDITOR MODAL */}
-      <FormulaEditorModal
-        isOpen={editorOpen}
-        onClose={() => setEditorOpen(false)}
-        initialFormula={editorInitial}
-        isEdit={editorIsEdit}
-        isTemplateSeed={!editorIsEdit && Boolean(editorInitial)}
-        machineGroups={machineGroups}
-        onSaved={fetchAll}
-      />
     </div>
   );
 }

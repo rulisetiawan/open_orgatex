@@ -606,6 +606,7 @@ var allowedIWSuffixes = []string{
 	".ADDITION_TANK.LEVEL_L_PV",
 	".MAIN_TANK.CONDUCTIVITY_PV",
 	".WATER_INLET.FLOW_PV",
+	".WATER_INLET.COUNTER_PV",
 }
 
 func isAllowedIWTag(tagName string) bool {

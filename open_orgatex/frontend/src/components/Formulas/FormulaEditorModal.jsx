@@ -13,6 +13,8 @@ import {
   Globe,
   Sparkles,
   ChevronDown,
+  Search,
+  ArrowLeft,
 } from 'lucide-react';
 import api, { getApiErrorMessage } from '../../services/api';
 import { useToast } from '../../context/ToastContext';
@@ -25,8 +27,10 @@ import {
   FABRIC_TYPE_OPTIONS,
   COLOR_SHADE_OPTIONS,
   DYE_TYPE_OPTIONS,
+  MATH_FUNC_DOCS,
   evaluateFormulaClient,
   summarizeFormulaIndonesian,
+  validateFormulaSyntax,
 } from '../../utils/formulaEval';
 
 const ALL_TC_FUNCTIONS = typeconfData.functions || {};
@@ -39,15 +43,15 @@ const FORMULA_TYPE_TABS = [
 ];
 
 const QUICK_MATH_TOKENS = [
-  { label: '+', insert: ' + ' },
-  { label: '−', insert: ' - ' },
-  { label: '×', insert: ' * ' },
-  { label: '÷', insert: ' / ' },
-  { label: '(', insert: '(' },
-  { label: ')', insert: ')' },
-  { label: 'round()', insert: 'round(, 0)' },
-  { label: 'min()', insert: 'min(, )' },
-  { label: 'max()', insert: 'max(, )' },
+  { label: '+', insert: ' + ', description: 'Penjumlahan (a + b)' },
+  { label: '−', insert: ' - ', description: 'Pengurangan (a - b)' },
+  { label: '×', insert: ' * ', description: 'Perkalian (a * b)' },
+  { label: '÷', insert: ' / ', description: 'Pembagian (a / b)' },
+  { label: '(', insert: '(', description: 'Kurung buka untuk mengelompokkan hitungan' },
+  { label: ')', insert: ')', description: 'Kurung tutup' },
+  { label: 'round()', insert: 'round(, 0)', description: 'round(x, desimal) — Membulatkan angka x ke jumlah desimal tertentu' },
+  { label: 'min()', insert: 'min(, )', description: 'min(a, b) — Mengambil nilai paling kecil' },
+  { label: 'max()', insert: 'max(, )', description: 'max(a, b) — Mengambil nilai paling besar' },
 ];
 
 function getDefaultDefinition(type, outputMode, outputs) {
@@ -118,142 +122,81 @@ const isMachconfVarKey = (val) => {
   return s.startsWith('machine_') || /^mc_[pts]\d+$/.test(s);
 };
 
+function buildMachconfGroups(catalog = [], vars = {}, searchQuery = '') {
+  const q = searchQuery.trim().toLowerCase();
+  const groups = [
+    {
+      title: 'Ringkasan Utama Mesin',
+      items: MACHINE_NUMERIC_VARS.map((v) => {
+        const val = vars?.[v.key];
+        const meta =
+          val !== undefined && val !== null && val !== ''
+            ? `= ${val}${v.unit ? ` ${v.unit}` : ''}`
+            : v.unit || '';
+        return {
+          key: v.key,
+          label: v.label,
+          meta,
+        };
+      }),
+    },
+  ];
+  const byGroup = new Map();
+  (catalog || []).forEach((item) => {
+    const g = item.group || 'MACHCONF.CNF';
+    if (!byGroup.has(g)) byGroup.set(g, []);
+    byGroup.get(g).push({
+      key: item.key,
+      label: item.label,
+      meta: item.value !== undefined && item.value !== null ? `= ${item.value}` : item.key,
+    });
+  });
+  byGroup.forEach((items, title) => groups.push({ title, items }));
+
+  if (!q) return groups;
+  return groups
+    .map((g) => ({
+      ...g,
+      items: g.items.filter(
+        (it) =>
+          it.label.toLowerCase().includes(q) ||
+          it.key.toLowerCase().includes(q) ||
+          String(it.meta || '').toLowerCase().includes(q)
+      ),
+    }))
+    .filter((g) => g.items.length > 0);
+}
+
 /**
  * Mode-switched Value Input:
- * - "Isi Bebas": normal free text / number / formula input (zero clutter)
- * - "MACHCONF": clean grouped dropdown of ALL MACHCONF.CNF parameters (Summary + Cat 20 + Cat 19 + Cat 31)
+ * - "Bebas": normal free text / number / formula input with inline autocomplete
+ * - "MACHCONF": opens the right-side MACHCONF machine/parameter browser grid
  */
 function ValueOrConfigInput({
   value,
   onChange,
   onFocus,
+  onOpenMachconfPanel,
+  onCloseMachconfPanel,
   machconfCatalog = [],
   simCtx = {},
   machconfMachineNo = '',
   machconfGroupName = '',
-  machineGroups = [],
-  simMachineOptions = [],
-  fetchMachineConfigCached,
   placeholder = 'Angka / teks / rumus',
   inputClassName = '',
   wrapperClassName = 'flex-1 min-w-[160px]',
+  isFormulaInput = false,
 }) {
   const [mode, setMode] = useState(() => (isMachconfVarKey(value) ? 'machconf' : 'free'));
-  const [open, setOpen] = useState(false);
-  const [search, setSearch] = useState('');
-  const [changingSource, setChangingSource] = useState(false);
-  const [localMachineNo, setLocalMachineNo] = useState(() =>
-    isMachconfVarKey(value) ? machconfMachineNo : ''
-  );
-  const [localGroupName, setLocalGroupName] = useState(() =>
-    isMachconfVarKey(value) ? machconfGroupName : ''
-  );
-  const [localCatalog, setLocalCatalog] = useState([]);
-  const [localConfigVars, setLocalConfigVars] = useState({});
-  const [localLoading, setLocalLoading] = useState(false);
+  const [acOpen, setAcOpen] = useState(false);
+  const [acIndex, setAcIndex] = useState(0);
+  const [acQuery, setAcQuery] = useState('');
+  const [acRange, setAcRange] = useState({ start: 0, end: 0 });
   const boxRef = useRef(null);
+  const inputRef = useRef(null);
 
-  // Sync only when editing an existing formula that already has a MACHCONF key and localMachineNo is not yet chosen
-  useEffect(() => {
-    if (isMachconfVarKey(value) && !localMachineNo && machconfMachineNo) {
-      setLocalMachineNo(machconfMachineNo);
-      setLocalGroupName(machconfGroupName);
-    }
-  }, [value, machconfMachineNo, machconfGroupName, localMachineNo]);
-
-  const activeMachineNo = localMachineNo;
-  const activeGroupName = localGroupName;
-  const activeCatalog = localCatalog.length > 0 ? localCatalog : machconfCatalog;
-  const activeVars = Object.keys(localConfigVars).length > 0 ? localConfigVars : simCtx;
-
-  const handleSelectLocalMachine = async (mNo, gName = '') => {
-    setLocalMachineNo(mNo);
-    setLocalGroupName(gName);
-    setChangingSource(false);
-    if (!mNo || !fetchMachineConfigCached) return;
-    setLocalLoading(true);
-    try {
-      const data = await fetchMachineConfigCached(mNo);
-      if (data) {
-        setLocalCatalog(data.machconf_catalog || []);
-        setLocalConfigVars(data.config_vars || {});
-      }
-    } finally {
-      setLocalLoading(false);
-    }
-  };
-
-  const handleSelectLocalGroup = (gName) => {
-    const grp = (machineGroups || []).find((g) => g.group_name === gName);
-    if (!grp) return;
-    const rep =
-      (grp.machines || []).find((m) => m.has_machconf) ||
-      (grp.machines || [])[0];
-    if (rep?.machine_no) {
-      handleSelectLocalMachine(rep.machine_no, gName);
-    } else {
-      setLocalGroupName(gName);
-      setLocalMachineNo('');
-      setLocalCatalog([]);
-      setLocalConfigVars({});
-    }
-  };
-
-  useEffect(() => {
-    if (!open) return;
-    const handleOutside = (e) => {
-      if (boxRef.current && !boxRef.current.contains(e.target)) {
-        setOpen(false);
-      }
-    };
-    document.addEventListener('mousedown', handleOutside);
-    return () => document.removeEventListener('mousedown', handleOutside);
-  }, [open]);
-
-  const groupedCatalog = useMemo(() => {
-    const q = search.trim().toLowerCase();
-    const groups = [
-      {
-        title: 'Ringkasan Utama Mesin',
-        items: MACHINE_NUMERIC_VARS.map((v) => {
-          const val = activeVars?.[v.key];
-          const meta =
-            val !== undefined && val !== null && val !== ''
-              ? `= ${val}${v.unit ? ` ${v.unit}` : ''}`
-              : v.unit || '';
-          return {
-            key: v.key,
-            label: v.label,
-            meta,
-          };
-        }),
-      },
-    ];
-    const byGroup = new Map();
-    (activeCatalog || []).forEach((item) => {
-      const g = item.group || 'MACHCONF.CNF';
-      if (!byGroup.has(g)) byGroup.set(g, []);
-      byGroup.get(g).push({
-        key: item.key,
-        label: item.label,
-        meta: item.value !== undefined && item.value !== null ? `= ${item.value}` : item.key,
-      });
-    });
-    byGroup.forEach((items, title) => groups.push({ title, items }));
-
-    if (!q) return groups;
-    return groups
-      .map((g) => ({
-        ...g,
-        items: g.items.filter(
-          (it) =>
-            it.label.toLowerCase().includes(q) ||
-            it.key.toLowerCase().includes(q) ||
-            String(it.meta || '').toLowerCase().includes(q)
-        ),
-      }))
-      .filter((g) => g.items.length > 0);
-  }, [activeCatalog, activeVars, search]);
+  const activeCatalog = machconfCatalog;
+  const activeVars = simCtx;
 
   const selectedLabel = useMemo(() => {
     const cur = String(value ?? '').trim();
@@ -274,197 +217,457 @@ function ValueOrConfigInput({
     return cur;
   }, [value, activeCatalog, activeVars]);
 
-  const handlePick = (varKey) => {
-    onChange(varKey);
-    setOpen(false);
-    setSearch('');
+  const extraKnownVars = useMemo(
+    () => (activeCatalog || []).map((it) => it.key).filter(Boolean),
+    [activeCatalog]
+  );
+
+  const validation = useMemo(() => {
+    if (!isFormulaInput || mode !== 'free') return null;
+    return validateFormulaSyntax(value, activeVars, extraKnownVars);
+  }, [isFormulaInput, mode, value, activeVars, extraKnownVars]);
+
+  const acSuggestions = useMemo(() => {
+    if (!isFormulaInput || mode !== 'free' || !acOpen || !acQuery) return [];
+    const q = acQuery.toLowerCase();
+    const varItems = DEFAULT_BATCH_VARIABLES
+      .filter((v) => v.type === 'number')
+      .map((v) => ({
+        kind: 'var',
+        key: v.key,
+        insert: v.key,
+        label: v.label,
+        meta: v.unit || '',
+        description: v.description || '',
+      }));
+    const fnItems = MATH_FUNC_DOCS.map((fn) => ({
+      kind: 'fn',
+      key: fn.key,
+      insert: fn.insert,
+      label: fn.signature,
+      meta: 'Fungsi',
+      description: fn.description,
+    }));
+    const mcItems = (activeCatalog || []).map((it) => ({
+      kind: 'mc',
+      key: it.key,
+      insert: it.key,
+      label: it.label,
+      meta: `MACHCONF = ${it.value}`,
+      description: it.meta || 'Parameter konfigurasi mesin MACHCONF.CNF',
+    }));
+    return [...varItems, ...fnItems, ...mcItems]
+      .filter(
+        (it) =>
+          it.key.toLowerCase().includes(q) ||
+          it.label.toLowerCase().includes(q)
+      )
+      .slice(0, 10);
+  }, [isFormulaInput, mode, acOpen, acQuery, activeCatalog]);
+
+  const updateAutocompleteFromInput = (text, cursorPos) => {
+    if (!isFormulaInput) return;
+    const before = String(text ?? '').slice(0, cursorPos);
+    const match = before.match(/([a-zA-Z_][a-zA-Z0-9_]*)$/);
+    if (match && match[1].length >= 1) {
+      setAcQuery(match[1]);
+      setAcRange({ start: cursorPos - match[1].length, end: cursorPos });
+      setAcOpen(true);
+      setAcIndex(0);
+    } else {
+      setAcOpen(false);
+      setAcQuery('');
+    }
+  };
+
+  const applyAutocompleteItem = (item) => {
+    const str = String(value ?? '');
+    const nextVal = `${str.slice(0, acRange.start)}${item.insert}${str.slice(acRange.end)}`;
+    onChange(nextVal);
+    setAcOpen(false);
+    setAcQuery('');
+    requestAnimationFrame(() => {
+      if (inputRef.current) {
+        const nextPos = acRange.start + item.insert.length;
+        inputRef.current.focus();
+        inputRef.current.setSelectionRange(nextPos, nextPos);
+      }
+    });
+  };
+
+  const handleFreeInputKeyDown = (e) => {
+    if (!acOpen || acSuggestions.length === 0) return;
+    if (e.key === 'ArrowDown') {
+      e.preventDefault();
+      setAcIndex((prev) => (prev + 1) % acSuggestions.length);
+    } else if (e.key === 'ArrowUp') {
+      e.preventDefault();
+      setAcIndex((prev) => (prev - 1 + acSuggestions.length) % acSuggestions.length);
+    } else if (e.key === 'Enter' || e.key === 'Tab') {
+      e.preventDefault();
+      const picked = acSuggestions[acIndex] || acSuggestions[0];
+      if (picked) applyAutocompleteItem(picked);
+    } else if (e.key === 'Escape') {
+      setAcOpen(false);
+    }
   };
 
   return (
-    <div ref={boxRef} className={`relative flex items-center gap-1 ${wrapperClassName}`}>
-      {/* Simple 2-mode pill toggle */}
-      <div className="inline-flex shrink-0 rounded border border-stroke dark:border-gray-700 bg-gray-100 dark:bg-slate-800 p-0.5 text-[10px] font-bold">
-        <button
-          type="button"
-          onClick={() => {
-            setMode('free');
-            setOpen(false);
-          }}
-          className={`px-1.5 py-0.5 rounded transition ${mode === 'free'
-            ? 'bg-white dark:bg-slate-900 text-indigo-700 dark:text-indigo-300 shadow-sm'
-            : 'text-gray-500 hover:text-gray-800 dark:hover:text-gray-200'
-            }`}
-          title="Ketik angka, teks, atau rumus secara bebas"
-        >
-          Bebas
-        </button>
-        <button
-          type="button"
-          onClick={() => {
-            setMode('machconf');
-            setOpen(true);
-          }}
-          className={`px-1.5 py-0.5 rounded transition ${mode === 'machconf'
-            ? 'bg-emerald-600 text-white shadow-sm'
-            : 'text-gray-500 hover:text-emerald-700 dark:hover:text-emerald-300'
-            }`}
-          title="Pilih parameter langsung dari MACHCONF.CNF mesin"
-        >
-          MACHCONF
-        </button>
-      </div>
-
-      {mode === 'free' ? (
-        <input
-          type="text"
-          value={value ?? ''}
-          onFocus={onFocus}
-          onChange={(e) => onChange(e.target.value)}
-          placeholder={placeholder}
-          className={`flex-1 min-w-[90px] ${inputClassName}`}
-        />
-      ) : (
-        <div className="relative flex-1 min-w-[120px]">
+    <div ref={boxRef} className={`relative flex flex-col gap-1 ${wrapperClassName}`}>
+      <div className="flex items-center gap-1">
+        {/* Simple 2-mode pill toggle */}
+        <div className="inline-flex shrink-0 rounded border border-stroke dark:border-gray-700 bg-gray-100 dark:bg-slate-800 p-0.5 text-[10px] font-bold">
           <button
             type="button"
-            onClick={() => setOpen((prev) => !prev)}
-            className="w-full flex items-center justify-between gap-1.5 text-left text-xs font-semibold rounded border border-emerald-400 dark:border-emerald-700 bg-emerald-50/70 dark:bg-emerald-950/40 px-2 py-1 text-emerald-900 dark:text-emerald-200 hover:bg-emerald-100/70 transition"
+            onClick={() => {
+              setMode('free');
+              onCloseMachconfPanel?.();
+            }}
+            className={`px-1.5 py-0.5 rounded transition ${mode === 'free'
+              ? 'bg-white dark:bg-slate-900 text-indigo-700 dark:text-indigo-300 shadow-sm'
+              : 'text-gray-500 hover:text-gray-800 dark:hover:text-gray-200'
+              }`}
+            title="Ketik angka, teks, atau rumus secara bebas"
           >
-            <span className="flex items-center gap-1.5 min-w-0">
-              {activeMachineNo && (
-                <span className="shrink-0 px-1.5 py-0.5 rounded bg-emerald-600 text-white text-[10px] font-mono font-bold">
-                  {activeGroupName ? `${activeGroupName} · ${activeMachineNo}` : activeMachineNo}
-                </span>
-              )}
-              <span className="truncate">{selectedLabel || '-- Pilih Parameter MACHCONF --'}</span>
-            </span>
-            <ChevronDown className={`h-3.5 w-3.5 shrink-0 transition-transform ${open ? 'rotate-180' : ''}`} />
+            Bebas
           </button>
-          {open && (
-            <div className="absolute right-0 z-50 mt-1 w-80 sm:w-96 rounded-lg border border-stroke dark:border-strokedark bg-white dark:bg-boxdark shadow-xl text-xs overflow-hidden">
-              {(!activeMachineNo || changingSource) ? (
-                <div className="p-3 space-y-2.5 bg-amber-50/70 dark:bg-amber-950/30">
-                  <div className="flex items-start justify-between gap-2">
-                    <div className="text-[11px] font-bold text-amber-800 dark:text-amber-300">
-                      Pilih Mesin atau Grup Mesin terlebih dahulu agar parameter MACHCONF sesuai:
-                    </div>
-                    {activeMachineNo && changingSource && (
-                      <button
-                        type="button"
-                        onClick={() => setChangingSource(false)}
-                        className="text-[10px] font-bold text-gray-500 hover:text-black dark:hover:text-white shrink-0"
-                      >
-                        Batal
-                      </button>
-                    )}
-                  </div>
-                  <div>
-                    <label className="block text-[10px] font-bold text-gray-600 dark:text-gray-300 mb-1">
-                      Pilih Mesin Spesifik:
-                    </label>
-                    <select
-                      value={activeMachineNo}
-                      onChange={(e) => {
-                        const mNo = e.target.value;
-                        if (mNo) {
-                          const opt = simMachineOptions.find((m) => m.no === mNo);
-                          handleSelectLocalMachine(mNo, opt?.group_name || '');
-                        }
-                      }}
-                      className="w-full text-xs font-bold rounded border border-emerald-400 dark:border-emerald-700 bg-white dark:bg-slate-900 px-2 py-1.5 text-black dark:text-white outline-none"
-                    >
-                      <option value="">-- Pilih Mesin --</option>
-                      {simMachineOptions.map((m) => (
-                        <option key={m.no} value={m.no}>
-                          {m.label}{m.has_machconf ? ' ✓' : ''}
-                        </option>
-                      ))}
-                    </select>
-                  </div>
-                  {machineGroups.length > 0 && (
-                    <div>
-                      <label className="block text-[10px] font-bold text-gray-600 dark:text-gray-300 mb-1">
-                        Atau Pilih Berdasarkan Grup Mesin:
-                      </label>
-                      <select
-                        value={activeGroupName}
-                        onChange={(e) => {
-                          const gName = e.target.value;
-                          if (gName) handleSelectLocalGroup(gName);
-                        }}
-                        className="w-full text-xs font-bold rounded border border-indigo-300 dark:border-indigo-700 bg-white dark:bg-slate-900 px-2 py-1.5 text-black dark:text-white outline-none"
-                      >
-                        <option value="">-- Pilih Grup Mesin --</option>
-                        {machineGroups.map((g) => (
-                          <option key={g.group_name} value={g.group_name}>
-                            {g.group_name} ({g.machine_count} mesin)
-                          </option>
-                        ))}
-                      </select>
-                    </div>
-                  )}
-                </div>
-              ) : (
-                <>
-                  <div className="px-2.5 py-1.5 border-b border-stroke dark:border-strokedark bg-emerald-50/70 dark:bg-emerald-950/30 flex items-center justify-between gap-2">
-                    <span className="text-[10px] font-bold text-emerald-800 dark:text-emerald-300 truncate">
-                      {localLoading
-                        ? `Memuat ${activeMachineNo}...`
-                        : activeGroupName
-                          ? `Grup: ${activeGroupName} (${activeMachineNo})`
-                          : `Mesin: ${activeMachineNo}`}
-                    </span>
-                    <button
-                      type="button"
-                      onClick={() => setChangingSource(true)}
-                      className="text-[10px] font-bold text-indigo-600 dark:text-indigo-400 hover:underline shrink-0"
-                    >
-                      Ganti Mesin/Grup
-                    </button>
-                  </div>
-                  <div className="p-1.5 border-b border-stroke dark:border-strokedark bg-gray-50 dark:bg-slate-900">
-                    <input
-                      type="text"
-                      autoFocus
-                      value={search}
-                      onChange={(e) => setSearch(e.target.value)}
-                      placeholder={`Cari parameter MACHCONF (${(activeCatalog?.length || 0) + MACHINE_NUMERIC_VARS.length})...`}
-                      className="w-full text-xs rounded border border-stroke dark:border-gray-700 bg-white dark:bg-slate-800 px-2 py-1 text-black dark:text-white outline-none focus:border-emerald-500"
-                    />
-                  </div>
-                  <div className="max-h-64 overflow-y-auto py-1">
-                    {groupedCatalog.length === 0 ? (
-                      <div className="px-3 py-2 text-gray-500 text-[11px]">Tidak ada parameter cocok.</div>
-                    ) : (
-                      groupedCatalog.map((grp) => (
-                        <div key={grp.title}>
-                          <div className="px-2.5 py-1 text-[10px] font-bold uppercase tracking-wider text-emerald-700 dark:text-emerald-400 bg-emerald-50/80 dark:bg-emerald-950/50 sticky top-0">
-                            {grp.title} ({grp.items.length})
-                          </div>
-                          {grp.items.map((it) => (
-                            <button
-                              key={it.key}
-                              type="button"
-                              onClick={() => handlePick(it.key)}
-                              className={`w-full text-left px-2.5 py-1.5 flex items-center justify-between gap-2 hover:bg-emerald-50 dark:hover:bg-emerald-950/40 ${String(value ?? '').trim() === it.key
-                                ? 'bg-emerald-100/80 dark:bg-emerald-950/70 font-bold'
-                                : ''
-                                }`}
-                            >
-                              <span className="text-black dark:text-white truncate">{it.label}</span>
-                              <span className="text-[10px] font-mono text-gray-500 shrink-0">{it.meta}</span>
-                            </button>
-                          ))}
+          <button
+            type="button"
+            onClick={() => {
+              setMode('machconf');
+              setAcOpen(false);
+              onFocus?.(inputRef.current);
+              onOpenMachconfPanel?.();
+            }}
+            className={`px-1.5 py-0.5 rounded transition ${mode === 'machconf'
+              ? 'bg-emerald-600 text-white shadow-sm'
+              : 'text-gray-500 hover:text-emerald-700 dark:hover:text-emerald-300'
+              }`}
+            title="Pilih parameter langsung dari MACHCONF.CNF mesin di panel kanan"
+          >
+            MACHCONF
+          </button>
+        </div>
+
+        {mode === 'free' ? (
+          <div className="relative flex-1 min-w-[90px]">
+            <input
+              ref={inputRef}
+              type="text"
+              value={value ?? ''}
+              onFocus={() => {
+                onFocus?.(inputRef.current);
+              }}
+              onChange={(e) => {
+                onChange(e.target.value);
+                updateAutocompleteFromInput(e.target.value, e.target.selectionStart ?? e.target.value.length);
+              }}
+              onKeyDown={handleFreeInputKeyDown}
+              onBlur={() => {
+                setTimeout(() => setAcOpen(false), 150);
+              }}
+              placeholder={placeholder}
+              className={`w-full ${inputClassName} ${validation && !validation.valid
+                ? '!border-rose-500 focus:!border-rose-500'
+                : validation?.valid
+                  ? '!border-emerald-500/70 focus:!border-primary'
+                  : ''
+                }`}
+            />
+            {acOpen && acSuggestions.length > 0 && (
+              <div className="absolute left-0 right-0 z-50 mt-1 max-h-56 overflow-y-auto rounded-lg border border-stroke dark:border-strokedark bg-white dark:bg-boxdark shadow-xl text-xs divide-y divide-stroke/50 dark:divide-strokedark/50">
+                {acSuggestions.map((item, idx) => (
+                  <button
+                    key={`${item.kind}-${item.key}`}
+                    type="button"
+                    onMouseDown={(e) => {
+                      e.preventDefault();
+                      applyAutocompleteItem(item);
+                    }}
+                    className={`w-full text-left px-2.5 py-1.5 flex items-start justify-between gap-2 transition ${idx === acIndex
+                      ? 'bg-primary/10 text-primary dark:bg-primary/20'
+                      : 'hover:bg-gray-50 dark:hover:bg-slate-800/70'
+                      }`}
+                  >
+                    <div className="min-w-0">
+                      <div className="flex items-center gap-1.5">
+                        <span
+                          className={`px-1 py-0.2 rounded text-[9px] font-bold uppercase ${item.kind === 'fn'
+                            ? 'bg-purple-100 text-purple-700 dark:bg-purple-900/50 dark:text-purple-300'
+                            : item.kind === 'mc'
+                              ? 'bg-emerald-100 text-emerald-700 dark:bg-emerald-900/50 dark:text-emerald-300'
+                              : 'bg-blue-100 text-blue-700 dark:bg-blue-900/50 dark:text-blue-300'
+                            }`}
+                        >
+                          {item.kind === 'fn' ? 'FN' : item.kind === 'mc' ? 'MC' : 'VAR'}
+                        </span>
+                        <span className="font-mono font-bold text-black dark:text-white truncate">{item.key}</span>
+                        <span className="text-[11px] text-gray-500 truncate">— {item.label}</span>
+                      </div>
+                      {item.description && (
+                        <div className="text-[10px] text-gray-500 dark:text-gray-400 truncate mt-0.5">
+                          {item.description}
                         </div>
-                      ))
+                      )}
+                    </div>
+                    {item.meta && (
+                      <span className="shrink-0 text-[10px] font-mono text-gray-400">{item.meta}</span>
                     )}
-                  </div>
-                </>
+                  </button>
+                ))}
+              </div>
+            )}
+          </div>
+        ) : (
+          <div className="relative flex-1 min-w-[120px]">
+            <button
+              type="button"
+              onClick={() => {
+                onFocus?.(inputRef.current);
+                onOpenMachconfPanel?.();
+              }}
+              className="w-full flex items-center justify-between gap-1.5 text-left text-xs font-semibold rounded border border-emerald-400 dark:border-emerald-700 bg-emerald-50/70 dark:bg-emerald-950/40 px-2 py-1 text-emerald-900 dark:text-emerald-200 hover:bg-emerald-100/70 transition"
+            >
+              <span className="flex items-center gap-1.5 min-w-0">
+                {machconfMachineNo && (
+                  <span className="shrink-0 px-1.5 py-0.5 rounded bg-emerald-600 text-white text-[10px] font-mono font-bold">
+                    {machconfGroupName ? `${machconfGroupName} · ${machconfMachineNo}` : machconfMachineNo}
+                  </span>
+                )}
+                <span className="truncate">{selectedLabel || '-- Pilih parameter di panel kanan → --'}</span>
+              </span>
+            </button>
+          </div>
+        )}
+      </div>
+      {validation && (
+        <div className="flex flex-wrap items-center justify-start gap-2 pt-0.5">
+          {validation.valid ? (
+            <span className="inline-flex items-center gap-1 text-[10px] font-semibold text-emerald-600 dark:text-emerald-400">
+              <CheckCircle2 className="h-3 w-3 shrink-0" />
+              <span>Sintaks valid</span>
+            </span>
+          ) : (
+            <span className="inline-flex items-center gap-1 text-[10px] font-semibold text-rose-600 dark:text-rose-400">
+              <AlertTriangle className="h-3 w-3 shrink-0" />
+              <span>{validation.error}</span>
+            </span>
+          )}
+          {validation.tokens?.length > 0 && (
+            <div className="flex flex-wrap items-center gap-1 border-l border-stroke dark:border-strokedark pl-2">
+              {validation.tokens.slice(0, 14).map((tok, idx) => (
+                <span
+                  key={idx}
+                  className={`px-1.5 py-0.2 rounded text-[9px] font-mono font-semibold ${tok.kind === 'var'
+                    ? 'bg-blue-100 text-blue-800 dark:bg-blue-950/60 dark:text-blue-300'
+                    : tok.kind === 'fn'
+                      ? 'bg-purple-100 text-purple-800 dark:bg-purple-950/60 dark:text-purple-300'
+                      : tok.kind === 'unknown'
+                        ? 'bg-rose-100 text-rose-700 dark:bg-rose-950/60 dark:text-rose-300 underline decoration-wavy'
+                        : tok.kind === 'num'
+                          ? 'bg-slate-100 text-slate-700 dark:bg-slate-800 dark:text-slate-300'
+                          : 'text-gray-500 dark:text-gray-400'
+                    }`}
+                >
+                  {tok.value}
+                </span>
+              ))}
+              {validation.tokens.length > 14 && (
+                <span className="text-[9px] text-gray-400">+{validation.tokens.length - 14} token</span>
               )}
             </div>
           )}
         </div>
       )}
+    </div>
+  );
+}
+
+/**
+ * Panel kanan khusus untuk memilih Mesin/Grup dan parameter MACHCONF.CNF
+ * tanpa dropdown melayang yang menutupi editor formula.
+ */
+function MachconfBrowserPanel({
+  simMachineNo = '',
+  machconfGroupName = '',
+  loadingSimMachine = false,
+  simMachineOptions = [],
+  machineGroups = [],
+  machconfCatalog = [],
+  simCtx = {},
+  onSelectMachine,
+  onSelectGroup,
+  onPickParam,
+  onClose,
+  activeTargetLabel = '',
+}) {
+  const [search, setSearch] = useState('');
+
+  const groupedCatalog = useMemo(
+    () => buildMachconfGroups(machconfCatalog, simCtx, search),
+    [machconfCatalog, simCtx, search]
+  );
+
+  const totalCount = (machconfCatalog?.length || 0) + MACHINE_NUMERIC_VARS.length;
+
+  return (
+    <div className="flex flex-col h-full min-h-0">
+      {/* Panel Header */}
+      <div className="shrink-0 px-3.5 py-2.5 border-b border-stroke dark:border-strokedark bg-emerald-50/70 dark:bg-emerald-950/25 flex items-center justify-between gap-2">
+        <div className="min-w-0">
+          <h3 className="text-xs font-bold text-emerald-900 dark:text-emerald-200 truncate">
+            Mesin & Parameter MACHCONF
+          </h3>
+          <p className="text-[10px] text-emerald-700/80 dark:text-emerald-400/80 truncate">
+            Pilih mesin lalu klik parameter untuk menyisipkan
+          </p>
+        </div>
+        <div className="shrink-0 flex items-center gap-1.5">
+          {loadingSimMachine ? (
+            <span className="px-2 py-0.5 rounded bg-amber-100 dark:bg-amber-900/50 text-amber-800 dark:text-amber-200 text-[10px] font-bold">
+              Memuat...
+            </span>
+          ) : simMachineNo ? (
+            <span className="px-2 py-0.5 rounded bg-emerald-600 text-white text-[10px] font-mono font-bold">
+              {machconfGroupName ? `${machconfGroupName} · ${simMachineNo}` : simMachineNo}
+            </span>
+          ) : null}
+          {onClose && (
+            <button
+              type="button"
+              onClick={onClose}
+              title="Tutup panel MACHCONF"
+              className="p-1 rounded text-gray-400 hover:text-black dark:hover:text-white hover:bg-emerald-100/70 dark:hover:bg-emerald-900/40"
+            >
+              <X className="h-3.5 w-3.5" />
+            </button>
+          )}
+        </div>
+      </div>
+
+      {/* Machine & Group Selectors */}
+      <div className="shrink-0 p-3 border-b border-stroke dark:border-strokedark bg-white/80 dark:bg-boxdark/60 space-y-2">
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-1 xl:grid-cols-2 gap-2">
+          <div>
+            <label className="block text-[10px] font-bold text-gray-600 dark:text-gray-300 mb-0.5">
+              Pilih Mesin Spesifik
+            </label>
+            <select
+              value={simMachineNo}
+              onChange={(e) => onSelectMachine?.(e.target.value)}
+              className="w-full text-xs font-bold rounded border border-emerald-400 dark:border-emerald-700 bg-white dark:bg-slate-900 px-2 py-1.5 text-black dark:text-white outline-none focus:border-emerald-600"
+            >
+              <option value="">-- Pilih Mesin --</option>
+              {simMachineOptions.map((m) => (
+                <option key={m.no} value={m.no}>
+                  {m.label}{m.has_machconf ? ' ✓' : ''}
+                </option>
+              ))}
+            </select>
+          </div>
+          {machineGroups.length > 0 && (
+            <div>
+              <label className="block text-[10px] font-bold text-gray-600 dark:text-gray-300 mb-0.5">
+                Atau Grup Mesin
+              </label>
+              <select
+                value={machconfGroupName}
+                onChange={(e) => onSelectGroup?.(e.target.value)}
+                className="w-full text-xs font-bold rounded border border-indigo-300 dark:border-indigo-700 bg-white dark:bg-slate-900 px-2 py-1.5 text-black dark:text-white outline-none focus:border-indigo-500"
+              >
+                <option value="">-- Pilih Grup --</option>
+                {machineGroups.map((g) => (
+                  <option key={g.group_name} value={g.group_name}>
+                    {g.group_name} ({g.machine_count} mesin)
+                  </option>
+                ))}
+              </select>
+            </div>
+          )}
+        </div>
+
+        {/* Search box */}
+        <div className="relative">
+          <Search className="h-3.5 w-3.5 text-gray-400 absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+          <input
+            type="text"
+            value={search}
+            onChange={(e) => setSearch(e.target.value)}
+            placeholder={`Cari parameter MACHCONF (${totalCount})...`}
+            className="w-full text-xs rounded border border-stroke dark:border-gray-700 bg-white dark:bg-slate-900 pl-8 pr-7 py-1.5 text-black dark:text-white outline-none focus:border-emerald-500"
+          />
+          {search && (
+            <button
+              type="button"
+              onClick={() => setSearch('')}
+              aria-label="Hapus pencarian parameter"
+              className="absolute right-2 top-1/2 -translate-y-1/2 text-gray-400 hover:text-gray-700 dark:hover:text-gray-200"
+            >
+              <X className="h-3.5 w-3.5" />
+            </button>
+          )}
+        </div>
+
+        {activeTargetLabel && (
+          <div className="flex items-center justify-between gap-2 px-2 py-1 rounded bg-indigo-50/80 dark:bg-indigo-950/30 border border-indigo-200/70 dark:border-indigo-800/50 text-[10px]">
+            <span className="text-gray-600 dark:text-gray-300 shrink-0">Target sisip:</span>
+            <span className="font-bold text-indigo-700 dark:text-indigo-300 truncate">{activeTargetLabel}</span>
+          </div>
+        )}
+      </div>
+
+      {/* Parameter list */}
+      <div className="flex-1 min-h-0 overflow-y-auto py-1">
+        {!simMachineNo && machconfCatalog.length === 0 && (
+          <div className="mx-3 my-2 p-2.5 rounded-lg border border-amber-200 dark:border-amber-800/60 bg-amber-50/70 dark:bg-amber-950/25 text-[11px] text-amber-800 dark:text-amber-300">
+            Pilih mesin atau grup mesin di atas untuk memuat seluruh parameter <span className="font-mono font-bold">MACHCONF.CNF</span> mesin tersebut.
+          </div>
+        )}
+
+        {groupedCatalog.length === 0 ? (
+          <div className="px-4 py-6 text-center text-gray-500 text-xs">
+            Tidak ada parameter yang cocok.
+          </div>
+        ) : (
+          groupedCatalog.map((grp) => (
+            <div key={grp.title} className="mb-1">
+              <div className="px-3 py-1 text-[10px] font-bold uppercase tracking-wider text-emerald-700 dark:text-emerald-400 bg-emerald-50/90 dark:bg-emerald-950/60 border-y border-emerald-100 dark:border-emerald-900/50 sticky top-0 z-10">
+                {grp.title} ({grp.items.length})
+              </div>
+              <div className="divide-y divide-stroke/40 dark:divide-strokedark/40">
+                {grp.items.map((it) => (
+                  <button
+                    key={it.key}
+                    type="button"
+                    onClick={() => onPickParam?.(it.key)}
+                    title={`Klik untuk menyisipkan ${it.key}`}
+                    className="group w-full text-left px-3 py-1.5 flex items-center justify-between gap-2 hover:bg-emerald-50 dark:hover:bg-emerald-950/40 transition"
+                  >
+                    <div className="min-w-0">
+                      <div className="text-xs font-medium text-black dark:text-white truncate group-hover:text-emerald-700 dark:group-hover:text-emerald-300">
+                        {it.label}
+                      </div>
+                      <div className="text-[10px] font-mono text-gray-400 dark:text-gray-500 truncate">
+                        {it.key}
+                      </div>
+                    </div>
+                    <div className="shrink-0 flex items-center gap-1.5">
+                      {it.meta && (
+                        <span className="text-[11px] font-mono font-semibold text-gray-600 dark:text-gray-300">
+                          {it.meta}
+                        </span>
+                      )}
+                      <span className="hidden group-hover:inline-block px-1.5 py-0.5 rounded bg-emerald-600 text-white text-[9px] font-bold">
+                        + Pakai
+                      </span>
+                    </div>
+                  </button>
+                ))}
+              </div>
+            </div>
+          ))
+        )}
+      </div>
     </div>
   );
 }
@@ -667,11 +870,13 @@ function FunctionAutocomplete({
  * - Kanan: Simulator Uji Coba Instan (Real-Time 0ms)
  */
 export default function FormulaEditorModal({
-  isOpen,
+  isOpen = true,
+  asPage = false,
   onClose,
   initialFormula = null,
   isEdit = false,
   isTemplateSeed = false,
+  functionOnly = false,
   machineGroups = [],
   onSaved,
 }) {
@@ -707,8 +912,8 @@ export default function FormulaEditorModal({
   const [selectedMachines, setSelectedMachines] = useState([]);
   const [machineFilter, setMachineFilter] = useState('');
 
-  // Active math input target for chip insertion
-  const [activeMathTarget, setActiveMathTarget] = useState(null); // e.g. { kind: 'math', key: 'expression' }
+  // Active input target for chip & right-panel MACHCONF insertion
+  const [activeFieldTarget, setActiveFieldTarget] = useState(null); // { kind, rIdx, cIdx, outKey, label }
 
   // Live simulator & MACHCONF source context
   const [simMachineNo, setSimMachineNo] = useState('');
@@ -761,10 +966,39 @@ export default function FormulaEditorModal({
     parameter_20: 6,
   });
 
+  const dedupedMachineGroups = useMemo(() => {
+    const map = new Map();
+    (machineGroups || []).forEach((g) => {
+      const cleanName = String(g.group_name || '').trim().replace(/\s+/g, ' ');
+      if (!cleanName) return;
+      const key = cleanName.toLowerCase();
+      if (!map.has(key)) {
+        map.set(key, {
+          ...g,
+          group_name: cleanName,
+          machines: [...(g.machines || [])],
+          machine_count: g.machine_count ?? (g.machines || []).length,
+        });
+      } else {
+        const existing = map.get(key);
+        const seenMach = new Set(existing.machines.map((m) => String(m.machine_no || '').toUpperCase()));
+        (g.machines || []).forEach((m) => {
+          const no = String(m.machine_no || '').toUpperCase();
+          if (no && !seenMach.has(no)) {
+            seenMach.add(no);
+            existing.machines.push(m);
+          }
+        });
+        existing.machine_count = existing.machines.length;
+      }
+    });
+    return Array.from(map.values());
+  }, [machineGroups]);
+
   const simMachineOptions = useMemo(() => {
     const list = [];
     const seen = new Set();
-    (machineGroups || []).forEach((g) => {
+    dedupedMachineGroups.forEach((g) => {
       (g.machines || []).forEach((m) => {
         const no = String(m.machine_no || '').toUpperCase();
         if (no && !seen.has(no)) {
@@ -779,7 +1013,54 @@ export default function FormulaEditorModal({
       });
     });
     return list;
-  }, [machineGroups]);
+  }, [dedupedMachineGroups]);
+
+  const toggleGroupSelection = (groupObj) => {
+    const gName = groupObj.group_name;
+    const memberNos = (groupObj.machines || [])
+      .map((m) => String(m.machine_no || '').toUpperCase())
+      .filter(Boolean);
+    const isCurrentlySelected = selectedGroups.includes(gName);
+    if (isCurrentlySelected) {
+      setSelectedGroups((prev) => prev.filter((x) => x !== gName));
+      setSelectedMachines((prev) => prev.filter((no) => !memberNos.includes(no)));
+    } else {
+      setSelectedGroups((prev) => [...prev, gName]);
+      setSelectedMachines((prev) => Array.from(new Set([...prev, ...memberNos])));
+    }
+  };
+
+  const toggleMachineSelection = (machineNo, groupName) => {
+    const grp = dedupedMachineGroups.find((g) => g.group_name === groupName);
+    const memberNos = (grp?.machines || [])
+      .map((m) => String(m.machine_no || '').toUpperCase())
+      .filter(Boolean);
+
+    // Effective current selected machines (including machines implicitly covered by selectedGroups)
+    const effectiveSet = new Set(selectedMachines);
+    if (groupName && selectedGroups.includes(groupName)) {
+      memberNos.forEach((no) => effectiveSet.add(no));
+    }
+
+    if (effectiveSet.has(machineNo)) {
+      effectiveSet.delete(machineNo);
+    } else {
+      effectiveSet.add(machineNo);
+    }
+
+    const nextMachines = Array.from(effectiveSet);
+    setSelectedMachines(nextMachines);
+
+    if (groupName && memberNos.length > 0) {
+      const allMembersSelected = memberNos.every((no) => effectiveSet.has(no));
+      setSelectedGroups((prev) => {
+        if (allMembersSelected) {
+          return prev.includes(groupName) ? prev : [...prev, groupName];
+        }
+        return prev.filter((x) => x !== groupName);
+      });
+    }
+  };
 
   const machineConfigCacheRef = useRef({});
 
@@ -836,7 +1117,15 @@ export default function FormulaEditorModal({
   };
 
   const handleSelectMachconfGroup = (groupName) => {
-    const grp = (machineGroups || []).find((g) => g.group_name === groupName);
+    if (!groupName) {
+      setMachconfGroupName('');
+      setSimMachineNo('');
+      setMachconfCatalog([]);
+      return;
+    }
+    const grp =
+      dedupedMachineGroups.find((g) => g.group_name === groupName) ||
+      (machineGroups || []).find((g) => g.group_name === groupName);
     if (!grp) return;
     const rep =
       (grp.machines || []).find((m) => m.has_machconf) ||
@@ -896,6 +1185,7 @@ export default function FormulaEditorModal({
   const [showChipBar, setShowChipBar] = useState(false);
   const [showExtraSim, setShowExtraSim] = useState(false);
   const [showSimulatorModal, setShowSimulatorModal] = useState(false);
+  const [showMachconfPanel, setShowMachconfPanel] = useState(false);
 
   const mergedTcFunctions = useMemo(
     () => (machineTcFunctions && Object.keys(machineTcFunctions).length > 0 ? machineTcFunctions : ALL_TC_FUNCTIONS),
@@ -1263,40 +1553,142 @@ export default function FormulaEditorModal({
   const simResult = useMemo(() => evaluateFormulaClient(previewFormulaObj, simCtx), [previewFormulaObj, simCtx]);
   const humanSummary = useMemo(() => summarizeFormulaIndonesian(previewFormulaObj), [previewFormulaObj]);
 
+  const activeTargetLabel = useMemo(() => {
+    if (activeFieldTarget?.label) return activeFieldTarget.label;
+    if (formulaType === 'MATH') return outputMode === 'SINGLE' ? 'Rumus Utama' : (outputs[0]?.label || 'Rumus #1');
+    if (formulaType === 'IF_ELSE') return 'Hasil Kondisi #1';
+    return 'Hasil Baris #1';
+  }, [activeFieldTarget, formulaType, outputMode, outputs]);
+
   if (!isOpen) return null;
 
-  // Insert variable/operator token into currently active math input
-  const insertToken = (tokenStr) => {
-    if (formulaType === 'MATH' && outputMode === 'SINGLE') {
-      setDefinition((d) => ({ ...d, expression: `${d.expression || ''}${tokenStr}` }));
-      return;
+  // Insert variable/operator/MACHCONF token into currently active input
+  const insertToken = (tokenStr, { replaceCondition = false } = {}) => {
+    const appendTok = (cur, tok, forceReplace = false) => {
+      if (forceReplace) return tok;
+      const str = String(cur ?? '');
+      if ((!str || str.trim() === '0') && !/^\s*[+\-*/()]/.test(tok)) {
+        return tok;
+      }
+      return `${str}${tok}`;
+    };
+
+    let target = activeFieldTarget;
+    if (!target) {
+      if (formulaType === 'MATH') {
+        target = { kind: 'math', outKey: outputs[0]?.key };
+      } else if (formulaType === 'IF_ELSE') {
+        target = { kind: 'if_result', rIdx: 0, outKey: outputs[0]?.key };
+      } else {
+        target = { kind: 'table_row', rIdx: 0, outKey: outputs[0]?.key };
+      }
     }
-    if (activeMathTarget) {
-      activeMathTarget(tokenStr);
-    } else if (formulaType === 'MATH' && outputMode === 'MULTI' && outputs.length > 0) {
-      const k = outputs[0].key;
-      setDefinition((d) => ({
-        ...d,
-        expressions: { ...(d.expressions || {}), [k]: `${d.expressions?.[k] || ''}${tokenStr}` },
-      }));
-    }
+    const forceReplace = Boolean(target.replaceValue);
+
+    setDefinition((d) => {
+      if (target.kind === 'math') {
+        if (outputMode === 'SINGLE') {
+          return { ...d, expression: appendTok(d.expression, tokenStr, forceReplace) };
+        }
+        const k = target.outKey || outputs[0]?.key;
+        if (!k) return d;
+        return {
+          ...d,
+          expressions: { ...(d.expressions || {}), [k]: appendTok(d.expressions?.[k], tokenStr, forceReplace) },
+        };
+      }
+
+      if (target.kind === 'if_cond') {
+        const rules = [...(d.rules || [])];
+        if (!rules[target.rIdx]) return d;
+        const conds = [...(rules[target.rIdx].conditions || [])];
+        if (!conds[target.cIdx]) return d;
+        conds[target.cIdx] = {
+          ...conds[target.cIdx],
+          value: (replaceCondition || forceReplace) ? tokenStr : appendTok(conds[target.cIdx].value, tokenStr),
+        };
+        rules[target.rIdx] = { ...rules[target.rIdx], conditions: conds };
+        return { ...d, rules };
+      }
+
+      if (target.kind === 'if_result') {
+        const rules = [...(d.rules || [])];
+        if (!rules[target.rIdx]) return d;
+        if (outputMode === 'SINGLE') {
+          rules[target.rIdx] = { ...rules[target.rIdx], result_expr: appendTok(rules[target.rIdx].result_expr, tokenStr, forceReplace) };
+        } else {
+          const k = target.outKey || outputs[0]?.key;
+          if (!k) return d;
+          rules[target.rIdx] = {
+            ...rules[target.rIdx],
+            outputs: { ...(rules[target.rIdx].outputs || {}), [k]: appendTok(rules[target.rIdx].outputs?.[k], tokenStr, forceReplace) },
+          };
+        }
+        return { ...d, rules };
+      }
+
+      if (target.kind === 'if_else') {
+        if (outputMode === 'SINGLE') {
+          return { ...d, else_expr: appendTok(d.else_expr, tokenStr, forceReplace) };
+        }
+        const k = target.outKey || outputs[0]?.key;
+        if (!k) return d;
+        return {
+          ...d,
+          else_outputs: { ...(d.else_outputs || {}), [k]: appendTok(d.else_outputs?.[k], tokenStr, forceReplace) },
+        };
+      }
+
+      if (target.kind === 'table_row') {
+        const rows = [...(d.rows || [])];
+        if (!rows[target.rIdx]) return d;
+        if (outputMode === 'SINGLE') {
+          rows[target.rIdx] = { ...rows[target.rIdx], result_expr: appendTok(rows[target.rIdx].result_expr, tokenStr, forceReplace) };
+        } else {
+          const k = target.outKey || outputs[0]?.key;
+          if (!k) return d;
+          rows[target.rIdx] = {
+            ...rows[target.rIdx],
+            outputs: { ...(rows[target.rIdx].outputs || {}), [k]: appendTok(rows[target.rIdx].outputs?.[k], tokenStr, forceReplace) },
+          };
+        }
+        return { ...d, rows };
+      }
+
+      if (target.kind === 'table_default') {
+        if (outputMode === 'SINGLE') {
+          return { ...d, default_expr: appendTok(d.default_expr, tokenStr, forceReplace) };
+        }
+        const k = target.outKey || outputs[0]?.key;
+        if (!k) return d;
+        return {
+          ...d,
+          default_outputs: { ...(d.default_outputs || {}), [k]: appendTok(d.default_outputs?.[k], tokenStr, forceReplace) },
+        };
+      }
+
+      return d;
+    });
   };
 
   // Helper: render value input for condition (dropdown if variable has options, or unified combobox for numbers!)
-  const renderConditionValueInput = (cond, onChange) => {
+  const renderConditionValueInput = (cond, onChange, targetMeta = null) => {
     const varMeta = DEFAULT_BATCH_VARIABLES.find((v) => v.key === cond.var);
     if (varMeta?.type === 'number') {
       return (
         <ValueOrConfigInput
           value={cond.value ?? ''}
+          onFocus={() => targetMeta && setActiveFieldTarget({ ...targetMeta, replaceValue: false })}
+          onOpenMachconfPanel={() => {
+            if (targetMeta) setActiveFieldTarget({ ...targetMeta, replaceValue: true });
+            setShowMachconfPanel(true);
+          }}
+          onCloseMachconfPanel={() => setShowMachconfPanel(false)}
           onChange={onChange}
           machconfCatalog={machconfCatalog}
           simCtx={simCtx}
           machconfMachineNo={simMachineNo}
           machconfGroupName={machconfGroupName}
-          machineGroups={machineGroups}
-          simMachineOptions={simMachineOptions}
-          fetchMachineConfigCached={fetchMachineConfigCached}
           placeholder="Angka / teks"
           wrapperClassName="flex-1 min-w-[160px]"
           inputClassName="text-xs font-mono rounded border border-stroke dark:border-gray-700 bg-white dark:bg-slate-900 px-2 py-1.5 text-black dark:text-white outline-none focus:border-primary"
@@ -1318,21 +1710,30 @@ export default function FormulaEditorModal({
   };
 
   // Helper: render result expression input(s) for SINGLE or MULTI output
-  const renderResultInputs = (singleVal, onSingleChange, multiObj, onMultiChange, compact = false) => {
+  const renderResultInputs = (singleVal, onSingleChange, multiObj, onMultiChange, compact = false, targetMeta = null) => {
     if (outputMode === 'SINGLE') {
       const singleParam = tcFunctionParams.find((tp) => tp.slot === singleParamSlot) || tcFunctionParams[0];
       const singleChoices = singleParam?.choices || [];
       return (
         <div className="flex-1 space-y-1.5">
-          <div className="flex flex-wrap items-center gap-1.5">
-            <FunctionAutocomplete
-              value={targetFunctionId}
-              onChange={(val) => handleSelectTargetFunction(val)}
-              options={tcFunctionOptions}
-              title="Target Fungsi Mesin"
-              className="w-[185px]"
-            />
-            {targetFunctionId && (
+          <div className="flex flex-wrap items-start gap-1.5">
+            {functionOnly ? (
+              <span
+                className="shrink-0 mt-0.5 px-2 py-1 rounded text-[11px] font-bold bg-emerald-50 dark:bg-emerald-950/40 text-emerald-700 dark:text-emerald-300 border border-emerald-300 dark:border-emerald-700"
+                title="Fungsi hanya menghasilkan nilai (_Value) tanpa me-replace parameter mesin secara langsung"
+              >
+                nilai
+              </span>
+            ) : (
+              <FunctionAutocomplete
+                value={targetFunctionId}
+                onChange={(val) => handleSelectTargetFunction(val)}
+                options={tcFunctionOptions}
+                title="Target Fungsi Mesin"
+                className="w-[185px]"
+              />
+            )}
+            {!functionOnly && targetFunctionId && (
               <select
                 value={singleParamSlot}
                 onChange={(e) => handleSelectTargetFunction(targetFunctionId, Number(e.target.value))}
@@ -1362,32 +1763,37 @@ export default function FormulaEditorModal({
             )}
             <ValueOrConfigInput
               value={singleVal ?? ''}
-              onFocus={() => setActiveMathTarget(() => (tok) => onSingleChange(`${singleVal ?? ''}${tok}`))}
+              onFocus={() => targetMeta && setActiveFieldTarget({ ...targetMeta, replaceValue: false })}
+              onOpenMachconfPanel={() => {
+                if (targetMeta) setActiveFieldTarget({ ...targetMeta, replaceValue: true });
+                setShowMachconfPanel(true);
+              }}
+              onCloseMachconfPanel={() => setShowMachconfPanel(false)}
               onChange={(v) => onSingleChange(v)}
               machconfCatalog={machconfCatalog}
               simCtx={simCtx}
               machconfMachineNo={simMachineNo}
               machconfGroupName={machconfGroupName}
-              machineGroups={machineGroups}
-              simMachineOptions={simMachineOptions}
-              fetchMachineConfigCached={fetchMachineConfigCached}
-              placeholder="Angka, teks, atau rumus"
+              isFormulaInput={true}
+              placeholder="Angka, teks, atau rumus (ketik nama variabel untuk autocomplete)"
               wrapperClassName="flex-1 min-w-[180px]"
               inputClassName="text-xs font-mono font-bold rounded border border-indigo-300 dark:border-indigo-700 bg-white dark:bg-slate-900 px-2.5 py-1.5 text-black dark:text-white outline-none focus:border-primary"
             />
             {unit && !compact && (
-              <span className="shrink-0 text-[11px] font-mono font-bold text-gray-500 bg-gray-100 dark:bg-meta-4 px-2 py-1 rounded">
+              <span className="shrink-0 mt-0.5 text-[11px] font-mono font-bold text-gray-500 bg-gray-100 dark:bg-meta-4 px-2 py-1 rounded">
                 {unit}
               </span>
             )}
           </div>
-          <button
-            type="button"
-            onClick={handleAddOutputParameter}
-            className="inline-flex items-center gap-1 text-[11px] font-bold text-indigo-600 dark:text-indigo-400 hover:underline"
-          >
-            <Plus className="h-3 w-3" /> Tambah Parameter Lain untuk Diisi
-          </button>
+          {!functionOnly && (
+            <button
+              type="button"
+              onClick={handleAddOutputParameter}
+              className="inline-flex items-center gap-1 text-[11px] font-bold text-indigo-600 dark:text-indigo-400 hover:underline"
+            >
+              <Plus className="h-3 w-3" /> Tambah Parameter Lain untuk Diisi
+            </button>
+          )}
         </div>
       );
     }
@@ -1403,7 +1809,7 @@ export default function FormulaEditorModal({
           return (
             <div
               key={o.key}
-              className="flex flex-wrap items-center gap-1.5 p-1.5 rounded-lg bg-white/80 dark:bg-slate-900/60 border border-indigo-200/80 dark:border-indigo-800/60"
+              className="flex flex-wrap items-start gap-1.5 p-1.5 rounded-lg bg-white/80 dark:bg-slate-900/60 border border-indigo-200/80 dark:border-indigo-800/60"
             >
               <FunctionAutocomplete
                 value={o.target_function_id ? String(o.target_function_id) : ''}
@@ -1447,16 +1853,32 @@ export default function FormulaEditorModal({
               <ValueOrConfigInput
                 value={val}
                 onFocus={() =>
-                  setActiveMathTarget(() => (tok) => onMultiChange(o.key, `${val}${tok}`))
+                  targetMeta &&
+                  setActiveFieldTarget({
+                    ...targetMeta,
+                    outKey: o.key,
+                    label: `${targetMeta.label} (${o.label})`,
+                    replaceValue: false,
+                  })
                 }
+                onOpenMachconfPanel={() => {
+                  if (targetMeta) {
+                    setActiveFieldTarget({
+                      ...targetMeta,
+                      outKey: o.key,
+                      label: `${targetMeta.label} (${o.label})`,
+                      replaceValue: true,
+                    });
+                  }
+                  setShowMachconfPanel(true);
+                }}
+                onCloseMachconfPanel={() => setShowMachconfPanel(false)}
                 onChange={(v) => onMultiChange(o.key, v)}
                 machconfCatalog={machconfCatalog}
                 simCtx={simCtx}
                 machconfMachineNo={simMachineNo}
                 machconfGroupName={machconfGroupName}
-                machineGroups={machineGroups}
-                simMachineOptions={simMachineOptions}
-                fetchMachineConfigCached={fetchMachineConfigCached}
+                isFormulaInput={true}
                 placeholder="Angka / teks / rumus"
                 wrapperClassName="flex-1 min-w-[170px]"
                 inputClassName="text-xs font-mono font-bold rounded border border-indigo-300 dark:border-indigo-700 bg-white dark:bg-slate-900 px-2 py-1 text-black dark:text-white outline-none focus:border-primary"
@@ -1516,15 +1938,21 @@ export default function FormulaEditorModal({
         }
       }
 
+      const resolvedCode = functionOnly
+        ? (code.trim()
+          ? (code.trim().toUpperCase().startsWith('FN-') ? code.trim().toUpperCase() : `FN-${code.trim().toUpperCase()}`)
+          : `FN-${Date.now().toString(36).toUpperCase().slice(-5)}`)
+        : (code.trim() || null);
+
       const payload = {
-        code: code.trim() || null,
+        code: resolvedCode,
         name: name.trim(),
         description: description.trim(),
         formula_type: formulaType,
-        output_mode: outputMode,
-        target_function_id: resolvedTargetFnId,
-        target_function_name: resolvedTargetFnName,
-        outputs: outputMode === 'MULTI' ? outputs : null,
+        output_mode: functionOnly ? 'SINGLE' : outputMode,
+        target_function_id: functionOnly ? null : resolvedTargetFnId,
+        target_function_name: functionOnly ? null : resolvedTargetFnName,
+        outputs: functionOnly ? null : (outputMode === 'MULTI' ? outputs : null),
         definition,
         unit: unit.trim(),
         decimal_places: Number(decimalPlaces) || 0,
@@ -1551,27 +1979,47 @@ export default function FormulaEditorModal({
     }
   };
 
+  const outerProps = asPage
+    ? { className: 'w-full' }
+    : {
+        role: 'dialog',
+        'aria-modal': 'true',
+        'aria-label': 'Editor Formula Parameter',
+        onClick: onClose,
+        className: 'fixed inset-0 z-[70] flex items-center justify-center bg-black/65 backdrop-blur-sm p-3 sm:p-4 animate-in fade-in',
+      };
+
+  const cardClassName = asPage
+    ? 'w-full min-h-[calc(100vh-8rem)] lg:h-[calc(100vh-7.5rem)] rounded-xl border border-stroke dark:border-strokedark bg-white dark:bg-boxdark shadow-sm flex flex-col overflow-hidden'
+    : `w-full max-w-[96vw] ${showMachconfPanel ? 'xl:max-w-[1440px]' : 'xl:max-w-6xl'} max-h-[90vh] rounded-xl border border-stroke dark:border-strokedark bg-white dark:bg-boxdark shadow-2xl flex flex-col overflow-hidden transition-all`;
+
   return (
-    <div
-      role="dialog"
-      aria-modal="true"
-      aria-label="Editor Formula Parameter"
-      onClick={onClose}
-      className="fixed inset-0 z-[70] flex items-center justify-center bg-black/65 backdrop-blur-sm p-3 sm:p-4 animate-in fade-in"
-    >
+    <div {...outerProps}>
       <div
-        onClick={(e) => e.stopPropagation()}
-        className="w-full max-w-[96vw] xl:max-w-7xl h-[94vh] rounded-xl border border-stroke dark:border-strokedark bg-white dark:bg-boxdark shadow-2xl flex flex-col overflow-hidden"
+        onClick={asPage ? undefined : (e) => e.stopPropagation()}
+        className={cardClassName}
       >
         {/* TOP HEADER */}
-        <div className="flex items-center justify-between gap-3 px-5 py-3 border-b border-stroke dark:border-strokedark bg-gray-50/80 dark:bg-meta-4/30">
+        <div className="shrink-0 flex items-center justify-between gap-3 px-5 py-3 border-b border-stroke dark:border-strokedark bg-gray-50/80 dark:bg-meta-4/30">
           <div className="flex items-center gap-2.5 min-w-0">
+            {asPage && (
+              <button
+                type="button"
+                onClick={onClose}
+                title="Kembali"
+                className="p-2 rounded-lg bg-gray-100 dark:bg-meta-4 hover:bg-gray-200 dark:hover:bg-slate-700 text-gray-700 dark:text-gray-200 transition shrink-0"
+              >
+                <ArrowLeft className="h-4 w-4" />
+              </button>
+            )}
             <div className="h-8 w-8 rounded-lg bg-primary text-white flex items-center justify-center shadow-xs shrink-0">
               <Calculator className="h-4 w-4" />
             </div>
             <div className="flex items-center gap-2 flex-wrap min-w-0">
               <h2 className="text-sm font-bold text-black dark:text-white truncate">
-                {isEditing ? `Edit Formula: ${initialFormula.code}` : 'Buat Formula Baru'}
+                {functionOnly
+                  ? (isEditing ? `Edit Fungsi: ${initialFormula.code}` : 'Buat Fungsi Baru')
+                  : (isEditing ? `Edit Formula: ${initialFormula.code}` : 'Buat Formula Baru')}
               </h2>
             </div>
           </div>
@@ -1595,18 +2043,21 @@ export default function FormulaEditorModal({
                   : 'Error'}
               </span>
             </button>
-            <button
-              type="button"
-              onClick={onClose}
-              className="p-1.5 rounded-lg text-gray-400 hover:text-black dark:hover:text-white hover:bg-gray-100 dark:hover:bg-meta-4"
-            >
-              <X className="h-5 w-5" />
-            </button>
+            {!asPage && (
+              <button
+                type="button"
+                onClick={onClose}
+                className="p-1.5 rounded-lg text-gray-400 hover:text-black dark:hover:text-white hover:bg-gray-100 dark:hover:bg-meta-4"
+              >
+                <X className="h-5 w-5" />
+              </button>
+            )}
           </div>
         </div>
 
-        {/* FULL-WIDTH VISUAL BUILDER BODY */}
-        <div className="flex-1 overflow-y-auto p-3 sm:p-4 space-y-2.5">
+        {/* TWO-COLUMN VISUAL BUILDER + CONDITIONAL RIGHT MACHCONF PANEL */}
+        <div className="flex-1 min-h-0 grid grid-cols-1 lg:grid-cols-12 overflow-y-auto lg:overflow-hidden">
+          <div className={`${showMachconfPanel ? 'lg:col-span-8' : 'lg:col-span-12'} lg:overflow-y-auto p-3 sm:p-4 space-y-2.5`}>
           {/* 1. NAMA FORMULA + TOMBOL PENGATURAN LANJUTAN */}
           <div className="flex flex-col sm:flex-row sm:items-end gap-2">
             <div className="flex-1">
@@ -1909,28 +2360,60 @@ export default function FormulaEditorModal({
               <div className="flex flex-wrap gap-1 items-center">
                 <span className="text-[9px] font-bold text-gray-500 uppercase mr-1">Batch:</span>
                 {DEFAULT_BATCH_VARIABLES.filter((v) => v.type === 'number' && v.group !== 'Config Mesin (MACHCONF)').map((v) => (
-                  <button
-                    key={v.key}
-                    type="button"
-                    onClick={() => insertToken(v.key)}
-                    className="px-1.5 py-0.5 rounded text-[10px] font-semibold bg-blue-100 dark:bg-blue-950/60 text-blue-800 dark:text-blue-200 hover:bg-blue-600 hover:text-white transition"
-                    title={`Sisipkan ${v.key} (${v.unit})`}
-                  >
-                    + {v.label}
-                  </button>
+                  <div key={v.key} className="relative group/chip">
+                    <button
+                      type="button"
+                      onClick={() => insertToken(v.key)}
+                      className="px-1.5 py-0.5 rounded text-[10px] font-semibold bg-blue-100 dark:bg-blue-950/60 text-blue-800 dark:text-blue-200 hover:bg-blue-600 hover:text-white transition"
+                      title={`${v.label} (${v.key}) — ${v.description || ''}`}
+                    >
+                      + {v.label}
+                    </button>
+                    <div className="pointer-events-none hidden group-hover/chip:block group-focus-within/chip:block absolute left-0 top-full mt-1 z-50 w-64 p-2 rounded-lg border border-stroke dark:border-strokedark bg-white dark:bg-slate-900 shadow-xl text-left">
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="text-[11px] font-bold text-black dark:text-white truncate">{v.label}</span>
+                        {v.unit && (
+                          <span className="shrink-0 px-1 py-0.2 rounded bg-blue-50 dark:bg-blue-950/60 text-blue-700 dark:text-blue-300 font-mono text-[9px] font-bold">
+                            {v.unit}
+                          </span>
+                        )}
+                      </div>
+                      <div className="text-[10px] font-mono text-primary mt-0.5">{v.key}</div>
+                      {v.description && (
+                        <p className="text-[10px] text-gray-600 dark:text-gray-300 mt-1 leading-snug">
+                          {v.description}
+                        </p>
+                      )}
+                      {v.sample !== undefined && (
+                        <div className="text-[9px] text-gray-400 mt-1">
+                          Contoh nilai: <span className="font-mono font-semibold text-gray-600 dark:text-gray-200">{v.sample}</span>
+                        </div>
+                      )}
+                    </div>
+                  </div>
                 ))}
               </div>
               <div className="flex flex-wrap gap-1 pt-0.5 items-center">
                 <span className="text-[9px] font-bold text-gray-500 uppercase mr-1">Operator:</span>
                 {QUICK_MATH_TOKENS.map((t) => (
-                  <button
-                    key={t.label}
-                    type="button"
-                    onClick={() => insertToken(t.insert)}
-                    className="px-1.5 py-0.5 rounded text-[10px] font-mono font-bold bg-gray-200/80 dark:bg-meta-4 text-gray-800 dark:text-gray-200 hover:bg-primary hover:text-white transition"
-                  >
-                    {t.label}
-                  </button>
+                  <div key={t.label} className="relative group/op">
+                    <button
+                      type="button"
+                      onClick={() => insertToken(t.insert)}
+                      className="px-1.5 py-0.5 rounded text-[10px] font-mono font-bold bg-gray-200/80 dark:bg-meta-4 text-gray-800 dark:text-gray-200 hover:bg-primary hover:text-white transition"
+                      title={t.description || t.label}
+                    >
+                      {t.label}
+                    </button>
+                    {t.description && (
+                      <div className="pointer-events-none hidden group-hover/op:block group-focus-within/op:block absolute left-0 top-full mt-1 z-50 w-56 p-2 rounded-lg border border-stroke dark:border-strokedark bg-white dark:bg-slate-900 shadow-xl text-left">
+                        <div className="text-[10px] font-mono font-bold text-primary">{t.label}</div>
+                        <p className="text-[10px] text-gray-600 dark:text-gray-300 mt-0.5 leading-snug">
+                          {t.description}
+                        </p>
+                      </div>
+                    )}
+                  </div>
                 ))}
               </div>
             </div>
@@ -1950,7 +2433,9 @@ export default function FormulaEditorModal({
                   setDefinition({
                     ...definition,
                     expressions: { ...(definition.expressions || {}), [k]: v },
-                  })
+                  }),
+                false,
+                { kind: 'math', label: 'Rumus Utama' }
               )}
             </div>
           )}
@@ -1970,7 +2455,7 @@ export default function FormulaEditorModal({
                     <div className="flex items-center justify-between gap-2">
                       <div className="flex items-center gap-2">
                         <span className="px-2 py-0.5 rounded text-[10px] font-black uppercase bg-purple-600 text-white">
-                          {rIdx === 0 ? 'JIKA (IF)' : `ELSE IF #${rIdx + 1}`}
+                          {rIdx === 0 ? 'JIKA' : `JIKA TIDAK #${rIdx + 1}`}
                         </span>
                       </div>
                       <button
@@ -2057,13 +2542,22 @@ export default function FormulaEditorModal({
                               ))}
                             </select>
 
-                            {renderConditionValueInput(cond, (newVal) => {
-                              const rules = [...(definition.rules || [])];
-                              const conds = [...(rules[rIdx].conditions || [])];
-                              conds[cIdx] = { ...conds[cIdx], value: newVal };
-                              rules[rIdx] = { ...rules[rIdx], conditions: conds };
-                              setDefinition({ ...definition, rules });
-                            })}
+                            {renderConditionValueInput(
+                              cond,
+                              (newVal) => {
+                                const rules = [...(definition.rules || [])];
+                                const conds = [...(rules[rIdx].conditions || [])];
+                                conds[cIdx] = { ...conds[cIdx], value: newVal };
+                                rules[rIdx] = { ...rules[rIdx], conditions: conds };
+                                setDefinition({ ...definition, rules });
+                              },
+                              {
+                                kind: 'if_cond',
+                                rIdx,
+                                cIdx,
+                                label: `Kondisi #${rIdx + 1} · Syarat #${cIdx + 1}`,
+                              }
+                            )}
 
                             {cond.op === 'between' && (
                               <input
@@ -2138,7 +2632,9 @@ export default function FormulaEditorModal({
                           const rules = [...(definition.rules || [])];
                           rules[rIdx] = { ...rules[rIdx], outputs: { ...(rules[rIdx].outputs || {}), [k]: v } };
                           setDefinition({ ...definition, rules });
-                        }
+                        },
+                        false,
+                        { kind: 'if_result', rIdx, label: `Hasil Kondisi #${rIdx + 1}` }
                       )}
                     </div>
                   </div>
@@ -2169,7 +2665,7 @@ export default function FormulaEditorModal({
               <div className="p-3.5 rounded-xl border-2 space-y-2 border-gray-300 dark:border-gray-700 bg-gray-50/70 dark:bg-meta-4/30">
                 <div className="flex items-center justify-between">
                   <span className="px-2 py-0.5 rounded text-[10px] font-black uppercase bg-slate-700 text-white">
-                    SELAIN ITU (ELSE / DEFAULT)
+                    SELAIN ITU
                   </span>
                 </div>
                 <div className="flex flex-col sm:flex-row sm:items-start gap-2">
@@ -2182,7 +2678,9 @@ export default function FormulaEditorModal({
                       setDefinition({
                         ...definition,
                         else_outputs: { ...(definition.else_outputs || {}), [k]: v },
-                      })
+                      }),
+                    false,
+                    { kind: 'if_else', label: 'Hasil Default (SELAIN ITU)' }
                   )}
                 </div>
               </div>
@@ -2296,7 +2794,8 @@ export default function FormulaEditorModal({
                             rows[idx] = { ...rows[idx], outputs: { ...(rows[idx].outputs || {}), [k]: v } };
                             setDefinition({ ...definition, rows });
                           },
-                          true
+                          true,
+                          { kind: 'table_row', rIdx: idx, label: `Hasil Rentang #${idx + 1}` }
                         )}
                       </div>
                     </div>
@@ -2316,7 +2815,8 @@ export default function FormulaEditorModal({
                       ...definition,
                       default_outputs: { ...(definition.default_outputs || {}), [k]: v },
                     }),
-                  true
+                  true,
+                  { kind: 'table_default', label: 'Hasil Default' }
                 )}
               </div>
             </div>
@@ -2343,8 +2843,8 @@ export default function FormulaEditorModal({
                     onChange={(e) => setDefinition({ ...definition, match_mode: e.target.value })}
                     className="text-xs rounded border border-stroke dark:border-gray-700 bg-white dark:bg-slate-900 px-2 py-1.5 text-black dark:text-white"
                   >
-                    <option value="contains">Mengandung kata (fleksibel)</option>
-                    <option value="equals">Sama persis (Exact)</option>
+                    <option value="contains">Mengandung kata</option>
+                    <option value="equals">Sama persis</option>
                   </select>
                 </div>
                 <button
@@ -2438,7 +2938,8 @@ export default function FormulaEditorModal({
                                 rows[idx] = { ...rows[idx], outputs: { ...(rows[idx].outputs || {}), [k]: v } };
                                 setDefinition({ ...definition, rows });
                               },
-                              true
+                              true,
+                              { kind: 'table_row', rIdx: idx, label: `Hasil Lookup #${idx + 1}` }
                             )}
                           </div>
                         </div>
@@ -2449,7 +2950,7 @@ export default function FormulaEditorModal({
               })()}
 
               <div className="flex flex-col sm:flex-row sm:items-center gap-2 pt-2 border-t border-emerald-200 dark:border-emerald-800/60">
-                <span className="text-[11px] font-bold text-gray-600 dark:text-gray-300 shrink-0">Lainnya (Default):</span>
+                <span className="text-[11px] font-bold text-gray-600 dark:text-gray-300 shrink-0">Lainnya:</span>
                 {renderResultInputs(
                   definition.default_expr ?? '',
                   (v) => setDefinition({ ...definition, default_expr: v }),
@@ -2459,7 +2960,8 @@ export default function FormulaEditorModal({
                       ...definition,
                       default_outputs: { ...(definition.default_outputs || {}), [k]: v },
                     }),
-                  true
+                  true,
+                  { kind: 'table_default', label: 'Hasil Lainnya' }
                 )}
               </div>
             </div>
@@ -2493,32 +2995,40 @@ export default function FormulaEditorModal({
             </div>
             {!applyAllGroups && (
               <div className="space-y-2.5">
-                {machineGroups.length > 0 && (
+                {dedupedMachineGroups.length > 0 && (
                   <div className="space-y-1">
                     <span className="text-[10px] font-bold uppercase tracking-wider text-indigo-600 dark:text-indigo-400">
                       Pilih Grup Mesin ({selectedGroups.length} dipilih):
                     </span>
                     <div className="flex flex-wrap gap-1">
-                      {machineGroups.map((g) => {
+                      {dedupedMachineGroups.map((g) => {
                         const checked = selectedGroups.includes(g.group_name);
+                        const memberNos = (g.machines || []).map((m) => String(m.machine_no || '').toUpperCase());
+                        const selectedMembers = checked
+                          ? memberNos.length
+                          : memberNos.filter((no) => selectedMachines.includes(no)).length;
+                        const isPartial = !checked && selectedMembers > 0;
                         return (
                           <button
                             key={g.group_name}
                             type="button"
-                            onClick={() =>
-                              setSelectedGroups((prev) =>
-                                prev.includes(g.group_name)
-                                  ? prev.filter((x) => x !== g.group_name)
-                                  : [...prev, g.group_name]
-                              )
-                            }
+                            onClick={() => toggleGroupSelection(g)}
                             className={`px-2 py-0.5 rounded text-[10px] font-bold border transition ${checked
-                              ? 'bg-indigo-600 text-white border-indigo-600'
-                              : 'bg-white dark:bg-slate-900 text-gray-600 dark:text-gray-300 border-stroke dark:border-gray-700 hover:border-indigo-500'
+                              ? 'bg-indigo-600 text-white border-indigo-600 shadow-xs'
+                              : isPartial
+                                ? 'bg-indigo-50 dark:bg-indigo-950/40 text-indigo-700 dark:text-indigo-300 border-indigo-400 dark:border-indigo-600'
+                                : 'bg-white dark:bg-slate-900 text-gray-600 dark:text-gray-300 border-stroke dark:border-gray-700 hover:border-indigo-500'
                               }`}
+                            title={
+                              checked
+                                ? `Grup ${g.group_name} terpilih (${g.machine_count} mesin)`
+                                : isPartial
+                                  ? `${selectedMembers} dari ${g.machine_count} mesin terpilih`
+                                  : `Pilih semua mesin di ${g.group_name}`
+                            }
                           >
-                            {checked ? '✓ ' : '+ '}
-                            {g.group_name} ({g.machine_count})
+                            {checked ? '✓ ' : isPartial ? '◐ ' : '+ '}
+                            {g.group_name} ({isPartial ? `${selectedMembers}/${g.machine_count}` : g.machine_count})
                           </button>
                         );
                       })}
@@ -2547,20 +3057,17 @@ export default function FormulaEditorModal({
                         String(m.group_name || '').toLowerCase().includes(machineFilter.trim().toLowerCase())
                       )
                       .map((m) => {
-                        const checked = selectedMachines.includes(m.no);
+                        const isFromGroup = selectedGroups.includes(m.group_name);
+                        const checked = selectedMachines.includes(m.no) || isFromGroup;
                         return (
                           <button
                             key={m.no}
                             type="button"
-                            onClick={() =>
-                              setSelectedMachines((prev) =>
-                                prev.includes(m.no)
-                                  ? prev.filter((x) => x !== m.no)
-                                  : [...prev, m.no]
-                              )
-                            }
+                            onClick={() => toggleMachineSelection(m.no, m.group_name)}
                             className={`px-2 py-0.5 rounded text-[10px] font-mono font-bold border transition ${checked
-                              ? 'bg-cyan-600 text-white border-cyan-600'
+                              ? isFromGroup
+                                ? 'bg-cyan-600 text-white border-indigo-400 ring-1 ring-indigo-300 dark:ring-indigo-700'
+                                : 'bg-cyan-600 text-white border-cyan-600'
                               : 'bg-white dark:bg-slate-900 text-gray-600 dark:text-gray-300 border-stroke dark:border-gray-700 hover:border-cyan-500'
                               }`}
                             title={m.label}
@@ -2575,22 +3082,35 @@ export default function FormulaEditorModal({
               </div>
             )}
           </div>
+          </div>
+
+          {/* RIGHT GRID: PILIH MESIN & PARAMETER MACHCONF (MUNCUL SAAT MODE MACHCONF AKTIF) */}
+          {showMachconfPanel && (
+            <div className="lg:col-span-4 border-t lg:border-t-0 lg:border-l border-stroke dark:border-strokedark bg-gray-50/70 dark:bg-slate-900/40 flex flex-col min-h-[320px] lg:min-h-0 lg:overflow-hidden">
+              <MachconfBrowserPanel
+                simMachineNo={simMachineNo}
+                machconfGroupName={machconfGroupName}
+                loadingSimMachine={loadingSimMachine}
+                simMachineOptions={simMachineOptions}
+                machineGroups={dedupedMachineGroups}
+                machconfCatalog={machconfCatalog}
+                simCtx={simCtx}
+                onSelectMachine={handleSelectMachconfMachine}
+                onSelectGroup={handleSelectMachconfGroup}
+                onPickParam={(paramKey) => insertToken(paramKey, { replaceCondition: true })}
+                onClose={() => setShowMachconfPanel(false)}
+                activeTargetLabel={activeTargetLabel}
+              />
+            </div>
+          )}
         </div>
 
         {/* FOOTER */}
-        <div className="flex items-center justify-between px-5 py-3 border-t border-stroke dark:border-strokedark bg-gray-50/80 dark:bg-meta-4/30">
+        <div className="shrink-0 flex items-center justify-between px-5 py-3 border-t border-stroke dark:border-strokedark bg-gray-50/80 dark:bg-meta-4/30">
           <span className="text-[11px] text-gray-500">
             Formula akan otomatis divalidasi & tersedia di Program Studio sesuai Grup Mesin terpilih.
           </span>
           <div className="flex items-center gap-2">
-            <button
-              type="button"
-              onClick={() => setShowSimulatorModal(true)}
-              className="flex items-center gap-1.5 px-3.5 py-2 text-xs font-bold rounded-lg border border-emerald-400 dark:border-emerald-700 bg-emerald-50 dark:bg-emerald-950/30 text-emerald-700 dark:text-emerald-300 hover:bg-emerald-100 dark:hover:bg-emerald-950/60 transition"
-            >
-              <Play className="h-3.5 w-3.5" />
-              <span>Uji Coba Simulator</span>
-            </button>
             <button
               type="button"
               onClick={onClose}

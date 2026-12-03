@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useMemo, useRef } from 'react';
+import { useLocation, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import axios from 'axios';
 import {
   Plus,
@@ -177,10 +178,14 @@ export const getStepSummary = (step) => {
   return fCount > 1 ? `${fCount} fungsi` : '';
 };
 
-export default function Programs() {
+export default function Programs({ routeMode = 'LIST' }) {
+  const navigate = useNavigate();
+  const { programNo: programNoParam } = useParams();
+  const [searchParams] = useSearchParams();
+  const location = useLocation();
   const { toast, confirmTwice } = useToast();
   // Navigation / View State
-  const [viewMode, setViewMode] = useState('LIST'); // 'LIST' or 'EDITOR'
+  const [viewMode, setViewMode] = useState(routeMode === 'EDITOR' ? 'EDITOR' : 'LIST'); // 'LIST' or 'EDITOR'
 
   // Program List State
   const [programList, setProgramList] = useState([]);
@@ -778,8 +783,8 @@ export default function Programs() {
     });
   }, [programList, editorImportSearchTerm]);
 
-  // Open Editor for an Existing Program
-  const openEditorForProgram = async (pNo, mCode = activeMachine) => {
+  // Load Program data into Editor state
+  const loadProgramIntoEditor = async (pNo, mCode = activeMachine) => {
     try {
       const cleanM = (mCode || activeMachine || '').trim().toUpperCase().replace('MESIN_', '');
       const res = await axios.get(`/api/programs/${pNo}`, {
@@ -792,7 +797,6 @@ export default function Programs() {
 
       const rawSteps = data.steps || [];
       if (rawSteps.length === 0) {
-        // Build basic Start -> End template
         const baseSteps = [
           { step_no: 1, label: 'Program Start', functions: [{ function_id: 1, column: 1, flags: 0, params: [0, 0, 0, 0, 0, 0] }] },
           { step_no: 2, label: 'Program End', functions: [{ function_id: 2, column: 1, flags: 0, params: [0, 0, 0, 0, 0, 0] }] }
@@ -821,23 +825,56 @@ export default function Programs() {
     }
   };
 
-  // Open Modal for New Program
+  // Navigate to dedicated Program Editor route
+  const openEditorForProgram = (pNo, mCode = activeMachine) => {
+    const cleanM = (mCode || activeMachine || '').trim().toUpperCase().replace('MESIN_', '');
+    navigate(`/programs/${pNo}/edit${cleanM ? `?machine=${encodeURIComponent(cleanM)}` : ''}`);
+  };
+
+  // Sync routeMode (/programs, /programs/new, /programs/:programNo/edit)
+  useEffect(() => {
+    if (routeMode === 'LIST') {
+      setViewMode('LIST');
+      return;
+    }
+    if (routeMode === 'NEW') {
+      setViewMode('LIST');
+      const existingNos = programList
+        .map(p => p.program_number)
+        .filter(n => Number.isInteger(n) && n >= 1 && n <= 9999);
+      const nextNo = existingNos.length > 0 ? Math.min(Math.max(...existingNos) + 1, 9999) : 1;
+      setCreateProgramNo(nextNo);
+      setCreateProgramName(`RESEP MESIN ${activeMachine}`);
+      setCreateMachineCode(activeMachine);
+      setCreateTemplateType('STANDARD');
+      const machinePrg = programList.find(p => (p.machine_code || '').toUpperCase() === activeMachine.toUpperCase());
+      const defaultSrc = machinePrg || programList[0];
+      setCreateSourceProgramNo(defaultSrc ? defaultSrc.program_number : '');
+      setSourceSearchTerm('');
+      return;
+    }
+    if (routeMode === 'EDITOR') {
+      const draft = location.state?.draftProgram;
+      if (draft) {
+        setProgramNo(draft.programNo);
+        setProgramName(draft.programName);
+        setMachineCode(draft.machineCode);
+        setSteps(draft.steps || []);
+        setSubPrograms(draft.subPrograms || []);
+        setSelectedStepIdx(draft.selectedStepIdx ?? 0);
+        setActiveSubIdx(0);
+        setViewMode('EDITOR');
+      } else if (programNoParam) {
+        const mQuery = searchParams.get('machine') || activeMachine;
+        loadProgramIntoEditor(Number(programNoParam), mQuery);
+      }
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [routeMode, programNoParam, searchParams]);
+
+  // Navigate to Create Program page
   const handleOpenCreateModal = () => {
-    const existingNos = programList
-      .map(p => p.program_number)
-      .filter(n => Number.isInteger(n) && n >= 1 && n <= 9999);
-    const nextNo = existingNos.length > 0 ? Math.min(Math.max(...existingNos) + 1, 9999) : 1;
-    setCreateProgramNo(nextNo);
-    setCreateProgramName(`RESEP MESIN ${activeMachine}`);
-    setCreateMachineCode(activeMachine);
-    setCreateTemplateType('STANDARD');
-    
-    // Default source program to the first program matching active machine, or the first overall
-    const machinePrg = programList.find(p => (p.machine_code || '').toUpperCase() === activeMachine.toUpperCase());
-    const defaultSrc = machinePrg || programList[0];
-    setCreateSourceProgramNo(defaultSrc ? defaultSrc.program_number : '');
-    setSourceSearchTerm('');
-    setShowCreateModal(true);
+    navigate('/programs/new');
   };
 
   // Pilih program sumber saat opsi Salin/Impor dipilih di modal
@@ -912,21 +949,32 @@ export default function Programs() {
           s.step_no = idx + 1;
         });
 
+        const nextName = createProgramName.trim().toUpperCase() || `PROGRAM #${pNo}`;
+        const nextSubProgs = (data.sub_programs && data.sub_programs.length > 0)
+          ? JSON.parse(JSON.stringify(data.sub_programs))
+          : autoPartitionStepsToSubPrograms(rawSteps);
+
         setProgramNo(pNo);
-        setProgramName(createProgramName.trim().toUpperCase() || `PROGRAM #${pNo}`);
+        setProgramName(nextName);
         setMachineCode(createMachineCode);
         setSteps(rawSteps);
-
-        if (data.sub_programs && data.sub_programs.length > 0) {
-          setSubPrograms(JSON.parse(JSON.stringify(data.sub_programs)));
-        } else {
-          setSubPrograms(autoPartitionStepsToSubPrograms(rawSteps));
-        }
-
+        setSubPrograms(nextSubProgs);
         setSelectedStepIdx(0);
         setActiveSubIdx(0);
         setShowCreateModal(false);
-        setViewMode('EDITOR');
+        const cleanM = (createMachineCode || activeMachine || '').trim().toUpperCase().replace('MESIN_', '');
+        navigate(`/programs/${pNo}/edit${cleanM ? `?machine=${encodeURIComponent(cleanM)}` : ''}`, {
+          state: {
+            draftProgram: {
+              programNo: pNo,
+              programName: nextName,
+              machineCode: createMachineCode,
+              steps: rawSteps,
+              subPrograms: nextSubProgs,
+              selectedStepIdx: 0,
+            },
+          },
+        });
         setNotification({
           type: 'success',
           title: 'Program Berhasil Diimpor!',
@@ -985,20 +1033,53 @@ export default function Programs() {
       }
       stdSteps.push({ step_no: nextNo, label: 'Selesai Siklus', functions: [{ function_id: 2, column: 1, flags: 0, params: [0, 0, 0, 0, 0, 0] }] });
 
+      const nextName = createProgramName.trim().toUpperCase() || `PROGRAM #${pNo}`;
+      const nextSubProgs = autoPartitionStepsToSubPrograms(stdSteps);
       setSteps(stdSteps);
-      setSubPrograms(autoPartitionStepsToSubPrograms(stdSteps));
+      setSubPrograms(nextSubProgs);
+      setSelectedStepIdx(1);
+      setActiveSubIdx(0);
+      setShowCreateModal(false);
+      const cleanM = (createMachineCode || activeMachine || '').trim().toUpperCase().replace('MESIN_', '');
+      navigate(`/programs/${pNo}/edit${cleanM ? `?machine=${encodeURIComponent(cleanM)}` : ''}`, {
+        state: {
+          draftProgram: {
+            programNo: pNo,
+            programName: nextName,
+            machineCode: createMachineCode,
+            steps: stdSteps,
+            subPrograms: nextSubProgs,
+            selectedStepIdx: 1,
+          },
+        },
+      });
+      return;
     } else {
       const blankSteps = [
         { step_no: 1, label: 'Program Start', functions: [{ function_id: 1, column: 1, flags: 0, params: [0, 0, 0, 0, 0, 0] }] },
         { step_no: 2, label: 'Program End', functions: [{ function_id: 2, column: 1, flags: 0, params: [0, 0, 0, 0, 0, 0] }] }
       ];
+      const nextName = createProgramName.trim().toUpperCase() || `PROGRAM #${pNo}`;
       setSteps(blankSteps);
       setSubPrograms([]);
+      setSelectedStepIdx(1);
+      setActiveSubIdx(0);
+      setShowCreateModal(false);
+      const cleanM = (createMachineCode || activeMachine || '').trim().toUpperCase().replace('MESIN_', '');
+      navigate(`/programs/${pNo}/edit${cleanM ? `?machine=${encodeURIComponent(cleanM)}` : ''}`, {
+        state: {
+          draftProgram: {
+            programNo: pNo,
+            programName: nextName,
+            machineCode: createMachineCode,
+            steps: blankSteps,
+            subPrograms: [],
+            selectedStepIdx: 1,
+          },
+        },
+      });
+      return;
     }
-    setSelectedStepIdx(1);
-    setActiveSubIdx(0);
-    setShowCreateModal(false);
-    setViewMode('EDITOR');
   };
 
   // Impor langkah program lain ke dalam Editor yang sedang terbuka
@@ -1695,6 +1776,262 @@ export default function Programs() {
     }
     return issues;
   }, [steps]);
+
+  // =========================================================================
+  // RENDER VIEW 0: CREATE NEW PROGRAM PAGE (/programs/new)
+  // =========================================================================
+  if (routeMode === 'NEW') {
+    return (
+      <div className="max-w-3xl mx-auto space-y-4">
+        <div className="bg-white dark:bg-boxdark rounded-xl border border-stroke dark:border-strokedark shadow-sm p-6 space-y-5">
+          <div className="flex items-center justify-between border-b border-stroke dark:border-strokedark pb-4">
+            <div className="flex items-center gap-3">
+              <button
+                type="button"
+                onClick={() => navigate('/programs')}
+                className="p-2 bg-gray-100 dark:bg-meta-4 hover:bg-gray-200 dark:hover:bg-slate-700 rounded-lg text-gray-700 dark:text-gray-200 transition"
+                title="Kembali ke Daftar Program"
+              >
+                <ArrowLeft className="h-4 w-4" />
+              </button>
+              <div className="p-2 bg-primary/10 rounded-lg text-primary">
+                <Plus className="h-5 w-5" />
+              </div>
+              <div>
+                <h2 className="text-base font-bold uppercase tracking-wider text-black dark:text-white">
+                  Buat Program Resep Baru
+                </h2>
+                <p className="text-xs text-gray-500">
+                  Konfigurasi awal program, impor dari program lama, dan penugasan mesin
+                </p>
+              </div>
+            </div>
+          </div>
+
+          <div className="space-y-4">
+            {/* PILIHAN MESIN */}
+            <div>
+              <label className="block text-xs font-bold uppercase tracking-wider text-gray-700 dark:text-gray-300 mb-1.5 flex items-center gap-1.5">
+                <Cpu className="h-3.5 w-3.5 text-primary" />
+                <span>Pilih Mesin Target: <span className="text-rose-500">*</span></span>
+              </label>
+              <select
+                value={createMachineCode}
+                onChange={(e) => {
+                  const chosen = e.target.value;
+                  setCreateMachineCode(chosen);
+                  if (createProgramName.startsWith('RESEP MESIN')) {
+                    setCreateProgramName(`RESEP MESIN ${chosen}`);
+                  }
+                }}
+                className="w-full text-xs font-semibold rounded-lg border border-stroke dark:border-strokedark bg-gray-50 dark:bg-meta-4 py-2.5 px-3 text-black dark:text-white outline-none focus:border-primary focus:bg-white dark:focus:bg-boxdark transition"
+              >
+                {availableMachines.map((m) => (
+                  <option key={m.machine_no} value={m.machine_no} className="bg-white dark:bg-boxdark">
+                    {m.machine_no} — {m.display_name || m.machine_no} {m.ip_address ? `(${m.ip_address})` : ''}
+                  </option>
+                ))}
+              </select>
+              <p className="text-[10px] text-gray-400 mt-1">
+                Program akan dioptimalkan dan disinkronkan ke kontroler mesin ini.
+              </p>
+            </div>
+
+            {/* NOMOR & NAMA PROGRAM */}
+            <div className="grid grid-cols-3 gap-3">
+              <div className="col-span-1">
+                <label className="block text-xs font-bold uppercase tracking-wider text-gray-700 dark:text-gray-300 mb-1.5">
+                  Nomor (ID) Baru:
+                </label>
+                <input
+                  type="number"
+                  min="1"
+                  max="9999"
+                  value={createProgramNo}
+                  onChange={(e) => {
+                    const val = parseInt(e.target.value, 10);
+                    if (isNaN(val)) setCreateProgramNo(1);
+                    else setCreateProgramNo(Math.min(Math.max(val, 1), 9999));
+                  }}
+                  className="w-full text-xs font-mono font-bold rounded-lg border border-stroke dark:border-strokedark bg-gray-50 dark:bg-meta-4 py-2.5 px-3 text-black dark:text-white outline-none focus:border-primary focus:bg-white dark:focus:bg-boxdark transition"
+                />
+              </div>
+              <div className="col-span-2">
+                <label className="block text-xs font-bold uppercase tracking-wider text-gray-700 dark:text-gray-300 mb-1.5">
+                  Nama Program / Resep:
+                </label>
+                <input
+                  type="text"
+                  maxLength={20}
+                  value={createProgramName}
+                  onChange={(e) => setCreateProgramName(e.target.value.toUpperCase())}
+                  placeholder="Contoh: POLYESTER DARK 130C"
+                  className="w-full text-xs font-semibold rounded-lg border border-stroke dark:border-strokedark bg-gray-50 dark:bg-meta-4 py-2.5 px-3 text-black dark:text-white uppercase outline-none focus:border-primary focus:bg-white dark:focus:bg-boxdark transition"
+                />
+              </div>
+            </div>
+
+            {/* STRUKTUR AWAL LANGKAH */}
+            <div>
+              <label className="block text-xs font-bold uppercase tracking-wider text-gray-700 dark:text-gray-300 mb-2">
+                Struktur Awal Langkah:
+              </label>
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+                <label className={`flex flex-col p-3 rounded-lg border cursor-pointer transition ${createTemplateType === 'COPY_EXISTING' ? 'border-emerald-500 bg-emerald-50/60 dark:bg-emerald-950/30' : 'border-stroke dark:border-strokedark hover:bg-gray-50 dark:hover:bg-meta-4/40'}`}>
+                  <div className="flex items-center justify-between mb-1">
+                    <span className="text-xs font-bold text-emerald-800 dark:text-emerald-300 flex items-center gap-1">
+                      <Copy className="h-3.5 w-3.5 text-emerald-600" />
+                      <span>Salin Program Lain</span>
+                    </span>
+                    <input
+                      type="radio"
+                      name="createTemplatePage"
+                      checked={createTemplateType === 'COPY_EXISTING'}
+                      onChange={() => setCreateTemplateType('COPY_EXISTING')}
+                      className="text-emerald-600 focus:ring-0"
+                    />
+                  </div>
+                  <span className="text-[10px] text-gray-500">Kloning resep yang sudah ada sebelumnya & tinggal edit</span>
+                </label>
+
+                <label className={`flex flex-col p-3 rounded-lg border cursor-pointer transition ${createTemplateType === 'STANDARD' ? 'border-primary bg-primary/5 dark:bg-primary/10' : 'border-stroke dark:border-strokedark hover:bg-gray-50 dark:hover:bg-meta-4/40'}`}>
+                  <div className="flex items-center justify-between mb-1">
+                    <span className="text-xs font-bold text-black dark:text-white">Standar 4-Langkah</span>
+                    <input
+                      type="radio"
+                      name="createTemplatePage"
+                      checked={createTemplateType === 'STANDARD'}
+                      onChange={() => setCreateTemplateType('STANDARD')}
+                      className="text-primary focus:ring-0"
+                    />
+                  </div>
+                  <span className="text-[10px] text-gray-400">Start (F1) → Isi Air → Panas 98°C → End (F2)</span>
+                </label>
+
+                <label className={`flex flex-col p-3 rounded-lg border cursor-pointer transition ${createTemplateType === 'BLANK' ? 'border-primary bg-primary/5 dark:bg-primary/10' : 'border-stroke dark:border-strokedark hover:bg-gray-50 dark:hover:bg-meta-4/40'}`}>
+                  <div className="flex items-center justify-between mb-1">
+                    <span className="text-xs font-bold text-black dark:text-white">Minimal Kosong</span>
+                    <input
+                      type="radio"
+                      name="createTemplatePage"
+                      checked={createTemplateType === 'BLANK'}
+                      onChange={() => setCreateTemplateType('BLANK')}
+                      className="text-primary focus:ring-0"
+                    />
+                  </div>
+                  <span className="text-[10px] text-gray-400">Hanya Program Start (F1) & End (F2)</span>
+                </label>
+              </div>
+            </div>
+
+            {createTemplateType === 'COPY_EXISTING' && (
+              <div className="p-3.5 bg-emerald-50/70 dark:bg-emerald-950/30 rounded-lg border border-emerald-500/30 space-y-2.5">
+                <div className="flex items-center justify-between">
+                  <label className="text-xs font-bold uppercase tracking-wider text-emerald-800 dark:text-emerald-300 flex items-center gap-1.5">
+                    <Copy className="h-3.5 w-3.5 text-emerald-600" />
+                    <span>Pilih Program Sumber:</span>
+                  </label>
+                  <span className="text-[10px] text-gray-500 font-mono">
+                    {filteredSourcePrograms.length} program tersedia
+                  </span>
+                </div>
+
+                <div className="relative">
+                  <Search className="absolute left-2.5 top-1/2 -translate-y-1/2 h-3.5 w-3.5 text-gray-400" />
+                  <input
+                    type="text"
+                    value={sourceSearchTerm}
+                    onChange={(e) => setSourceSearchTerm(e.target.value)}
+                    placeholder="Cari ID, nama resep, atau mesin..."
+                    className="w-full pl-8 pr-3 py-1.5 text-xs rounded-md border border-stroke dark:border-strokedark bg-white dark:bg-boxdark text-black dark:text-white outline-none focus:border-primary"
+                  />
+                </div>
+
+                <div className="max-h-56 overflow-y-auto divide-y divide-stroke dark:divide-strokedark border rounded-md border-stroke dark:border-strokedark bg-white dark:bg-boxdark">
+                  {filteredSourcePrograms.length === 0 ? (
+                    <div className="p-3 text-center text-xs text-gray-400">
+                      Tidak ditemukan program yang sesuai kata kunci.
+                    </div>
+                  ) : (
+                    filteredSourcePrograms.map((p) => {
+                      const isSelected = String(createSourceProgramNo) === String(p.program_number);
+                      return (
+                        <div
+                          key={p.program_number}
+                          onClick={() => handleSelectSourceProgram(p.program_number)}
+                          className={`p-2.5 flex items-center justify-between cursor-pointer transition text-xs ${
+                            isSelected
+                              ? 'bg-emerald-100/70 dark:bg-emerald-900/40 text-emerald-900 dark:text-emerald-200 font-semibold'
+                              : 'hover:bg-gray-50 dark:hover:bg-meta-4/40 text-black dark:text-white'
+                          }`}
+                        >
+                          <div className="flex items-center gap-2">
+                            <input
+                              type="radio"
+                              name="selectedSourcePrgPage"
+                              checked={isSelected}
+                              onChange={() => handleSelectSourceProgram(p.program_number)}
+                              className="text-emerald-600 focus:ring-0"
+                            />
+                            <div>
+                              <div className="flex items-center gap-1.5">
+                                <span className="font-mono font-bold text-primary dark:text-emerald-400">
+                                  #{String(p.program_number).padStart(4, '0')}
+                                </span>
+                                <span className="font-semibold">{p.program_name}</span>
+                              </div>
+                              <div className="text-[10px] text-gray-400 font-mono">
+                                Mesin: {p.machine_code || 'TD12'} · {p.filename || `M_${String(p.program_number).padStart(4, '0')}.PRG`}
+                              </div>
+                            </div>
+                          </div>
+                          <span className="text-[11px] font-mono px-2 py-0.5 rounded bg-gray-100 dark:bg-meta-4 text-gray-600 dark:text-gray-300">
+                            {p.total_steps || '-'} Steps
+                          </span>
+                        </div>
+                      );
+                    })
+                  )}
+                </div>
+
+                <p className="text-[10px] text-emerald-700 dark:text-emerald-300 leading-relaxed">
+                  💡 Seluruh susunan langkah & fasa dari program sumber akan di-copy ke Program #{createProgramNo}. Program asal tetap aman tidak tersentuh.
+                </p>
+              </div>
+            )}
+          </div>
+
+          <div className="flex items-center justify-end gap-2.5 pt-4 border-t border-stroke dark:border-strokedark">
+            <button
+              type="button"
+              onClick={() => navigate('/programs')}
+              className="px-4 py-2 text-xs font-semibold text-gray-600 dark:text-gray-300 bg-gray-100 dark:bg-meta-4 hover:bg-gray-200 dark:hover:bg-opacity-80 rounded-lg transition"
+            >
+              Batal
+            </button>
+            <button
+              type="button"
+              onClick={handleConfirmCreateProgram}
+              disabled={isCopyingProgram}
+              className="flex items-center gap-1.5 px-4 py-2 text-xs font-bold text-white bg-primary hover:bg-primary/90 rounded-lg shadow transition active:scale-95 disabled:opacity-50"
+            >
+              {isCopyingProgram ? (
+                <>
+                  <RefreshCw className="h-4 w-4 animate-spin" />
+                  <span>Mengimpor Program...</span>
+                </>
+              ) : (
+                <>
+                  <span>Buka Editor Program</span>
+                  <ChevronRight className="h-4 w-4" />
+                </>
+              )}
+            </button>
+          </div>
+        </div>
+      </div>
+    );
+  }
 
   // =========================================================================
   // RENDER VIEW 1: PROGRAM CATALOG (LIST VIEW)
@@ -2441,7 +2778,7 @@ export default function Programs() {
       <div className="bg-white dark:bg-boxdark p-4 rounded-lg border border-stroke dark:border-strokedark shadow-sm flex flex-col md:flex-row md:items-center justify-between gap-4">
         <div className="flex items-center gap-3">
           <button
-            onClick={() => setViewMode('LIST')}
+            onClick={() => navigate('/programs')}
             className="p-2 bg-gray-100 dark:bg-meta-4 hover:bg-gray-200 rounded text-gray-700 dark:text-gray-200 transition"
             title="Kembali ke Daftar Program"
           >

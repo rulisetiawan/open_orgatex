@@ -16,50 +16,50 @@ export const DYE_TYPE_OPTIONS = [
 ];
 
 export const DEFAULT_BATCH_VARIABLES = [
-  { key: 'fabric_weight_kg', label: 'Berat Kain', type: 'number', unit: 'kg', group: 'Fisik & Kapasitas', sample: 350 },
-  { key: 'liquor_ratio', label: 'Liquor Ratio', type: 'number', unit: '1:x', group: 'Fisik & Kapasitas', sample: 8 },
-  { key: 'total_water_l', label: 'Total Air (Otomatis)', type: 'number', unit: 'L', group: 'Fisik & Kapasitas', sample: 2800 },
-  { key: 'fabric_length', label: 'Panjang Kain', type: 'number', unit: 'm', group: 'Fisik & Kapasitas', sample: 200 },
-  { key: 'fabric_gsm', label: 'Gramasi Kain (GSM)', type: 'number', unit: 'g/m²', group: 'Fisik & Kapasitas', sample: 180 },
-  { key: 'chamber_count', label: 'Jumlah Rope / Chamber', type: 'number', unit: 'pcs', group: 'Fisik & Kapasitas', sample: 2 },
-  { key: 'machine_capacity_kg', label: 'Kapasitas Mesin', type: 'number', unit: 'kg', group: 'Config Mesin (MACHCONF)', sample: 350 },
-  { key: 'load_percent', label: 'Persen Beban Mesin', type: 'number', unit: '%', group: 'Fisik & Kapasitas', sample: 100 },
-  { key: 'machine_min_load_kg', label: 'Beban Min Mesin', type: 'number', unit: 'kg', group: 'Config Mesin (MACHCONF)', sample: 150 },
-  { key: 'machine_min_fill_l', label: 'Air Min Mesin', type: 'number', unit: 'L', group: 'Config Mesin (MACHCONF)', sample: 500 },
-  { key: 'machine_max_fill_l', label: 'Air Maks Mesin', type: 'number', unit: 'L', group: 'Config Mesin (MACHCONF)', sample: 6000 },
-  { key: 'machine_max_liquor_ratio', label: 'LR Maks Mesin', type: 'number', unit: '1:x', group: 'Config Mesin (MACHCONF)', sample: 9 },
-  { key: 'machine_max_temp_c', label: 'Suhu Maks Mesin', type: 'number', unit: '°C', group: 'Config Mesin (MACHCONF)', sample: 135 },
-  { key: 'machine_winch_max_speed', label: 'Winch Maks Mesin', type: 'number', unit: 'm/min', group: 'Config Mesin (MACHCONF)', sample: 350 },
-  { key: 'machine_max_pressure_bar', label: 'Tekanan Maks Mesin', type: 'number', unit: 'bar', group: 'Config Mesin (MACHCONF)', sample: 3 },
-  { key: 'machine_seam_count', label: 'Jumlah Tube / Seam', type: 'number', unit: 'pcs', group: 'Config Mesin (MACHCONF)', sample: 2 },
-  { key: 'machine_dt1_max_l', label: 'Kapasitas DT1', type: 'number', unit: 'L', group: 'Config Mesin (MACHCONF)', sample: 450 },
-  { key: 'machine_dt2_max_l', label: 'Kapasitas DT2', type: 'number', unit: 'L', group: 'Config Mesin (MACHCONF)', sample: 450 },
-  { key: 'machine_st1_max_l', label: 'Kapasitas Stock Tank', type: 'number', unit: 'L', group: 'Config Mesin (MACHCONF)', sample: 3000 },
-  { key: 'machine_tanks_count', label: 'Jumlah Tangki Mesin', type: 'number', unit: 'pcs', group: 'Config Mesin (MACHCONF)', sample: 3 },
-  { key: 'fabric_type', label: 'Jenis Kain / Serat', type: 'select', unit: '', group: 'Kain, Warna & Proses', sample: 'COTTON', options: FABRIC_TYPE_OPTIONS },
-  { key: 'color_shade', label: 'Kedalaman Warna (Shade)', type: 'select', unit: '', group: 'Kain, Warna & Proses', sample: 'TUA', options: COLOR_SHADE_OPTIONS },
-  { key: 'dye_type', label: 'Jenis Zat Warna', type: 'select', unit: '', group: 'Kain, Warna & Proses', sample: 'REACTIVE', options: DYE_TYPE_OPTIONS },
-  { key: 'redye', label: 'Status Redye (Celup Ulang)', type: 'select', unit: '', group: 'Kain, Warna & Proses', sample: '0', options: ['0', '1'], option_labels: { '0': 'Normal (0)', '1': 'Redye / Celup Ulang (1)' } },
-  { key: 'article', label: 'Artikel Kain', type: 'text', unit: '', group: 'Kain, Warna & Proses', sample: 'CM 30S RIB 100% Cotton' },
-  { key: 'color_name', label: 'Nama Warna', type: 'text', unit: '', group: 'Kain, Warna & Proses', sample: 'UNGU TUA' },
-  { key: 'color_code', label: 'Kode Warna', type: 'text', unit: '', group: 'Kain, Warna & Proses', sample: '1650159' },
-  { key: 'customer', label: 'Customer', type: 'text', unit: '', group: 'Kain, Warna & Proses', sample: 'PT. SMM JETFLOW' },
-  { key: 'batch_no', label: 'Nomor Dyelot / Batch', type: 'text', unit: '', group: 'Parameter Resep & OrgaTEX', sample: 'DL-2026-001' },
-  { key: 'program_no', label: 'Nomor Program Secom', type: 'number', unit: '', group: 'Parameter Resep & OrgaTEX', sample: 1 },
-  { key: 'procedure_no', label: 'Procedure No', type: 'text', unit: '', group: 'Parameter Resep & OrgaTEX', sample: 'REACTIVE COTTON 60C' },
-  { key: 'note1', label: 'Note1 (List No Data)', type: 'text', unit: '', group: 'Parameter Resep & OrgaTEX', sample: 'LOT-001A,LOT-001B' },
-  { key: 'color_rgb', label: 'Warna COLORREF (4-Byte RGB)', type: 'number', unit: '', group: 'Parameter Resep & OrgaTEX', sample: 8388736 },
-  { key: 'redye_count', label: 'Redye (Celupan Ke-)', type: 'number', unit: 'x', group: 'Parameter Resep & OrgaTEX', sample: 0 },
-  { key: 'import_state', label: 'ImportState', type: 'number', unit: '', group: 'Parameter Resep & OrgaTEX', sample: 4 },
-  { key: 'type_of_procedure_no', label: 'TypeOfProcedureNo', type: 'number', unit: '', group: 'Parameter Resep & OrgaTEX', sample: 1 },
-  { key: 'process_type_1', label: 'ProcessType1 (Tipe Proses)', type: 'number', unit: '', group: 'Parameter Resep & OrgaTEX', sample: 1 },
-  { key: 'process_type_2', label: 'ProcessType2 (Tipe Order)', type: 'number', unit: '', group: 'Parameter Resep & OrgaTEX', sample: 1 },
-  { key: 'parameter_11', label: 'Parameter11 (Cycle Time)', type: 'number', unit: 'min', group: 'Parameter Resep & OrgaTEX', sample: 2 },
-  { key: 'parameter_15', label: 'Parameter15 (Soda Addition)', type: 'number', unit: '', group: 'Parameter Resep & OrgaTEX', sample: 0 },
-  { key: 'parameter_16', label: 'Parameter16 (Salt Addition)', type: 'number', unit: '', group: 'Parameter Resep & OrgaTEX', sample: 0 },
-  { key: 'parameter_17', label: 'Parameter17 (Dye Addition)', type: 'number', unit: '', group: 'Parameter Resep & OrgaTEX', sample: 0 },
-  { key: 'parameter_18', label: 'Parameter18 (Water Addition)', type: 'number', unit: '', group: 'Parameter Resep & OrgaTEX', sample: 0 },
-  { key: 'parameter_20', label: 'Parameter20 (Fabric Width)', type: 'number', unit: '', group: 'Parameter Resep & OrgaTEX', sample: 6 },
+  { key: 'fabric_weight_kg', label: 'Berat Kain', type: 'number', unit: 'kg', group: 'Fisik & Kapasitas', sample: 350, description: 'Total berat kering kain dalam satu batch/dyelot (kg).' },
+  { key: 'liquor_ratio', label: 'Liquor Ratio', type: 'number', unit: '1:x', group: 'Fisik & Kapasitas', sample: 8, description: 'Rasio perbandingan air terhadap berat kain (mis. 8 berarti 1:8).' },
+  { key: 'total_water_l', label: 'Total Air (Otomatis)', type: 'number', unit: 'L', group: 'Fisik & Kapasitas', sample: 2800, description: 'Volume air total hasil perkalian Berat Kain × Liquor Ratio (Liter).' },
+  { key: 'fabric_length', label: 'Panjang Kain', type: 'number', unit: 'm', group: 'Fisik & Kapasitas', sample: 200, description: 'Total panjang kain dalam meter pada batch berjalan.' },
+  { key: 'fabric_gsm', label: 'Gramasi Kain (GSM)', type: 'number', unit: 'g/m²', group: 'Fisik & Kapasitas', sample: 180, description: 'Berat kain per meter persegi (gram/m²).' },
+  { key: 'chamber_count', label: 'Jumlah Rope / Chamber', type: 'number', unit: 'pcs', group: 'Fisik & Kapasitas', sample: 2, description: 'Jumlah lubang/rope kain yang terisi pada mesin jet dyeing.' },
+  { key: 'machine_capacity_kg', label: 'Kapasitas Mesin', type: 'number', unit: 'kg', group: 'Config Mesin (MACHCONF)', sample: 350, description: 'Kapasitas beban maksimal mesin dari konfigurasi MACHCONF.' },
+  { key: 'load_percent', label: 'Persen Beban Mesin', type: 'number', unit: '%', group: 'Fisik & Kapasitas', sample: 100, description: 'Persentase utilisasi kapasitas mesin: (Berat Kain / Kapasitas Mesin) × 100%.' },
+  { key: 'machine_min_load_kg', label: 'Beban Min Mesin', type: 'number', unit: 'kg', group: 'Config Mesin (MACHCONF)', sample: 150, description: 'Batas beban minimal mesin agar sirkulasi kain tetap aman.' },
+  { key: 'machine_min_fill_l', label: 'Air Min Mesin', type: 'number', unit: 'L', group: 'Config Mesin (MACHCONF)', sample: 500, description: 'Volume air minimal yang dibutuhkan pompa sirkulasi mesin.' },
+  { key: 'machine_max_fill_l', label: 'Air Maks Mesin', type: 'number', unit: 'L', group: 'Config Mesin (MACHCONF)', sample: 6000, description: 'Kapasitas volume air maksimal bejana mesin.' },
+  { key: 'machine_max_liquor_ratio', label: 'LR Maks Mesin', type: 'number', unit: '1:x', group: 'Config Mesin (MACHCONF)', sample: 9, description: 'Batas Liquor Ratio maksimal yang diizinkan pada mesin.' },
+  { key: 'machine_max_temp_c', label: 'Suhu Maks Mesin', type: 'number', unit: '°C', group: 'Config Mesin (MACHCONF)', sample: 135, description: 'Batas suhu operasional maksimal mesin (°C).' },
+  { key: 'machine_winch_max_speed', label: 'Winch Maks Mesin', type: 'number', unit: 'm/min', group: 'Config Mesin (MACHCONF)', sample: 350, description: 'Kecepatan putar reel/winch maksimal mesin (m/menit).' },
+  { key: 'machine_max_pressure_bar', label: 'Tekanan Maks Mesin', type: 'number', unit: 'bar', group: 'Config Mesin (MACHCONF)', sample: 3, description: 'Tekanan nozzle/bejana maksimal mesin (bar).' },
+  { key: 'machine_seam_count', label: 'Jumlah Tube / Seam', type: 'number', unit: 'pcs', group: 'Config Mesin (MACHCONF)', sample: 2, description: 'Jumlah tube/chamber fisik yang dimiliki mesin.' },
+  { key: 'machine_dt1_max_l', label: 'Kapasitas DT1', type: 'number', unit: 'L', group: 'Config Mesin (MACHCONF)', sample: 450, description: 'Kapasitas maksimal Dosing Tank 1 (Liter).' },
+  { key: 'machine_dt2_max_l', label: 'Kapasitas DT2', type: 'number', unit: 'L', group: 'Config Mesin (MACHCONF)', sample: 450, description: 'Kapasitas maksimal Dosing Tank 2 (Liter).' },
+  { key: 'machine_st1_max_l', label: 'Kapasitas Stock Tank', type: 'number', unit: 'L', group: 'Config Mesin (MACHCONF)', sample: 3000, description: 'Kapasitas maksimal Stock/Preparation Tank (Liter).' },
+  { key: 'machine_tanks_count', label: 'Jumlah Tangki Mesin', type: 'number', unit: 'pcs', group: 'Config Mesin (MACHCONF)', sample: 3, description: 'Total jumlah tangki pembantu yang terpasang pada mesin.' },
+  { key: 'fabric_type', label: 'Jenis Kain / Serat', type: 'select', unit: '', group: 'Kain, Warna & Proses', sample: 'COTTON', options: FABRIC_TYPE_OPTIONS, description: 'Kategori serat kain (COTTON, POLYESTER, TC, CVC, dll).' },
+  { key: 'color_shade', label: 'Kedalaman Warna (Shade)', type: 'select', unit: '', group: 'Kain, Warna & Proses', sample: 'TUA', options: COLOR_SHADE_OPTIONS, description: 'Tingkat kepekatan warna (PUTIH, MUDA, SEDANG, TUA, HITAM).' },
+  { key: 'dye_type', label: 'Jenis Zat Warna', type: 'select', unit: '', group: 'Kain, Warna & Proses', sample: 'REACTIVE', options: DYE_TYPE_OPTIONS, description: 'Kelas zat warna yang digunakan (REACTIVE, DISPERSE, DOUBLE, dll).' },
+  { key: 'redye', label: 'Status Redye (Celup Ulang)', type: 'select', unit: '', group: 'Kain, Warna & Proses', sample: '0', options: ['0', '1'], option_labels: { '0': 'Normal (0)', '1': 'Redye / Celup Ulang (1)' }, description: 'Penanda apakah batch merupakan celup ulang (1) atau proses normal (0).' },
+  { key: 'article', label: 'Artikel Kain', type: 'text', unit: '', group: 'Kain, Warna & Proses', sample: 'CM 30S RIB 100% Cotton', description: 'Kode/nama artikel kain dari ERP/planning.' },
+  { key: 'color_name', label: 'Nama Warna', type: 'text', unit: '', group: 'Kain, Warna & Proses', sample: 'UNGU TUA', description: 'Deskripsi nama warna pada kartu batch.' },
+  { key: 'color_code', label: 'Kode Warna', type: 'text', unit: '', group: 'Kain, Warna & Proses', sample: '1650159', description: 'Kode referensi warna dari laboratorium/resep.' },
+  { key: 'customer', label: 'Customer', type: 'text', unit: '', group: 'Kain, Warna & Proses', sample: 'PT. SMM JETFLOW', description: 'Nama pelanggan pemilik order batch.' },
+  { key: 'batch_no', label: 'Nomor Dyelot / Batch', type: 'text', unit: '', group: 'Parameter Resep & OrgaTEX', sample: 'DL-2026-001', description: 'Nomor unik identifikasi dyelot/batch.' },
+  { key: 'program_no', label: 'Nomor Program Secom', type: 'number', unit: '', group: 'Parameter Resep & OrgaTEX', sample: 1, description: 'Nomor program mesin pada controller SETEX Secom.' },
+  { key: 'procedure_no', label: 'Procedure No', type: 'text', unit: '', group: 'Parameter Resep & OrgaTEX', sample: 'REACTIVE COTTON 60C', description: 'Nama/nomor prosedur standar di OrgaTEX.' },
+  { key: 'note1', label: 'Note1 (List No Data)', type: 'text', unit: '', group: 'Parameter Resep & OrgaTEX', sample: 'LOT-001A,LOT-001B', description: 'Catatan tambahan / daftar lot pada header batch.' },
+  { key: 'color_rgb', label: 'Warna COLORREF (4-Byte RGB)', type: 'number', unit: '', group: 'Parameter Resep & OrgaTEX', sample: 8388736, description: 'Nilai integer 4-byte COLORREF warna untuk tampilan HMI.' },
+  { key: 'redye_count', label: 'Redye (Celupan Ke-)', type: 'number', unit: 'x', group: 'Parameter Resep & OrgaTEX', sample: 0, description: 'Jumlah pengulangan celup pada batch ini (0 = pertama).' },
+  { key: 'import_state', label: 'ImportState', type: 'number', unit: '', group: 'Parameter Resep & OrgaTEX', sample: 4, description: 'Status impor batch pada integrasi OrgaTEX.' },
+  { key: 'type_of_procedure_no', label: 'TypeOfProcedureNo', type: 'number', unit: '', group: 'Parameter Resep & OrgaTEX', sample: 1, description: 'Kode tipe prosedur OrgaTEX.' },
+  { key: 'process_type_1', label: 'ProcessType1 (Tipe Proses)', type: 'number', unit: '', group: 'Parameter Resep & OrgaTEX', sample: 1, description: 'Klasifikasi tipe proses utama (ProcessType1).' },
+  { key: 'process_type_2', label: 'ProcessType2 (Tipe Order)', type: 'number', unit: '', group: 'Parameter Resep & OrgaTEX', sample: 1, description: 'Klasifikasi tipe order/proses sekunder (ProcessType2).' },
+  { key: 'parameter_11', label: 'Parameter11 (Cycle Time)', type: 'number', unit: 'min', group: 'Parameter Resep & OrgaTEX', sample: 2, description: 'Parameter11 OrgaTEX: waktu siklus kain (menit).' },
+  { key: 'parameter_15', label: 'Parameter15 (Soda Addition)', type: 'number', unit: '', group: 'Parameter Resep & OrgaTEX', sample: 0, description: 'Parameter15 OrgaTEX: faktor/penambahan soda.' },
+  { key: 'parameter_16', label: 'Parameter16 (Salt Addition)', type: 'number', unit: '', group: 'Parameter Resep & OrgaTEX', sample: 0, description: 'Parameter16 OrgaTEX: faktor/penambahan garam.' },
+  { key: 'parameter_17', label: 'Parameter17 (Dye Addition)', type: 'number', unit: '', group: 'Parameter Resep & OrgaTEX', sample: 0, description: 'Parameter17 OrgaTEX: faktor/penambahan zat warna.' },
+  { key: 'parameter_18', label: 'Parameter18 (Water Addition)', type: 'number', unit: '', group: 'Parameter Resep & OrgaTEX', sample: 0, description: 'Parameter18 OrgaTEX: faktor/penambahan air.' },
+  { key: 'parameter_20', label: 'Parameter20 (Fabric Width)', type: 'number', unit: '', group: 'Parameter Resep & OrgaTEX', sample: 6, description: 'Parameter20 OrgaTEX: lebar/faktor kain.' },
 ];
 
 export const NUMERIC_VAR_KEYS = new Set(
@@ -361,6 +361,76 @@ export function safeEvalMathClient(expr, context = {}) {
     throw new Error('Hasil perhitungan tidak valid (NaN/Infinity).');
   }
   return result;
+}
+
+export const MATH_FUNC_DOCS = [
+  { key: 'round', insert: 'round(, 0)', signature: 'round(x, desimal)', description: 'Membulatkan angka x ke jumlah desimal tertentu.' },
+  { key: 'min', insert: 'min(, )', signature: 'min(a, b, ...)', description: 'Mengambil nilai terkecil dari beberapa angka.' },
+  { key: 'max', insert: 'max(, )', signature: 'max(a, b, ...)', description: 'Mengambil nilai terbesar dari beberapa angka.' },
+  { key: 'ceil', insert: 'ceil()', signature: 'ceil(x)', description: 'Membulatkan angka x ke atas ke bilangan bulat terdekat.' },
+  { key: 'floor', insert: 'floor()', signature: 'floor(x)', description: 'Membulatkan angka x ke bawah ke bilangan bulat terdekat.' },
+  { key: 'abs', insert: 'abs()', signature: 'abs(x)', description: 'Mengambil nilai mutlak (selalu positif) dari x.' },
+  { key: 'clamp', insert: 'clamp(, , )', signature: 'clamp(x, min, max)', description: 'Membatasi nilai x agar berada di antara min dan max.' },
+];
+
+export function validateFormulaSyntax(expr, context = {}, extraKnownVars = []) {
+  const trimmed = String(expr ?? '').trim();
+  if (!trimmed) {
+    return { valid: false, error: 'Rumus tidak boleh kosong.', tokens: [] };
+  }
+
+  let rawTokens = [];
+  try {
+    rawTokens = tokenize(trimmed);
+  } catch (err) {
+    return { valid: false, error: err?.message || 'Karakter rumus tidak valid.', tokens: [] };
+  }
+
+  // Classify tokens for token-pill display
+  const extraSet = new Set(extraKnownVars);
+  const classifiedTokens = rawTokens.map((t, idx) => {
+    if (t.type === 'NUM') return { ...t, kind: 'num' };
+    if (t.type === 'OP') return { ...t, kind: 'op' };
+    if (t.type === 'ID') {
+      const nextTok = rawTokens[idx + 1];
+      if (nextTok && nextTok.value === '(') {
+        return { ...t, kind: MATH_FUNCS[t.value] ? 'fn' : 'unknown' };
+      }
+      const isKnown =
+        NUMERIC_VAR_KEYS.has(t.value) ||
+        /^mc_[pts]\d+$/.test(t.value) ||
+        extraSet.has(t.value) ||
+        t.value in (context || {});
+      return { ...t, kind: isKnown ? 'var' : 'unknown' };
+    }
+    return { ...t, kind: 'op' };
+  });
+
+  // Check balanced parentheses quickly for clearer error messages
+  let depth = 0;
+  for (const t of rawTokens) {
+    if (t.value === '(') depth++;
+    else if (t.value === ')') depth--;
+    if (depth < 0) {
+      return { valid: false, error: "Tanda kurung tutup ')' berlebih.", tokens: classifiedTokens };
+    }
+  }
+  if (depth > 0) {
+    return { valid: false, error: `Ada ${depth} tanda kurung buka '(' yang belum ditutup.`, tokens: classifiedTokens };
+  }
+
+  // Run full parser validation
+  const evalCtx = { ...(context || {}) };
+  extraKnownVars.forEach((k) => {
+    if (!(k in evalCtx)) evalCtx[k] = 1;
+  });
+
+  try {
+    safeEvalMathClient(trimmed, evalCtx);
+    return { valid: true, error: null, tokens: classifiedTokens };
+  } catch (err) {
+    return { valid: false, error: err?.message || 'Sintaks rumus tidak valid.', tokens: classifiedTokens };
+  }
 }
 
 // =============================================================================

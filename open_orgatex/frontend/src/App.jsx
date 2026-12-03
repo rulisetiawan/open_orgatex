@@ -39,6 +39,8 @@ const Recipes = lazyWithRetry(() => import('./pages/Recipes'));
 const Programs = lazyWithRetry(() => import('./pages/Programs'));
 const ProgramMatrix = lazyWithRetry(() => import('./pages/ProgramMatrix'));
 const Formulas = lazyWithRetry(() => import('./pages/Formulas'));
+const FormulaEditorPage = lazyWithRetry(() => import('./pages/FormulaEditorPage'));
+const ValueFunctions = lazyWithRetry(() => import('./pages/ValueFunctions'));
 const FunctionFormulas = lazyWithRetry(() => import('./pages/FunctionFormulas'));
 const KanbanView = lazyWithRetry(() => import('./pages/Planning/KanbanView'));
 const CalendarView = lazyWithRetry(() => import('./pages/Planning/CalendarView'));
@@ -78,10 +80,17 @@ function App() {
               <Route path="/machine-groups" element={<MachineGroups />} />
               <Route path="/tag-mapping" element={<TagMapping />} />
               <Route path="/recipes" element={<Recipes />} />
-              <Route path="/programs" element={<Programs />} />
+              <Route path="/programs" element={<Programs routeMode="LIST" />} />
+              <Route path="/programs/new" element={<Programs routeMode="NEW" />} />
+              <Route path="/programs/:programNo/edit" element={<Programs routeMode="EDITOR" />} />
               <Route path="/programs-matrix" element={<ProgramMatrix />} />
               <Route path="/formulas" element={<Formulas />} />
+              <Route path="/formulas/new" element={<FormulaEditorPage functionOnly={false} />} />
+              <Route path="/formulas/:id/edit" element={<FormulaEditorPage functionOnly={false} />} />
+              <Route path="/functions" element={<ValueFunctions />} />
               <Route path="/function-formulas" element={<FunctionFormulas />} />
+              <Route path="/function-formulas/new" element={<FormulaEditorPage functionOnly={true} />} />
+              <Route path="/function-formulas/:id/edit" element={<FormulaEditorPage functionOnly={true} />} />
               {/* Sementara dialihkan ke /programs agar tidak bingung */}
               <Route path="/programs-edx" element={<Navigate to="/programs" replace />} />
               <Route path="/planning" element={<Navigate to="/planning/list" replace />} />

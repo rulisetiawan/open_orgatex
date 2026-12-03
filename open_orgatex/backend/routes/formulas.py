@@ -220,19 +220,24 @@ def get_machine_groups(db: Session = Depends(get_db)):
     machines = db.query(Machine).order_by(Machine.group_name.asc(), Machine.machine_no.asc()).all()
 
     groups_map: Dict[str, Dict[str, Any]] = {}
+    groups_key_lookup: Dict[str, str] = {}
     for m in machines:
-        g_name = (m.group_name or "Dyeing Section").strip()
-        if g_name not in groups_map:
-            groups_map[g_name] = {
-                "group_name": g_name,
+        g_name = " ".join((m.group_name or "Dyeing Section").split())
+        g_norm = g_name.lower()
+        canonical_name = groups_key_lookup.get(g_norm)
+        if not canonical_name:
+            canonical_name = g_name
+            groups_key_lookup[g_norm] = canonical_name
+            groups_map[canonical_name] = {
+                "group_name": canonical_name,
                 "machine_count": 0,
                 "machines": [],
                 "formula_count": 0,
             }
         hmi_id = _read_hmi_identity(m.machine_no)
         cfg = get_machine_config_summary(m.machine_no)
-        groups_map[g_name]["machine_count"] += 1
-        groups_map[g_name]["machines"].append({
+        groups_map[canonical_name]["machine_count"] += 1
+        groups_map[canonical_name]["machines"].append({
             "machine_no": m.machine_no,
             "display_name": m.display_name,
             "controller_type": m.controller_type or "",

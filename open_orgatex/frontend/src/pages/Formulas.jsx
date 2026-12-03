@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useCallback, useMemo } from 'react';
+import { useNavigate } from 'react-router-dom';
 import {
   Calculator,
   Plus,
@@ -21,7 +22,6 @@ import {
 } from 'lucide-react';
 import api, { getApiErrorMessage } from '../services/api';
 import { useToast } from '../context/ToastContext';
-import FormulaEditorModal from '../components/Formulas/FormulaEditorModal';
 import AssignMachineGroupModal from '../components/Formulas/AssignMachineGroupModal';
 import { summarizeFormulaIndonesian } from '../utils/formulaEval';
 
@@ -33,6 +33,7 @@ const TYPE_BADGE = {
 };
 
 export default function Formulas() {
+  const navigate = useNavigate();
   const { toast, confirm } = useToast();
 
   const [formulas, setFormulas] = useState([]);
@@ -47,11 +48,6 @@ export default function Formulas() {
 
   // Multi-select for bulk assign to Machine Groups
   const [selectedIds, setSelectedIds] = useState([]);
-
-  // Modals
-  const [editorOpen, setEditorOpen] = useState(false);
-  const [editorInitial, setEditorInitial] = useState(null);
-  const [editorIsEdit, setEditorIsEdit] = useState(false);
 
   const [assignModalOpen, setAssignModalOpen] = useState(false);
   const [assignTargets, setAssignTargets] = useState([]);
@@ -82,6 +78,7 @@ export default function Formulas() {
   const filteredFormulas = useMemo(() => {
     const q = searchTerm.trim().toLowerCase();
     return formulas.filter((f) => {
+      if (String(f.code || '').toUpperCase().startsWith('FN-')) return false;
       if (filterType !== 'ALL' && f.formula_type !== filterType) return false;
       if (filterGroup !== 'ALL') {
         if (!f.apply_all_groups && !(f.machine_groups || []).includes(filterGroup)) return false;
@@ -99,33 +96,33 @@ export default function Formulas() {
   };
 
   const handleCreateNew = () => {
-    setEditorInitial(null);
-    setEditorIsEdit(false);
-    setEditorOpen(true);
+    navigate('/formulas/new', {
+      state: { isEdit: false, machineGroups, backPath: '/formulas' },
+    });
   };
 
   const handleUseTemplate = (tmpl) => {
-    setEditorInitial(tmpl);
-    setEditorIsEdit(false);
     setShowTemplates(false);
-    setEditorOpen(true);
+    navigate('/formulas/new', {
+      state: { initialFormula: tmpl, isEdit: false, machineGroups, backPath: '/formulas' },
+    });
   };
 
   const handleEdit = (f) => {
-    setEditorInitial(f);
-    setEditorIsEdit(true);
-    setEditorOpen(true);
+    navigate(`/formulas/${f.id}/edit`, {
+      state: { initialFormula: f, isEdit: true, machineGroups, backPath: '/formulas' },
+    });
   };
 
   const handleDuplicate = (f) => {
-    setEditorInitial({
-      ...f,
-      id: undefined,
-      code: '',
-      name: `${f.name} (Salinan)`,
+    navigate('/formulas/new', {
+      state: {
+        initialFormula: { ...f, id: undefined, code: '', name: `${f.name} (Salinan)` },
+        isEdit: false,
+        machineGroups,
+        backPath: '/formulas',
+      },
     });
-    setEditorIsEdit(false);
-    setEditorOpen(true);
   };
 
   const handleDelete = async (f) => {
@@ -543,15 +540,6 @@ export default function Formulas() {
       )}
 
       {/* MODALS */}
-      <FormulaEditorModal
-        isOpen={editorOpen}
-        onClose={() => setEditorOpen(false)}
-        initialFormula={editorInitial}
-        isEdit={editorIsEdit}
-        machineGroups={machineGroups}
-        onSaved={fetchAll}
-      />
-
       <AssignMachineGroupModal
         isOpen={assignModalOpen}
         onClose={() => setAssignModalOpen(false)}
