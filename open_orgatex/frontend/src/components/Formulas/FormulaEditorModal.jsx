@@ -1982,12 +1982,12 @@ export default function FormulaEditorModal({
   const outerProps = asPage
     ? { className: 'w-full' }
     : {
-        role: 'dialog',
-        'aria-modal': 'true',
-        'aria-label': 'Editor Formula Parameter',
-        onClick: onClose,
-        className: 'fixed inset-0 z-[70] flex items-center justify-center bg-black/65 backdrop-blur-sm p-3 sm:p-4 animate-in fade-in',
-      };
+      role: 'dialog',
+      'aria-modal': 'true',
+      'aria-label': 'Editor Formula Parameter',
+      onClick: onClose,
+      className: 'fixed inset-0 z-[70] flex items-center justify-center bg-black/65 backdrop-blur-sm p-3 sm:p-4 animate-in fade-in',
+    };
 
   const cardClassName = asPage
     ? 'w-full min-h-[calc(100vh-8rem)] lg:h-[calc(100vh-7.5rem)] rounded-xl border border-stroke dark:border-strokedark bg-white dark:bg-boxdark shadow-sm flex flex-col overflow-hidden'
@@ -2058,1030 +2058,1030 @@ export default function FormulaEditorModal({
         {/* TWO-COLUMN VISUAL BUILDER + CONDITIONAL RIGHT MACHCONF PANEL */}
         <div className="flex-1 min-h-0 grid grid-cols-1 lg:grid-cols-12 overflow-y-auto lg:overflow-hidden">
           <div className={`${showMachconfPanel ? 'lg:col-span-8' : 'lg:col-span-12'} lg:overflow-y-auto p-3 sm:p-4 space-y-2.5`}>
-          {/* 1. NAMA FORMULA + TOMBOL PENGATURAN LANJUTAN */}
-          <div className="flex flex-col sm:flex-row sm:items-end gap-2">
-            <div className="flex-1">
-              <label className="block text-[10px] font-bold text-gray-700 dark:text-gray-300 mb-0.5">
-                Nama Formula *
-              </label>
-              <input
-                type="text"
-                value={name}
-                onChange={(e) => setName(e.target.value)}
-                placeholder="Contoh: Volume Air Otomatis / Suhu Jenis Kain"
-                className="w-full text-xs font-bold rounded-md border border-stroke dark:border-gray-700 bg-white dark:bg-slate-900 px-2.5 py-1.5 text-black dark:text-white outline-none focus:border-primary"
-              />
-            </div>
-            <button
-              type="button"
-              onClick={() => setShowAdvanced((v) => !v)}
-              className={`shrink-0 inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-md border text-[11px] font-bold transition ${showAdvanced
-                ? 'border-indigo-400 bg-indigo-50 dark:bg-indigo-950/40 text-indigo-700 dark:text-indigo-300'
-                : 'border-stroke dark:border-gray-700 bg-gray-50 dark:bg-slate-900 text-gray-600 dark:text-gray-300 hover:border-primary'
-                }`}
-            >
-              <Sliders className="h-3 w-3" />
-              <span>Pengaturan Lanjutan</span>
-              <ChevronDown className={`h-3 w-3 transition-transform ${showAdvanced ? 'rotate-180' : ''}`} />
-            </button>
-          </div>
-
-          {/* PENGATURAN LANJUTAN (COLLAPSIBLE — KODE, MODE OUTPUT, BATAS MIN/MAKS, FALLBACK) */}
-          {showAdvanced && (
-            <div className="p-3 rounded-lg border border-indigo-200 dark:border-indigo-800/60 bg-indigo-50/30 dark:bg-indigo-950/15 space-y-3">
-              <div className="grid grid-cols-1 sm:grid-cols-12 gap-2.5 items-end">
-                <div className="sm:col-span-4">
-                  <label className="block text-[10px] font-bold text-gray-500 mb-0.5">Kode (Opsional)</label>
-                  <input
-                    type="text"
-                    value={code}
-                    onChange={(e) => setCode(e.target.value.toUpperCase())}
-                    placeholder="Auto (FX-...)"
-                    className="w-full text-xs font-mono font-bold rounded border border-stroke dark:border-gray-700 bg-white dark:bg-slate-900 px-2 py-1 text-black dark:text-white outline-none focus:border-primary"
-                  />
-                </div>
-                <div className="sm:col-span-8 flex items-center justify-between gap-2">
-                  <span className="text-[11px] font-bold text-gray-600 dark:text-gray-300">Mode Output:</span>
-                  <div className="flex rounded-lg overflow-hidden border border-indigo-300 dark:border-indigo-700 text-[11px] font-bold">
-                    <button
-                      type="button"
-                      onClick={() => handleSwitchOutputMode('SINGLE')}
-                      className={`px-2.5 py-1 transition ${outputMode === 'SINGLE'
-                        ? 'bg-indigo-600 text-white'
-                        : 'bg-white dark:bg-slate-900 text-gray-600 dark:text-gray-300'
-                        }`}
-                    >
-                      1 Parameter
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => handleSwitchOutputMode('MULTI')}
-                      className={`px-2.5 py-1 transition ${outputMode === 'MULTI'
-                        ? 'bg-indigo-600 text-white'
-                        : 'bg-white dark:bg-slate-900 text-gray-600 dark:text-gray-300'
-                        }`}
-                    >
-                      Banyak Parameter
-                    </button>
-                  </div>
-                </div>
+            {/* 1. NAMA FORMULA + TOMBOL PENGATURAN LANJUTAN */}
+            <div className="flex flex-col sm:flex-row sm:items-end gap-2">
+              <div className="flex-1">
+                <label className="block text-[10px] font-bold text-gray-700 dark:text-gray-300 mb-0.5">
+                  Nama Formula *
+                </label>
+                <input
+                  type="text"
+                  value={name}
+                  onChange={(e) => setName(e.target.value)}
+                  placeholder="Contoh: Volume Air Otomatis / Suhu Jenis Kain"
+                  className="w-full text-xs font-bold rounded-md border border-stroke dark:border-gray-700 bg-white dark:bg-slate-900 px-2.5 py-1.5 text-black dark:text-white outline-none focus:border-primary"
+                />
               </div>
-
-              {outputMode === 'MULTI' ? (
-                <div className="space-y-2 pt-1 border-t border-indigo-200/70 dark:border-indigo-800/50">
-                  <div className="flex items-center justify-between">
-                    <span className="text-[10px] font-bold uppercase tracking-wider text-gray-600 dark:text-gray-300">
-                      Daftar Parameter Output ({outputs.length})
-                    </span>
-                    <button
-                      type="button"
-                      onClick={handleAddOutputParameter}
-                      className="flex items-center gap-1 px-2 py-0.5 text-[11px] font-bold rounded bg-indigo-600 text-white hover:bg-indigo-700 shrink-0"
-                    >
-                      <Plus className="h-3 w-3" /> Tambah Output
-                    </button>
-                  </div>
-                  <div className="space-y-1.5">
-                    {outputs.map((o, idx) => {
-                      const rowFnParams = getTcFunctionParams(o.target_function_id);
-                      return (
-                        <div key={o.key} className="grid grid-cols-12 gap-1.5 items-center">
-                          <FunctionAutocomplete
-                            value={o.target_function_id ? String(o.target_function_id) : ''}
-                            onChange={(fnIdStr) => {
-                              const fnIdNum = fnIdStr ? Number(fnIdStr) : null;
-                              const fnObj = fnIdStr ? mergedTcFunctions[fnIdStr] : null;
-                              const params = getTcFunctionParams(fnIdStr);
-                              const slot = o.default_param_slot || 1;
-                              const tcP = params.find((tp) => tp.slot === slot) || params[0];
-                              setOutputs((prev) =>
-                                prev.map((item, i) =>
-                                  i === idx
-                                    ? {
-                                      ...item,
-                                      target_function_id: fnIdNum,
-                                      target_function_name: fnObj?.name || null,
-                                      ...(tcP
-                                        ? {
-                                          default_param_slot: tcP.slot,
-                                          label: tcP.name,
-                                          unit: tcP.unit,
-                                          min_value: tcP.min,
-                                          max_value: tcP.max !== undefined ? Math.round(tcP.max) : null,
-                                          default_fallback: tcP.defaultVal,
-                                        }
-                                        : {}),
-                                    }
-                                    : item
-                                )
-                              );
-                            }}
-                            options={tcFunctionOptions}
-                            title="Target Fungsi Mesin untuk output ini"
-                            className="col-span-3"
-                          />
-                          <select
-                            value={o.default_param_slot || 1}
-                            onChange={(e) => {
-                              const slot = Number(e.target.value);
-                              const tcP = rowFnParams.find((tp) => tp.slot === slot);
-                              setOutputs((prev) =>
-                                prev.map((item, i) =>
-                                  i === idx
-                                    ? {
-                                      ...item,
-                                      default_param_slot: slot,
-                                      ...(tcP
-                                        ? {
-                                          label: tcP.name,
-                                          unit: tcP.unit,
-                                          min_value: tcP.min,
-                                          max_value: tcP.max !== undefined ? Math.round(tcP.max) : null,
-                                          default_fallback: tcP.defaultVal,
-                                        }
-                                        : {}),
-                                    }
-                                    : item
-                                )
-                              );
-                            }}
-                            className="col-span-2 text-[11px] font-bold rounded border border-stroke dark:border-gray-700 bg-white dark:bg-slate-900 px-1.5 py-1 text-black dark:text-white"
-                          >
-                            {rowFnParams.length > 0
-                              ? rowFnParams.map((tp) => (
-                                <option key={tp.slot} value={tp.slot}>
-                                  P{tp.slot}: {tp.name}
-                                </option>
-                              ))
-                              : [1, 2, 3, 4, 5, 6].map((s) => (
-                                <option key={s} value={s}>Slot P{s}</option>
-                              ))}
-                          </select>
-                          <input
-                            type="text"
-                            value={o.label}
-                            onChange={(e) =>
-                              setOutputs((prev) => prev.map((it, i) => (i === idx ? { ...it, label: e.target.value } : it)))
-                            }
-                            placeholder="Label parameter"
-                            className="col-span-3 text-xs rounded border border-stroke dark:border-gray-700 bg-white dark:bg-slate-900 px-2 py-1 text-black dark:text-white"
-                          />
-                          <input
-                            type="text"
-                            value={o.unit || ''}
-                            onChange={(e) =>
-                              setOutputs((prev) => prev.map((it, i) => (i === idx ? { ...it, unit: e.target.value } : it)))
-                            }
-                            placeholder="Satuan"
-                            className="col-span-1 text-xs font-mono rounded border border-stroke dark:border-gray-700 bg-white dark:bg-slate-900 px-1.5 py-1 text-black dark:text-white"
-                          />
-                          <input
-                            type="number"
-                            step="any"
-                            value={o.default_fallback ?? 0}
-                            onChange={(e) =>
-                              setOutputs((prev) => prev.map((it, i) => (i === idx ? { ...it, default_fallback: parseFloat(e.target.value) || 0 } : it)))
-                            }
-                            placeholder="Default"
-                            title="Nilai default / fallback"
-                            className="col-span-2 text-xs font-mono rounded border border-stroke dark:border-gray-700 bg-white dark:bg-slate-900 px-2 py-1 text-black dark:text-white"
-                          />
-                          <button
-                            type="button"
-                            disabled={outputs.length <= 1}
-                            onClick={() => setOutputs((prev) => prev.filter((_, i) => i !== idx))}
-                            className="col-span-1 p-1 text-rose-500 hover:bg-rose-50 rounded disabled:opacity-30 flex justify-center"
-                          >
-                            <Trash2 className="h-3.5 w-3.5" />
-                          </button>
-                        </div>
-                      );
-                    })}
-                  </div>
-                </div>
-              ) : (
-                <div className="grid grid-cols-2 sm:grid-cols-5 gap-2 pt-1 border-t border-indigo-200/70 dark:border-indigo-800/50">
-                  <div>
-                    <label className="block text-[10px] font-bold text-gray-500 mb-0.5">Satuan</label>
-                    <input
-                      type="text"
-                      value={unit}
-                      onChange={(e) => setUnit(e.target.value)}
-                      placeholder="L / °C / min"
-                      className="w-full text-xs font-mono rounded border border-stroke dark:border-gray-700 bg-white dark:bg-slate-900 px-2 py-1 text-black dark:text-white"
-                    />
-                  </div>
-                  <div>
-                    <label className="block text-[10px] font-bold text-gray-500 mb-0.5">Desimal</label>
-                    <select
-                      value={decimalPlaces}
-                      onChange={(e) => setDecimalPlaces(Number(e.target.value))}
-                      className="w-full text-xs rounded border border-stroke dark:border-gray-700 bg-white dark:bg-slate-900 px-2 py-1 text-black dark:text-white"
-                    >
-                      <option value={0}>0 (Bulat)</option>
-                      <option value={1}>1 angka</option>
-                      <option value={2}>2 angka</option>
-                    </select>
-                  </div>
-                  <div>
-                    <label className="block text-[10px] font-bold text-gray-500 mb-0.5">Batas Min</label>
-                    <input
-                      type="number"
-                      step="any"
-                      value={minValue}
-                      onChange={(e) => setMinValue(e.target.value)}
-                      placeholder="Bebas"
-                      className="w-full text-xs font-mono rounded border border-stroke dark:border-gray-700 bg-white dark:bg-slate-900 px-2 py-1 text-black dark:text-white"
-                    />
-                  </div>
-                  <div>
-                    <label className="block text-[10px] font-bold text-gray-500 mb-0.5">Batas Maks</label>
-                    <input
-                      type="number"
-                      step="any"
-                      value={maxValue}
-                      onChange={(e) => setMaxValue(e.target.value)}
-                      placeholder="Bebas"
-                      className="w-full text-xs font-mono rounded border border-stroke dark:border-gray-700 bg-white dark:bg-slate-900 px-2 py-1 text-black dark:text-white"
-                    />
-                  </div>
-                  <div>
-                    <label className="block text-[10px] font-bold text-gray-500 mb-0.5">Fallback</label>
-                    <input
-                      type="number"
-                      step="any"
-                      value={defaultFallback}
-                      onChange={(e) => setDefaultFallback(e.target.value)}
-                      className="w-full text-xs font-mono rounded border border-stroke dark:border-gray-700 bg-white dark:bg-slate-900 px-2 py-1 text-black dark:text-white"
-                    />
-                  </div>
-                </div>
-              )}
-            </div>
-          )}
-
-          {/* 2. PILIH JENIS RUMUS (1 BARIS RINGKAS) */}
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <div className="inline-flex flex-wrap rounded-md border border-stroke dark:border-strokedark bg-gray-100/80 dark:bg-slate-900 p-0.5 gap-0.5">
-              {FORMULA_TYPE_TABS.map((tab) => {
-                const Icon = tab.icon;
-                const active = formulaType === tab.id;
-                return (
-                  <button
-                    key={tab.id}
-                    type="button"
-                    onClick={() => handleSwitchType(tab.id)}
-                    title={tab.desc}
-                    className={`inline-flex items-center gap-1 px-2.5 py-1 rounded text-[11px] font-bold transition ${active
-                      ? 'bg-primary text-white shadow-xs'
-                      : 'text-gray-600 dark:text-gray-300 hover:bg-white dark:hover:bg-slate-800'
-                      }`}
-                  >
-                    <Icon className="h-3 w-3 shrink-0" />
-                    <span>{tab.label}</span>
-                  </button>
-                );
-              })}
-            </div>
-            {formulaType !== 'MATH' && (
               <button
                 type="button"
-                onClick={() => setShowChipBar((v) => !v)}
-                className="text-[11px] font-semibold text-blue-600 dark:text-blue-400 hover:underline inline-flex items-center gap-1"
+                onClick={() => setShowAdvanced((v) => !v)}
+                className={`shrink-0 inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-md border text-[11px] font-bold transition ${showAdvanced
+                  ? 'border-indigo-400 bg-indigo-50 dark:bg-indigo-950/40 text-indigo-700 dark:text-indigo-300'
+                  : 'border-stroke dark:border-gray-700 bg-gray-50 dark:bg-slate-900 text-gray-600 dark:text-gray-300 hover:border-primary'
+                  }`}
               >
-                <span>{showChipBar ? 'Sembunyikan Chip Rumus' : '+ Chip Variabel / Operator'}</span>
+                <Sliders className="h-3 w-3" />
+                <span>Pengaturan Lanjutan</span>
+                <ChevronDown className={`h-3 w-3 transition-transform ${showAdvanced ? 'rotate-180' : ''}`} />
               </button>
-            )}
-          </div>
-
-          {/* VARIABLE & OPERATOR QUICK CHIP BAR (OTOMATIS TAMPIL HANYA DI MATH ATAU SAAT DIKLIK) */}
-          {(formulaType === 'MATH' || showChipBar) && (
-            <div className="p-2 rounded-md bg-slate-50 dark:bg-slate-900/60 border border-stroke dark:border-strokedark space-y-1">
-              <div className="flex flex-wrap gap-1 items-center">
-                <span className="text-[9px] font-bold text-gray-500 uppercase mr-1">Batch:</span>
-                {DEFAULT_BATCH_VARIABLES.filter((v) => v.type === 'number' && v.group !== 'Config Mesin (MACHCONF)').map((v) => (
-                  <div key={v.key} className="relative group/chip">
-                    <button
-                      type="button"
-                      onClick={() => insertToken(v.key)}
-                      className="px-1.5 py-0.5 rounded text-[10px] font-semibold bg-blue-100 dark:bg-blue-950/60 text-blue-800 dark:text-blue-200 hover:bg-blue-600 hover:text-white transition"
-                      title={`${v.label} (${v.key}) — ${v.description || ''}`}
-                    >
-                      + {v.label}
-                    </button>
-                    <div className="pointer-events-none hidden group-hover/chip:block group-focus-within/chip:block absolute left-0 top-full mt-1 z-50 w-64 p-2 rounded-lg border border-stroke dark:border-strokedark bg-white dark:bg-slate-900 shadow-xl text-left">
-                      <div className="flex items-center justify-between gap-2">
-                        <span className="text-[11px] font-bold text-black dark:text-white truncate">{v.label}</span>
-                        {v.unit && (
-                          <span className="shrink-0 px-1 py-0.2 rounded bg-blue-50 dark:bg-blue-950/60 text-blue-700 dark:text-blue-300 font-mono text-[9px] font-bold">
-                            {v.unit}
-                          </span>
-                        )}
-                      </div>
-                      <div className="text-[10px] font-mono text-primary mt-0.5">{v.key}</div>
-                      {v.description && (
-                        <p className="text-[10px] text-gray-600 dark:text-gray-300 mt-1 leading-snug">
-                          {v.description}
-                        </p>
-                      )}
-                      {v.sample !== undefined && (
-                        <div className="text-[9px] text-gray-400 mt-1">
-                          Contoh nilai: <span className="font-mono font-semibold text-gray-600 dark:text-gray-200">{v.sample}</span>
-                        </div>
-                      )}
-                    </div>
-                  </div>
-                ))}
-              </div>
-              <div className="flex flex-wrap gap-1 pt-0.5 items-center">
-                <span className="text-[9px] font-bold text-gray-500 uppercase mr-1">Operator:</span>
-                {QUICK_MATH_TOKENS.map((t) => (
-                  <div key={t.label} className="relative group/op">
-                    <button
-                      type="button"
-                      onClick={() => insertToken(t.insert)}
-                      className="px-1.5 py-0.5 rounded text-[10px] font-mono font-bold bg-gray-200/80 dark:bg-meta-4 text-gray-800 dark:text-gray-200 hover:bg-primary hover:text-white transition"
-                      title={t.description || t.label}
-                    >
-                      {t.label}
-                    </button>
-                    {t.description && (
-                      <div className="pointer-events-none hidden group-hover/op:block group-focus-within/op:block absolute left-0 top-full mt-1 z-50 w-56 p-2 rounded-lg border border-stroke dark:border-strokedark bg-white dark:bg-slate-900 shadow-xl text-left">
-                        <div className="text-[10px] font-mono font-bold text-primary">{t.label}</div>
-                        <p className="text-[10px] text-gray-600 dark:text-gray-300 mt-0.5 leading-snug">
-                          {t.description}
-                        </p>
-                      </div>
-                    )}
-                  </div>
-                ))}
-              </div>
             </div>
-          )}
 
-          {/* 4. BUILDER AREA BY TYPE */}
-          {formulaType === 'MATH' && (
-            <div className="p-3 rounded-lg border border-blue-200 dark:border-blue-800/60 bg-blue-50/30 dark:bg-blue-950/15 space-y-2">
-              <div className="text-[11px] font-bold text-blue-800 dark:text-blue-300">
-                Rumus Matematika Langsung
-              </div>
-              {renderResultInputs(
-                definition.expression ?? '',
-                (v) => setDefinition({ ...definition, expression: v }),
-                definition.expressions || {},
-                (k, v) =>
-                  setDefinition({
-                    ...definition,
-                    expressions: { ...(definition.expressions || {}), [k]: v },
-                  }),
-                false,
-                { kind: 'math', label: 'Rumus Utama' }
-              )}
-            </div>
-          )}
-
-          {formulaType === 'IF_ELSE' && (
-            <div className="space-y-3">
-              {(definition.rules || []).map((rule, rIdx) => {
-                const isMatched = simResult.ok && simResult.matched_rule_index === rIdx;
-                return (
-                  <div
-                    key={rIdx}
-                    className={`p-3.5 rounded-xl border-2 space-y-2.5 transition ${isMatched
-                      ? 'border-emerald-500 bg-emerald-50/50 dark:bg-emerald-950/20'
-                      : 'border-purple-200 dark:border-purple-800/60 bg-purple-50/20 dark:bg-purple-950/10'
-                      }`}
-                  >
-                    <div className="flex items-center justify-between gap-2">
-                      <div className="flex items-center gap-2">
-                        <span className="px-2 py-0.5 rounded text-[10px] font-black uppercase bg-purple-600 text-white">
-                          {rIdx === 0 ? 'JIKA' : `JIKA TIDAK #${rIdx + 1}`}
-                        </span>
-                      </div>
+            {/* PENGATURAN LANJUTAN (COLLAPSIBLE — KODE, MODE OUTPUT, BATAS MIN/MAKS, FALLBACK) */}
+            {showAdvanced && (
+              <div className="p-3 rounded-lg border border-indigo-200 dark:border-indigo-800/60 bg-indigo-50/30 dark:bg-indigo-950/15 space-y-3">
+                <div className="grid grid-cols-1 sm:grid-cols-12 gap-2.5 items-end">
+                  <div className="sm:col-span-4">
+                    <label className="block text-[10px] font-bold text-gray-500 mb-0.5">Kode (Opsional)</label>
+                    <input
+                      type="text"
+                      value={code}
+                      onChange={(e) => setCode(e.target.value.toUpperCase())}
+                      placeholder="Auto (FX-...)"
+                      className="w-full text-xs font-mono font-bold rounded border border-stroke dark:border-gray-700 bg-white dark:bg-slate-900 px-2 py-1 text-black dark:text-white outline-none focus:border-primary"
+                    />
+                  </div>
+                  <div className="sm:col-span-8 flex items-center justify-between gap-2">
+                    <span className="text-[11px] font-bold text-gray-600 dark:text-gray-300">Mode Output:</span>
+                    <div className="flex rounded-lg overflow-hidden border border-indigo-300 dark:border-indigo-700 text-[11px] font-bold">
                       <button
                         type="button"
-                        onClick={() => {
-                          const rules = (definition.rules || []).filter((_, i) => i !== rIdx);
-                          setDefinition({ ...definition, rules });
-                        }}
-                        className="text-rose-500 hover:bg-rose-50 p-1 rounded"
-                        title="Hapus kondisi"
+                        onClick={() => handleSwitchOutputMode('SINGLE')}
+                        className={`px-2.5 py-1 transition ${outputMode === 'SINGLE'
+                          ? 'bg-indigo-600 text-white'
+                          : 'bg-white dark:bg-slate-900 text-gray-600 dark:text-gray-300'
+                          }`}
                       >
-                        <Trash2 className="h-3.5 w-3.5" />
+                        1 Parameter
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => handleSwitchOutputMode('MULTI')}
+                        className={`px-2.5 py-1 transition ${outputMode === 'MULTI'
+                          ? 'bg-indigo-600 text-white'
+                          : 'bg-white dark:bg-slate-900 text-gray-600 dark:text-gray-300'
+                          }`}
+                      >
+                        Banyak Parameter
                       </button>
                     </div>
+                  </div>
+                </div>
 
-                    {/* Conditions list */}
-                    <div className="space-y-2 pl-2 border-l-2 border-purple-300 dark:border-purple-700">
-                      {(rule.conditions || []).map((cond, cIdx) => {
-                        const isNum = NUMERIC_VAR_KEYS.has(cond.var);
-                        const ops = isNum ? NUMERIC_OPERATORS : TEXT_OPERATORS;
+                {outputMode === 'MULTI' ? (
+                  <div className="space-y-2 pt-1 border-t border-indigo-200/70 dark:border-indigo-800/50">
+                    <div className="flex items-center justify-between">
+                      <span className="text-[10px] font-bold uppercase tracking-wider text-gray-600 dark:text-gray-300">
+                        Daftar Parameter Output ({outputs.length})
+                      </span>
+                      <button
+                        type="button"
+                        onClick={handleAddOutputParameter}
+                        className="flex items-center gap-1 px-2 py-0.5 text-[11px] font-bold rounded bg-indigo-600 text-white hover:bg-indigo-700 shrink-0"
+                      >
+                        <Plus className="h-3 w-3" /> Tambah Output
+                      </button>
+                    </div>
+                    <div className="space-y-1.5">
+                      {outputs.map((o, idx) => {
+                        const rowFnParams = getTcFunctionParams(o.target_function_id);
                         return (
-                          <div key={cIdx} className="flex flex-wrap items-center gap-1.5">
-                            {cIdx > 0 && (
-                              <select
-                                value={rule.logic || 'AND'}
-                                onChange={(e) => {
-                                  const rules = [...(definition.rules || [])];
-                                  rules[rIdx] = { ...rules[rIdx], logic: e.target.value };
-                                  setDefinition({ ...definition, rules });
-                                }}
-                                className="text-[10px] font-black rounded bg-purple-100 dark:bg-purple-900/50 text-purple-800 dark:text-purple-200 px-1.5 py-1"
-                              >
-                                <option value="AND">DAN</option>
-                                <option value="OR">ATAU</option>
-                              </select>
-                            )}
-                            <select
-                              value={cond.var}
-                              onChange={(e) => {
-                                const newVar = e.target.value;
-                                const newIsNum = NUMERIC_VAR_KEYS.has(newVar);
-                                const rules = [...(definition.rules || [])];
-                                const conds = [...(rules[rIdx].conditions || [])];
-                                conds[cIdx] = {
-                                  ...conds[cIdx],
-                                  var: newVar,
-                                  op: newIsNum ? '>' : 'equals',
-                                  value: newIsNum ? 0 : '',
-                                };
-                                rules[rIdx] = { ...rules[rIdx], conditions: conds };
-                                setDefinition({ ...definition, rules });
+                          <div key={o.key} className="grid grid-cols-12 gap-1.5 items-center">
+                            <FunctionAutocomplete
+                              value={o.target_function_id ? String(o.target_function_id) : ''}
+                              onChange={(fnIdStr) => {
+                                const fnIdNum = fnIdStr ? Number(fnIdStr) : null;
+                                const fnObj = fnIdStr ? mergedTcFunctions[fnIdStr] : null;
+                                const params = getTcFunctionParams(fnIdStr);
+                                const slot = o.default_param_slot || 1;
+                                const tcP = params.find((tp) => tp.slot === slot) || params[0];
+                                setOutputs((prev) =>
+                                  prev.map((item, i) =>
+                                    i === idx
+                                      ? {
+                                        ...item,
+                                        target_function_id: fnIdNum,
+                                        target_function_name: fnObj?.name || null,
+                                        ...(tcP
+                                          ? {
+                                            default_param_slot: tcP.slot,
+                                            label: tcP.name,
+                                            unit: tcP.unit,
+                                            min_value: tcP.min,
+                                            max_value: tcP.max !== undefined ? Math.round(tcP.max) : null,
+                                            default_fallback: tcP.defaultVal,
+                                          }
+                                          : {}),
+                                      }
+                                      : item
+                                  )
+                                );
                               }}
-                              className="text-xs font-bold rounded border border-stroke dark:border-gray-700 bg-white dark:bg-slate-900 px-2 py-1.5 text-black dark:text-white"
-                            >
-                              <optgroup label="Fisik & Kapasitas (Angka)">
-                                {DEFAULT_BATCH_VARIABLES.filter((v) => v.type === 'number').map((v) => (
-                                  <option key={v.key} value={v.key}>
-                                    {v.label} ({v.unit})
-                                  </option>
-                                ))}
-                              </optgroup>
-                              <optgroup label="Kain, Warna & Proses">
-                                {DEFAULT_BATCH_VARIABLES.filter((v) => v.type !== 'number').map((v) => (
-                                  <option key={v.key} value={v.key}>
-                                    {v.label}
-                                  </option>
-                                ))}
-                              </optgroup>
-                            </select>
-
+                              options={tcFunctionOptions}
+                              title="Target Fungsi Mesin untuk output ini"
+                              className="col-span-3"
+                            />
                             <select
-                              value={cond.op}
+                              value={o.default_param_slot || 1}
                               onChange={(e) => {
-                                const rules = [...(definition.rules || [])];
-                                const conds = [...(rules[rIdx].conditions || [])];
-                                conds[cIdx] = { ...conds[cIdx], op: e.target.value };
-                                rules[rIdx] = { ...rules[rIdx], conditions: conds };
-                                setDefinition({ ...definition, rules });
+                                const slot = Number(e.target.value);
+                                const tcP = rowFnParams.find((tp) => tp.slot === slot);
+                                setOutputs((prev) =>
+                                  prev.map((item, i) =>
+                                    i === idx
+                                      ? {
+                                        ...item,
+                                        default_param_slot: slot,
+                                        ...(tcP
+                                          ? {
+                                            label: tcP.name,
+                                            unit: tcP.unit,
+                                            min_value: tcP.min,
+                                            max_value: tcP.max !== undefined ? Math.round(tcP.max) : null,
+                                            default_fallback: tcP.defaultVal,
+                                          }
+                                          : {}),
+                                      }
+                                      : item
+                                  )
+                                );
                               }}
-                              className="text-xs rounded border border-stroke dark:border-gray-700 bg-white dark:bg-slate-900 px-2 py-1.5 text-black dark:text-white"
+                              className="col-span-2 text-[11px] font-bold rounded border border-stroke dark:border-gray-700 bg-white dark:bg-slate-900 px-1.5 py-1 text-black dark:text-white"
                             >
-                              {ops.map((o) => (
-                                <option key={o.value} value={o.value}>{o.label}</option>
-                              ))}
+                              {rowFnParams.length > 0
+                                ? rowFnParams.map((tp) => (
+                                  <option key={tp.slot} value={tp.slot}>
+                                    P{tp.slot}: {tp.name}
+                                  </option>
+                                ))
+                                : [1, 2, 3, 4, 5, 6].map((s) => (
+                                  <option key={s} value={s}>Slot P{s}</option>
+                                ))}
                             </select>
-
-                            {renderConditionValueInput(
-                              cond,
-                              (newVal) => {
-                                const rules = [...(definition.rules || [])];
-                                const conds = [...(rules[rIdx].conditions || [])];
-                                conds[cIdx] = { ...conds[cIdx], value: newVal };
-                                rules[rIdx] = { ...rules[rIdx], conditions: conds };
-                                setDefinition({ ...definition, rules });
-                              },
-                              {
-                                kind: 'if_cond',
-                                rIdx,
-                                cIdx,
-                                label: `Kondisi #${rIdx + 1} · Syarat #${cIdx + 1}`,
+                            <input
+                              type="text"
+                              value={o.label}
+                              onChange={(e) =>
+                                setOutputs((prev) => prev.map((it, i) => (i === idx ? { ...it, label: e.target.value } : it)))
                               }
-                            )}
-
-                            {cond.op === 'between' && (
-                              <input
-                                type="number"
-                                step="any"
-                                value={cond.value2 ?? ''}
-                                onChange={(e) => {
-                                  const rules = [...(definition.rules || [])];
-                                  const conds = [...(rules[rIdx].conditions || [])];
-                                  conds[cIdx] = { ...conds[cIdx], value2: e.target.value };
-                                  rules[rIdx] = { ...rules[rIdx], conditions: conds };
-                                  setDefinition({ ...definition, rules });
-                                }}
-                                placeholder="Maks"
-                                className="w-20 text-xs font-mono rounded border border-stroke dark:border-gray-700 bg-white dark:bg-slate-900 px-2 py-1.5 text-black dark:text-white"
-                              />
-                            )}
-
-                            {(rule.conditions || []).length > 1 && (
-                              <button
-                                type="button"
-                                onClick={() => {
-                                  const rules = [...(definition.rules || [])];
-                                  rules[rIdx] = {
-                                    ...rules[rIdx],
-                                    conditions: rules[rIdx].conditions.filter((_, i) => i !== cIdx),
-                                  };
-                                  setDefinition({ ...definition, rules });
-                                }}
-                                className="text-gray-400 hover:text-rose-500 p-1"
-                              >
-                                <X className="h-3.5 w-3.5" />
-                              </button>
-                            )}
+                              placeholder="Label parameter"
+                              className="col-span-3 text-xs rounded border border-stroke dark:border-gray-700 bg-white dark:bg-slate-900 px-2 py-1 text-black dark:text-white"
+                            />
+                            <input
+                              type="text"
+                              value={o.unit || ''}
+                              onChange={(e) =>
+                                setOutputs((prev) => prev.map((it, i) => (i === idx ? { ...it, unit: e.target.value } : it)))
+                              }
+                              placeholder="Satuan"
+                              className="col-span-1 text-xs font-mono rounded border border-stroke dark:border-gray-700 bg-white dark:bg-slate-900 px-1.5 py-1 text-black dark:text-white"
+                            />
+                            <input
+                              type="number"
+                              step="any"
+                              value={o.default_fallback ?? 0}
+                              onChange={(e) =>
+                                setOutputs((prev) => prev.map((it, i) => (i === idx ? { ...it, default_fallback: parseFloat(e.target.value) || 0 } : it)))
+                              }
+                              placeholder="Default"
+                              title="Nilai default / fallback"
+                              className="col-span-2 text-xs font-mono rounded border border-stroke dark:border-gray-700 bg-white dark:bg-slate-900 px-2 py-1 text-black dark:text-white"
+                            />
+                            <button
+                              type="button"
+                              disabled={outputs.length <= 1}
+                              onClick={() => setOutputs((prev) => prev.filter((_, i) => i !== idx))}
+                              className="col-span-1 p-1 text-rose-500 hover:bg-rose-50 rounded disabled:opacity-30 flex justify-center"
+                            >
+                              <Trash2 className="h-3.5 w-3.5" />
+                            </button>
                           </div>
                         );
                       })}
-
-                      <button
-                        type="button"
-                        onClick={() => {
-                          const rules = [...(definition.rules || [])];
-                          rules[rIdx] = {
-                            ...rules[rIdx],
-                            conditions: [
-                              ...(rules[rIdx].conditions || []),
-                              { var: 'fabric_weight_kg', op: '>', value: 200 },
-                            ],
-                          };
-                          setDefinition({ ...definition, rules });
-                        }}
-                        className="text-[11px] font-bold text-purple-600 dark:text-purple-400 hover:underline flex items-center gap-1"
-                      >
-                        <Plus className="h-3 w-3" /> Tambah Syarat (DAN / ATAU)
-                      </button>
-                    </div>
-
-                    {/* THEN Result */}
-                    <div className="flex flex-col sm:flex-row sm:items-start gap-2 pt-2 border-t border-purple-200/70 dark:border-purple-800/50">
-                      <span className="shrink-0 pt-1 text-[11px] font-black text-indigo-700 dark:text-indigo-300">
-                        → MAKA HASIL:
-                      </span>
-                      {renderResultInputs(
-                        rule.result_expr ?? '',
-                        (v) => {
-                          const rules = [...(definition.rules || [])];
-                          rules[rIdx] = { ...rules[rIdx], result_expr: v };
-                          setDefinition({ ...definition, rules });
-                        },
-                        rule.outputs || {},
-                        (k, v) => {
-                          const rules = [...(definition.rules || [])];
-                          rules[rIdx] = { ...rules[rIdx], outputs: { ...(rules[rIdx].outputs || {}), [k]: v } };
-                          setDefinition({ ...definition, rules });
-                        },
-                        false,
-                        { kind: 'if_result', rIdx, label: `Hasil Kondisi #${rIdx + 1}` }
-                      )}
                     </div>
                   </div>
-                );
-              })}
-
-              <button
-                type="button"
-                onClick={() => {
-                  const rules = [
-                    ...(definition.rules || []),
-                    {
-                      label: `Kondisi ${(definition.rules || []).length + 1}`,
-                      logic: 'AND',
-                      conditions: [{ var: 'fabric_weight_kg', op: '>', value: 300 }],
-                      result_expr: '0',
-                      outputs: Object.fromEntries(outputs.map((o) => [o.key, '0'])),
-                    },
-                  ];
-                  setDefinition({ ...definition, rules });
-                }}
-                className="w-full py-2 rounded-lg border-2 border-dashed border-purple-300 dark:border-purple-700 text-xs font-bold text-purple-700 dark:text-purple-300 hover:bg-purple-50 dark:hover:bg-purple-950/30 transition flex items-center justify-center gap-1.5"
-              >
-                <Plus className="h-4 w-4" /> Tambah Kondisi Lain
-              </button>
-
-              {/* ELSE / DEFAULT */}
-              <div className="p-3.5 rounded-xl border-2 space-y-2 border-gray-300 dark:border-gray-700 bg-gray-50/70 dark:bg-meta-4/30">
-                <div className="flex items-center justify-between">
-                  <span className="px-2 py-0.5 rounded text-[10px] font-black uppercase bg-slate-700 text-white">
-                    SELAIN ITU
-                  </span>
-                </div>
-                <div className="flex flex-col sm:flex-row sm:items-start gap-2">
-                  <span className="shrink-0 pt-1 text-[11px] font-bold text-gray-600 dark:text-gray-300">→ HASIL DEFAULT:</span>
-                  {renderResultInputs(
-                    definition.else_expr ?? '',
-                    (v) => setDefinition({ ...definition, else_expr: v }),
-                    definition.else_outputs || {},
-                    (k, v) =>
-                      setDefinition({
-                        ...definition,
-                        else_outputs: { ...(definition.else_outputs || {}), [k]: v },
-                      }),
-                    false,
-                    { kind: 'if_else', label: 'Hasil Default (SELAIN ITU)' }
-                  )}
-                </div>
+                ) : (
+                  <div className="grid grid-cols-2 sm:grid-cols-5 gap-2 pt-1 border-t border-indigo-200/70 dark:border-indigo-800/50">
+                    <div>
+                      <label className="block text-[10px] font-bold text-gray-500 mb-0.5">Satuan</label>
+                      <input
+                        type="text"
+                        value={unit}
+                        onChange={(e) => setUnit(e.target.value)}
+                        placeholder="L / °C / min"
+                        className="w-full text-xs font-mono rounded border border-stroke dark:border-gray-700 bg-white dark:bg-slate-900 px-2 py-1 text-black dark:text-white"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-[10px] font-bold text-gray-500 mb-0.5">Desimal</label>
+                      <select
+                        value={decimalPlaces}
+                        onChange={(e) => setDecimalPlaces(Number(e.target.value))}
+                        className="w-full text-xs rounded border border-stroke dark:border-gray-700 bg-white dark:bg-slate-900 px-2 py-1 text-black dark:text-white"
+                      >
+                        <option value={0}>0 (Bulat)</option>
+                        <option value={1}>1 angka</option>
+                        <option value={2}>2 angka</option>
+                      </select>
+                    </div>
+                    <div>
+                      <label className="block text-[10px] font-bold text-gray-500 mb-0.5">Batas Min</label>
+                      <input
+                        type="number"
+                        step="any"
+                        value={minValue}
+                        onChange={(e) => setMinValue(e.target.value)}
+                        placeholder="Bebas"
+                        className="w-full text-xs font-mono rounded border border-stroke dark:border-gray-700 bg-white dark:bg-slate-900 px-2 py-1 text-black dark:text-white"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-[10px] font-bold text-gray-500 mb-0.5">Batas Maks</label>
+                      <input
+                        type="number"
+                        step="any"
+                        value={maxValue}
+                        onChange={(e) => setMaxValue(e.target.value)}
+                        placeholder="Bebas"
+                        className="w-full text-xs font-mono rounded border border-stroke dark:border-gray-700 bg-white dark:bg-slate-900 px-2 py-1 text-black dark:text-white"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-[10px] font-bold text-gray-500 mb-0.5">Fallback</label>
+                      <input
+                        type="number"
+                        step="any"
+                        value={defaultFallback}
+                        onChange={(e) => setDefaultFallback(e.target.value)}
+                        className="w-full text-xs font-mono rounded border border-stroke dark:border-gray-700 bg-white dark:bg-slate-900 px-2 py-1 text-black dark:text-white"
+                      />
+                    </div>
+                  </div>
+                )}
               </div>
-            </div>
-          )}
+            )}
 
-          {formulaType === 'RANGE_TABLE' && (
-            <div className="p-4 rounded-xl border border-amber-200 dark:border-amber-800/60 bg-amber-50/25 dark:bg-amber-950/10 space-y-3">
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <div className="flex items-center gap-2">
-                  <span className="text-xs font-bold text-black dark:text-white">Variabel Rentang:</span>
-                  <select
-                    value={definition.input_var || 'fabric_weight_kg'}
-                    onChange={(e) => setDefinition({ ...definition, input_var: e.target.value })}
-                    className="text-xs font-bold rounded border border-amber-300 dark:border-amber-700 bg-white dark:bg-slate-900 px-2.5 py-1.5 text-black dark:text-white"
-                  >
-                    {DEFAULT_BATCH_VARIABLES.filter((v) => v.type === 'number').map((v) => (
-                      <option key={v.key} value={v.key}>
-                        {v.label} ({v.unit})
-                      </option>
-                    ))}
-                  </select>
-                </div>
-                <button
-                  type="button"
-                  onClick={() => {
-                    const rows = [
-                      ...(definition.rows || []),
-                      { min: 0, max: null, result_expr: '0', outputs: Object.fromEntries(outputs.map((o) => [o.key, '0'])), label: '' },
-                    ];
-                    setDefinition({ ...definition, rows });
-                  }}
-                  className="flex items-center gap-1 px-2.5 py-1 text-xs font-bold rounded bg-amber-600 text-white hover:bg-amber-700"
-                >
-                  <Plus className="h-3.5 w-3.5" /> Tambah Baris
-                </button>
-              </div>
-
-              <div className="space-y-2">
-                {(definition.rows || []).map((row, idx) => {
-                  const isMatched = simResult.ok && simResult.matched_rule_index === idx;
+            {/* 2. PILIH JENIS RUMUS (1 BARIS RINGKAS) */}
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="inline-flex flex-wrap rounded-md border border-stroke dark:border-strokedark bg-gray-100/80 dark:bg-slate-900 p-0.5 gap-0.5">
+                {FORMULA_TYPE_TABS.map((tab) => {
+                  const Icon = tab.icon;
+                  const active = formulaType === tab.id;
                   return (
-                    <div
-                      key={idx}
-                      className={`p-2.5 rounded-lg border flex flex-col gap-2 ${isMatched
-                        ? 'border-emerald-500 bg-emerald-50/70 dark:bg-emerald-950/25'
-                        : 'border-stroke dark:border-strokedark bg-white dark:bg-boxdark'
+                    <button
+                      key={tab.id}
+                      type="button"
+                      onClick={() => handleSwitchType(tab.id)}
+                      title={tab.desc}
+                      className={`inline-flex items-center gap-1 px-2.5 py-1 rounded text-[11px] font-bold transition ${active
+                        ? 'bg-primary text-white shadow-xs'
+                        : 'text-gray-600 dark:text-gray-300 hover:bg-white dark:hover:bg-slate-800'
                         }`}
                     >
-                      <div className="flex flex-wrap items-center gap-2">
-                        <span className="text-[10px] font-bold text-gray-500">Dari (≥):</span>
-                        <input
-                          type="number"
-                          step="any"
-                          value={row.min ?? ''}
-                          onChange={(e) => {
-                            const rows = [...(definition.rows || [])];
-                            rows[idx] = { ...rows[idx], min: e.target.value === '' ? null : Number(e.target.value) };
-                            setDefinition({ ...definition, rows });
-                          }}
-                          placeholder="-∞"
-                          className="w-24 text-xs font-mono rounded border border-stroke dark:border-gray-700 bg-transparent px-2 py-1 text-black dark:text-white"
-                        />
-                        <span className="text-[10px] font-bold text-gray-500">Sampai (≤):</span>
-                        <input
-                          type="number"
-                          step="any"
-                          value={row.max ?? ''}
-                          onChange={(e) => {
-                            const rows = [...(definition.rows || [])];
-                            rows[idx] = { ...rows[idx], max: e.target.value === '' ? null : Number(e.target.value) };
-                            setDefinition({ ...definition, rows });
-                          }}
-                          placeholder="∞ (Tak terbatas)"
-                          className="w-28 text-xs font-mono rounded border border-stroke dark:border-gray-700 bg-transparent px-2 py-1 text-black dark:text-white"
-                        />
-                        <input
-                          type="text"
-                          value={row.label || ''}
-                          onChange={(e) => {
-                            const rows = [...(definition.rows || [])];
-                            rows[idx] = { ...rows[idx], label: e.target.value };
-                            setDefinition({ ...definition, rows });
-                          }}
-                          placeholder="Label (mis. Lot Besar)"
-                          className="flex-1 min-w-[110px] text-xs rounded border border-stroke dark:border-gray-700 bg-transparent px-2 py-1 text-black dark:text-white"
-                        />
+                      <Icon className="h-3 w-3 shrink-0" />
+                      <span>{tab.label}</span>
+                    </button>
+                  );
+                })}
+              </div>
+              {formulaType !== 'MATH' && (
+                <button
+                  type="button"
+                  onClick={() => setShowChipBar((v) => !v)}
+                  className="text-[11px] font-semibold text-blue-600 dark:text-blue-400 hover:underline inline-flex items-center gap-1"
+                >
+                  <span>{showChipBar ? 'Sembunyikan Chip Rumus' : '+ Chip Variabel / Operator'}</span>
+                </button>
+              )}
+            </div>
+
+            {/* VARIABLE & OPERATOR QUICK CHIP BAR (OTOMATIS TAMPIL HANYA DI MATH ATAU SAAT DIKLIK) */}
+            {(formulaType === 'MATH' || showChipBar) && (
+              <div className="p-2 rounded-md bg-slate-50 dark:bg-slate-900/60 border border-stroke dark:border-strokedark space-y-1">
+                <div className="flex flex-wrap gap-1 items-center">
+                  <span className="text-[9px] font-bold text-gray-500 uppercase mr-1">Batch:</span>
+                  {DEFAULT_BATCH_VARIABLES.filter((v) => v.type === 'number' && v.group !== 'Config Mesin (MACHCONF)').map((v) => (
+                    <div key={v.key} className="relative group/chip">
+                      <button
+                        type="button"
+                        onClick={() => insertToken(v.key)}
+                        className="px-1.5 py-0.5 rounded text-[10px] font-semibold bg-blue-100 dark:bg-blue-950/60 text-blue-800 dark:text-blue-200 hover:bg-blue-600 hover:text-white transition"
+                        title={`${v.label} (${v.key}) — ${v.description || ''}`}
+                      >
+                        + {v.label}
+                      </button>
+                      <div className="pointer-events-none hidden group-hover/chip:block group-focus-within/chip:block absolute left-0 top-full mt-1 z-50 w-64 p-2 rounded-lg border border-stroke dark:border-strokedark bg-white dark:bg-slate-900 shadow-xl text-left">
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="text-[11px] font-bold text-black dark:text-white truncate">{v.label}</span>
+                          {v.unit && (
+                            <span className="shrink-0 px-1 py-0.2 rounded bg-blue-50 dark:bg-blue-950/60 text-blue-700 dark:text-blue-300 font-mono text-[9px] font-bold">
+                              {v.unit}
+                            </span>
+                          )}
+                        </div>
+                        <div className="text-[10px] font-mono text-primary mt-0.5">{v.key}</div>
+                        {v.description && (
+                          <p className="text-[10px] text-gray-600 dark:text-gray-300 mt-1 leading-snug">
+                            {v.description}
+                          </p>
+                        )}
+                        {v.sample !== undefined && (
+                          <div className="text-[9px] text-gray-400 mt-1">
+                            Contoh nilai: <span className="font-mono font-semibold text-gray-600 dark:text-gray-200">{v.sample}</span>
+                          </div>
+                        )}
+                      </div>
+                    </div>
+                  ))}
+                </div>
+                <div className="flex flex-wrap gap-1 pt-0.5 items-center">
+                  <span className="text-[9px] font-bold text-gray-500 uppercase mr-1">Operator:</span>
+                  {QUICK_MATH_TOKENS.map((t) => (
+                    <div key={t.label} className="relative group/op">
+                      <button
+                        type="button"
+                        onClick={() => insertToken(t.insert)}
+                        className="px-1.5 py-0.5 rounded text-[10px] font-mono font-bold bg-gray-200/80 dark:bg-meta-4 text-gray-800 dark:text-gray-200 hover:bg-primary hover:text-white transition"
+                        title={t.description || t.label}
+                      >
+                        {t.label}
+                      </button>
+                      {t.description && (
+                        <div className="pointer-events-none hidden group-hover/op:block group-focus-within/op:block absolute left-0 top-full mt-1 z-50 w-56 p-2 rounded-lg border border-stroke dark:border-strokedark bg-white dark:bg-slate-900 shadow-xl text-left">
+                          <div className="text-[10px] font-mono font-bold text-primary">{t.label}</div>
+                          <p className="text-[10px] text-gray-600 dark:text-gray-300 mt-0.5 leading-snug">
+                            {t.description}
+                          </p>
+                        </div>
+                      )}
+                    </div>
+                  ))}
+                </div>
+              </div>
+            )}
+
+            {/* 4. BUILDER AREA BY TYPE */}
+            {formulaType === 'MATH' && (
+              <div className="p-3 rounded-lg border border-blue-200 dark:border-blue-800/60 bg-blue-50/30 dark:bg-blue-950/15 space-y-2">
+                <div className="text-[11px] font-bold text-blue-800 dark:text-blue-300">
+                  Rumus Matematika Langsung
+                </div>
+                {renderResultInputs(
+                  definition.expression ?? '',
+                  (v) => setDefinition({ ...definition, expression: v }),
+                  definition.expressions || {},
+                  (k, v) =>
+                    setDefinition({
+                      ...definition,
+                      expressions: { ...(definition.expressions || {}), [k]: v },
+                    }),
+                  false,
+                  { kind: 'math', label: 'Rumus Utama' }
+                )}
+              </div>
+            )}
+
+            {formulaType === 'IF_ELSE' && (
+              <div className="space-y-3">
+                {(definition.rules || []).map((rule, rIdx) => {
+                  const isMatched = simResult.ok && simResult.matched_rule_index === rIdx;
+                  return (
+                    <div
+                      key={rIdx}
+                      className={`p-3.5 rounded-xl border-2 space-y-2.5 transition ${isMatched
+                        ? 'border-emerald-500 bg-emerald-50/50 dark:bg-emerald-950/20'
+                        : 'border-purple-200 dark:border-purple-800/60 bg-purple-50/20 dark:bg-purple-950/10'
+                        }`}
+                    >
+                      <div className="flex items-center justify-between gap-2">
+                        <div className="flex items-center gap-2">
+                          <span className="px-2 py-0.5 rounded text-[10px] font-black uppercase bg-purple-600 text-white">
+                            {rIdx === 0 ? 'Kondisi 1' : `Kondisi #${rIdx + 1}`}
+                          </span>
+                        </div>
                         <button
                           type="button"
                           onClick={() => {
-                            const rows = (definition.rows || []).filter((_, i) => i !== idx);
-                            setDefinition({ ...definition, rows });
+                            const rules = (definition.rules || []).filter((_, i) => i !== rIdx);
+                            setDefinition({ ...definition, rules });
                           }}
                           className="text-rose-500 hover:bg-rose-50 p-1 rounded"
+                          title="Hapus kondisi"
                         >
                           <Trash2 className="h-3.5 w-3.5" />
                         </button>
                       </div>
-                      <div className="flex items-center gap-2">
-                        <span className="text-[10px] font-black text-indigo-700 dark:text-indigo-300 shrink-0">→ HASIL:</span>
+
+                      {/* Conditions list */}
+                      <div className="space-y-2 pl-2 border-l-2 border-purple-300 dark:border-purple-700">
+                        {(rule.conditions || []).map((cond, cIdx) => {
+                          const isNum = NUMERIC_VAR_KEYS.has(cond.var);
+                          const ops = isNum ? NUMERIC_OPERATORS : TEXT_OPERATORS;
+                          return (
+                            <div key={cIdx} className="flex flex-wrap items-center gap-1.5">
+                              {cIdx > 0 && (
+                                <select
+                                  value={rule.logic || 'AND'}
+                                  onChange={(e) => {
+                                    const rules = [...(definition.rules || [])];
+                                    rules[rIdx] = { ...rules[rIdx], logic: e.target.value };
+                                    setDefinition({ ...definition, rules });
+                                  }}
+                                  className="text-[10px] font-black rounded bg-purple-100 dark:bg-purple-900/50 text-purple-800 dark:text-purple-200 px-1.5 py-1"
+                                >
+                                  <option value="AND">DAN</option>
+                                  <option value="OR">ATAU</option>
+                                </select>
+                              )}
+                              <select
+                                value={cond.var}
+                                onChange={(e) => {
+                                  const newVar = e.target.value;
+                                  const newIsNum = NUMERIC_VAR_KEYS.has(newVar);
+                                  const rules = [...(definition.rules || [])];
+                                  const conds = [...(rules[rIdx].conditions || [])];
+                                  conds[cIdx] = {
+                                    ...conds[cIdx],
+                                    var: newVar,
+                                    op: newIsNum ? '>' : 'equals',
+                                    value: newIsNum ? 0 : '',
+                                  };
+                                  rules[rIdx] = { ...rules[rIdx], conditions: conds };
+                                  setDefinition({ ...definition, rules });
+                                }}
+                                className="text-xs font-bold rounded border border-stroke dark:border-gray-700 bg-white dark:bg-slate-900 px-2 py-1.5 text-black dark:text-white"
+                              >
+                                <optgroup label="Fisik & Kapasitas (Angka)">
+                                  {DEFAULT_BATCH_VARIABLES.filter((v) => v.type === 'number').map((v) => (
+                                    <option key={v.key} value={v.key}>
+                                      {v.label} ({v.unit})
+                                    </option>
+                                  ))}
+                                </optgroup>
+                                <optgroup label="Kain, Warna & Proses">
+                                  {DEFAULT_BATCH_VARIABLES.filter((v) => v.type !== 'number').map((v) => (
+                                    <option key={v.key} value={v.key}>
+                                      {v.label}
+                                    </option>
+                                  ))}
+                                </optgroup>
+                              </select>
+
+                              <select
+                                value={cond.op}
+                                onChange={(e) => {
+                                  const rules = [...(definition.rules || [])];
+                                  const conds = [...(rules[rIdx].conditions || [])];
+                                  conds[cIdx] = { ...conds[cIdx], op: e.target.value };
+                                  rules[rIdx] = { ...rules[rIdx], conditions: conds };
+                                  setDefinition({ ...definition, rules });
+                                }}
+                                className="text-xs rounded border border-stroke dark:border-gray-700 bg-white dark:bg-slate-900 px-2 py-1.5 text-black dark:text-white"
+                              >
+                                {ops.map((o) => (
+                                  <option key={o.value} value={o.value}>{o.label}</option>
+                                ))}
+                              </select>
+
+                              {renderConditionValueInput(
+                                cond,
+                                (newVal) => {
+                                  const rules = [...(definition.rules || [])];
+                                  const conds = [...(rules[rIdx].conditions || [])];
+                                  conds[cIdx] = { ...conds[cIdx], value: newVal };
+                                  rules[rIdx] = { ...rules[rIdx], conditions: conds };
+                                  setDefinition({ ...definition, rules });
+                                },
+                                {
+                                  kind: 'if_cond',
+                                  rIdx,
+                                  cIdx,
+                                  label: `Kondisi #${rIdx + 1} · Syarat #${cIdx + 1}`,
+                                }
+                              )}
+
+                              {cond.op === 'between' && (
+                                <input
+                                  type="number"
+                                  step="any"
+                                  value={cond.value2 ?? ''}
+                                  onChange={(e) => {
+                                    const rules = [...(definition.rules || [])];
+                                    const conds = [...(rules[rIdx].conditions || [])];
+                                    conds[cIdx] = { ...conds[cIdx], value2: e.target.value };
+                                    rules[rIdx] = { ...rules[rIdx], conditions: conds };
+                                    setDefinition({ ...definition, rules });
+                                  }}
+                                  placeholder="Maks"
+                                  className="w-20 text-xs font-mono rounded border border-stroke dark:border-gray-700 bg-white dark:bg-slate-900 px-2 py-1.5 text-black dark:text-white"
+                                />
+                              )}
+
+                              {(rule.conditions || []).length > 1 && (
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    const rules = [...(definition.rules || [])];
+                                    rules[rIdx] = {
+                                      ...rules[rIdx],
+                                      conditions: rules[rIdx].conditions.filter((_, i) => i !== cIdx),
+                                    };
+                                    setDefinition({ ...definition, rules });
+                                  }}
+                                  className="text-gray-400 hover:text-rose-500 p-1"
+                                >
+                                  <X className="h-3.5 w-3.5" />
+                                </button>
+                              )}
+                            </div>
+                          );
+                        })}
+
+                        <button
+                          type="button"
+                          onClick={() => {
+                            const rules = [...(definition.rules || [])];
+                            rules[rIdx] = {
+                              ...rules[rIdx],
+                              conditions: [
+                                ...(rules[rIdx].conditions || []),
+                                { var: 'fabric_weight_kg', op: '>', value: 200 },
+                              ],
+                            };
+                            setDefinition({ ...definition, rules });
+                          }}
+                          className="text-[11px] font-bold text-purple-600 dark:text-purple-400 hover:underline flex items-center gap-1"
+                        >
+                          <Plus className="h-3 w-3" /> Tambah Syarat (DAN / ATAU)
+                        </button>
+                      </div>
+
+                      {/* THEN Result */}
+                      <div className="flex flex-col sm:flex-row sm:items-start gap-2 pt-2 border-t border-purple-200/70 dark:border-purple-800/50">
+                        <span className="shrink-0 pt-1 text-[11px] font-black text-indigo-700 dark:text-indigo-300">
+                          → MAKA HASIL:
+                        </span>
                         {renderResultInputs(
-                          row.result_expr ?? '',
+                          rule.result_expr ?? '',
                           (v) => {
-                            const rows = [...(definition.rows || [])];
-                            rows[idx] = { ...rows[idx], result_expr: v };
-                            setDefinition({ ...definition, rows });
+                            const rules = [...(definition.rules || [])];
+                            rules[rIdx] = { ...rules[rIdx], result_expr: v };
+                            setDefinition({ ...definition, rules });
                           },
-                          row.outputs || {},
+                          rule.outputs || {},
                           (k, v) => {
-                            const rows = [...(definition.rows || [])];
-                            rows[idx] = { ...rows[idx], outputs: { ...(rows[idx].outputs || {}), [k]: v } };
-                            setDefinition({ ...definition, rows });
+                            const rules = [...(definition.rules || [])];
+                            rules[rIdx] = { ...rules[rIdx], outputs: { ...(rules[rIdx].outputs || {}), [k]: v } };
+                            setDefinition({ ...definition, rules });
                           },
-                          true,
-                          { kind: 'table_row', rIdx: idx, label: `Hasil Rentang #${idx + 1}` }
+                          false,
+                          { kind: 'if_result', rIdx, label: `Hasil Kondisi #${rIdx + 1}` }
                         )}
                       </div>
                     </div>
                   );
                 })}
-              </div>
 
-              {/* Default outside range */}
-              <div className="flex flex-col sm:flex-row sm:items-center gap-2 pt-2 border-t border-amber-200 dark:border-amber-800/60">
-                <span className="text-[11px] font-bold text-gray-600 dark:text-gray-300 shrink-0">Default (Di luar rentang):</span>
-                {renderResultInputs(
-                  definition.default_expr ?? '',
-                  (v) => setDefinition({ ...definition, default_expr: v }),
-                  definition.default_outputs || {},
-                  (k, v) =>
-                    setDefinition({
-                      ...definition,
-                      default_outputs: { ...(definition.default_outputs || {}), [k]: v },
-                    }),
-                  true,
-                  { kind: 'table_default', label: 'Hasil Default' }
-                )}
-              </div>
-            </div>
-          )}
-
-          {formulaType === 'LOOKUP_TABLE' && (
-            <div className="p-4 rounded-xl border border-emerald-200 dark:border-emerald-800/60 bg-emerald-50/25 dark:bg-emerald-950/10 space-y-3">
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <div className="flex flex-wrap items-center gap-2">
-                  <span className="text-xs font-bold text-black dark:text-white">Petakan Berdasarkan:</span>
-                  <select
-                    value={definition.input_var || 'fabric_type'}
-                    onChange={(e) => setDefinition({ ...definition, input_var: e.target.value })}
-                    className="text-xs font-bold rounded border border-emerald-300 dark:border-emerald-700 bg-white dark:bg-slate-900 px-2.5 py-1.5 text-black dark:text-white"
-                  >
-                    {DEFAULT_BATCH_VARIABLES.filter((v) => v.type !== 'number').map((v) => (
-                      <option key={v.key} value={v.key}>
-                        {v.label}
-                      </option>
-                    ))}
-                  </select>
-                  <select
-                    value={definition.match_mode || 'contains'}
-                    onChange={(e) => setDefinition({ ...definition, match_mode: e.target.value })}
-                    className="text-xs rounded border border-stroke dark:border-gray-700 bg-white dark:bg-slate-900 px-2 py-1.5 text-black dark:text-white"
-                  >
-                    <option value="contains">Mengandung kata</option>
-                    <option value="equals">Sama persis</option>
-                  </select>
-                </div>
                 <button
                   type="button"
                   onClick={() => {
-                    const rows = [
-                      ...(definition.rows || []),
-                      { match_values: '', match_mode: definition.match_mode || 'contains', result_expr: '0', outputs: Object.fromEntries(outputs.map((o) => [o.key, '0'])), label: '' },
+                    const rules = [
+                      ...(definition.rules || []),
+                      {
+                        label: `Kondisi ${(definition.rules || []).length + 1}`,
+                        logic: 'AND',
+                        conditions: [{ var: 'fabric_weight_kg', op: '>', value: 300 }],
+                        result_expr: '0',
+                        outputs: Object.fromEntries(outputs.map((o) => [o.key, '0'])),
+                      },
                     ];
-                    setDefinition({ ...definition, rows });
+                    setDefinition({ ...definition, rules });
                   }}
-                  className="flex items-center gap-1 px-2.5 py-1 text-xs font-bold rounded bg-emerald-600 text-white hover:bg-emerald-700"
+                  className="w-full py-2 rounded-lg border-2 border-dashed border-purple-300 dark:border-purple-700 text-xs font-bold text-purple-700 dark:text-purple-300 hover:bg-purple-50 dark:hover:bg-purple-950/30 transition flex items-center justify-center gap-1.5"
                 >
-                  <Plus className="h-3.5 w-3.5" /> Tambah Baris
+                  <Plus className="h-4 w-4" /> Tambah Kondisi Lain
                 </button>
-              </div>
 
-              {/* Quick suggestion dropdown for category variable */}
-              {(() => {
-                const varMeta = DEFAULT_BATCH_VARIABLES.find((v) => v.key === (definition.input_var || 'fabric_type'));
-                return (
-                  <div className="space-y-2">
-                    {(definition.rows || []).map((row, idx) => {
-                      const isMatched = simResult.ok && simResult.matched_rule_index === idx;
-                      return (
-                        <div
-                          key={idx}
-                          className={`p-2.5 rounded-lg border flex flex-col gap-2 ${isMatched
-                            ? 'border-emerald-500 bg-emerald-50/70 dark:bg-emerald-950/30'
-                            : 'border-stroke dark:border-strokedark bg-white dark:bg-boxdark'
-                            }`}
-                        >
-                          <div className="flex flex-wrap items-center gap-2">
-                            {varMeta?.options && (
-                              <select
-                                value=""
-                                onChange={(e) => {
-                                  if (!e.target.value) return;
-                                  const rows = [...(definition.rows || [])];
-                                  const cur = (rows[idx].match_values || '').trim();
-                                  rows[idx] = {
-                                    ...rows[idx],
-                                    match_values: cur ? `${cur}, ${e.target.value}` : e.target.value,
-                                  };
-                                  setDefinition({ ...definition, rows });
-                                }}
-                                className="text-[11px] font-semibold rounded border border-emerald-300 dark:border-emerald-700 bg-emerald-50 dark:bg-emerald-950/40 px-2 py-1 text-emerald-800 dark:text-emerald-200"
-                              >
-                                <option value="">+ Pilih {varMeta.label}...</option>
-                                {varMeta.options.map((opt) => (
-                                  <option key={opt} value={opt}>
-                                    {varMeta.option_labels?.[opt] || opt}
-                                  </option>
-                                ))}
-                              </select>
-                            )}
-                            <input
-                              type="text"
-                              value={row.match_values || ''}
-                              onChange={(e) => {
-                                const rows = [...(definition.rows || [])];
-                                rows[idx] = { ...rows[idx], match_values: e.target.value };
-                                setDefinition({ ...definition, rows });
-                              }}
-                              placeholder="Kata kunci (pisahkan koma, mis. POLYESTER, PES)"
-                              className="flex-1 min-w-[160px] text-xs font-bold rounded border border-stroke dark:border-gray-700 bg-transparent px-2 py-1 text-black dark:text-white"
-                            />
-                            <button
-                              type="button"
-                              onClick={() => {
-                                const rows = (definition.rows || []).filter((_, i) => i !== idx);
-                                setDefinition({ ...definition, rows });
-                              }}
-                              className="text-rose-500 hover:bg-rose-50 p-1 rounded"
-                            >
-                              <Trash2 className="h-3.5 w-3.5" />
-                            </button>
-                          </div>
-                          <div className="flex items-center gap-2">
-                            <span className="text-[10px] font-black text-indigo-700 dark:text-indigo-300 shrink-0">→ HASIL:</span>
-                            {renderResultInputs(
-                              row.result_expr ?? '',
-                              (v) => {
-                                const rows = [...(definition.rows || [])];
-                                rows[idx] = { ...rows[idx], result_expr: v };
-                                setDefinition({ ...definition, rows });
-                              },
-                              row.outputs || {},
-                              (k, v) => {
-                                const rows = [...(definition.rows || [])];
-                                rows[idx] = { ...rows[idx], outputs: { ...(rows[idx].outputs || {}), [k]: v } };
-                                setDefinition({ ...definition, rows });
-                              },
-                              true,
-                              { kind: 'table_row', rIdx: idx, label: `Hasil Lookup #${idx + 1}` }
-                            )}
-                          </div>
-                        </div>
-                      );
-                    })}
-                  </div>
-                );
-              })()}
-
-              <div className="flex flex-col sm:flex-row sm:items-center gap-2 pt-2 border-t border-emerald-200 dark:border-emerald-800/60">
-                <span className="text-[11px] font-bold text-gray-600 dark:text-gray-300 shrink-0">Lainnya:</span>
-                {renderResultInputs(
-                  definition.default_expr ?? '',
-                  (v) => setDefinition({ ...definition, default_expr: v }),
-                  definition.default_outputs || {},
-                  (k, v) =>
-                    setDefinition({
-                      ...definition,
-                      default_outputs: { ...(definition.default_outputs || {}), [k]: v },
-                    }),
-                  true,
-                  { kind: 'table_default', label: 'Hasil Lainnya' }
-                )}
-              </div>
-            </div>
-          )}
-
-          {/* RINGKASAN KALIMAT NATURAL */}
-          <div className="p-2.5 rounded-lg bg-gray-100/80 dark:bg-meta-4/50 border border-stroke dark:border-strokedark text-[11px] text-gray-700 dark:text-gray-200 flex items-start gap-2">
-            <Sparkles className="h-3.5 w-3.5 text-primary shrink-0 mt-0.5" />
-            <div>
-              <span className="font-bold">Ringkasan Aturan: </span>
-              <span>{humanSummary}</span>
-            </div>
-          </div>
-
-          {/* PENGIRIMAN CEPAT PER GRUP MESIN & MESIN */}
-          <div className="p-2.5 rounded-lg border border-stroke dark:border-strokedark space-y-2">
-            <div className="flex items-center justify-between">
-              <span className="text-xs font-bold text-black dark:text-white flex items-center gap-1.5">
-                <Globe className="h-4 w-4 text-emerald-600" />
-                Kirim Formula ke Grup / Mesin:
-              </span>
-              <label className="flex items-center gap-1.5 text-xs font-bold text-emerald-700 dark:text-emerald-400 cursor-pointer">
-                <input
-                  type="checkbox"
-                  checked={applyAllGroups}
-                  onChange={(e) => setApplyAllGroups(e.target.checked)}
-                  className="accent-emerald-600"
-                />
-                <span>Semua Mesin</span>
-              </label>
-            </div>
-            {!applyAllGroups && (
-              <div className="space-y-2.5">
-                {dedupedMachineGroups.length > 0 && (
-                  <div className="space-y-1">
-                    <span className="text-[10px] font-bold uppercase tracking-wider text-indigo-600 dark:text-indigo-400">
-                      Pilih Grup Mesin ({selectedGroups.length} dipilih):
+                {/* ELSE / DEFAULT */}
+                <div className="p-3.5 rounded-xl border-2 space-y-2 border-gray-300 dark:border-gray-700 bg-gray-50/70 dark:bg-meta-4/30">
+                  <div className="flex items-center justify-between">
+                    <span className="px-2 py-0.5 rounded text-[10px] font-black uppercase bg-slate-700 text-white">
+                      SELAIN ITU
                     </span>
-                    <div className="flex flex-wrap gap-1">
-                      {dedupedMachineGroups.map((g) => {
-                        const checked = selectedGroups.includes(g.group_name);
-                        const memberNos = (g.machines || []).map((m) => String(m.machine_no || '').toUpperCase());
-                        const selectedMembers = checked
-                          ? memberNos.length
-                          : memberNos.filter((no) => selectedMachines.includes(no)).length;
-                        const isPartial = !checked && selectedMembers > 0;
-                        return (
-                          <button
-                            key={g.group_name}
-                            type="button"
-                            onClick={() => toggleGroupSelection(g)}
-                            className={`px-2 py-0.5 rounded text-[10px] font-bold border transition ${checked
-                              ? 'bg-indigo-600 text-white border-indigo-600 shadow-xs'
-                              : isPartial
-                                ? 'bg-indigo-50 dark:bg-indigo-950/40 text-indigo-700 dark:text-indigo-300 border-indigo-400 dark:border-indigo-600'
-                                : 'bg-white dark:bg-slate-900 text-gray-600 dark:text-gray-300 border-stroke dark:border-gray-700 hover:border-indigo-500'
-                              }`}
-                            title={
-                              checked
-                                ? `Grup ${g.group_name} terpilih (${g.machine_count} mesin)`
-                                : isPartial
-                                  ? `${selectedMembers} dari ${g.machine_count} mesin terpilih`
-                                  : `Pilih semua mesin di ${g.group_name}`
-                            }
-                          >
-                            {checked ? '✓ ' : isPartial ? '◐ ' : '+ '}
-                            {g.group_name} ({isPartial ? `${selectedMembers}/${g.machine_count}` : g.machine_count})
-                          </button>
-                        );
-                      })}
-                    </div>
                   </div>
-                )}
-
-                <div className="space-y-1.5">
-                  <div className="flex items-center justify-between gap-2">
-                    <span className="text-[10px] font-bold uppercase tracking-wider text-gray-500">
-                      Pilih Mesin Spesifik ({selectedMachines.length} dipilih):
-                    </span>
-                    <input
-                      type="text"
-                      value={machineFilter}
-                      onChange={(e) => setMachineFilter(e.target.value)}
-                      placeholder="Cari mesin..."
-                      className="w-44 text-[11px] rounded border border-stroke dark:border-gray-700 bg-white dark:bg-slate-900 px-2 py-0.5 text-black dark:text-white outline-none focus:border-primary"
-                    />
-                  </div>
-                  <div className="flex flex-wrap gap-1 max-h-28 overflow-y-auto">
-                    {simMachineOptions
-                      .filter((m) =>
-                        !machineFilter.trim() ||
-                        String(m.no).toLowerCase().includes(machineFilter.trim().toLowerCase()) ||
-                        String(m.group_name || '').toLowerCase().includes(machineFilter.trim().toLowerCase())
-                      )
-                      .map((m) => {
-                        const isFromGroup = selectedGroups.includes(m.group_name);
-                        const checked = selectedMachines.includes(m.no) || isFromGroup;
-                        return (
-                          <button
-                            key={m.no}
-                            type="button"
-                            onClick={() => toggleMachineSelection(m.no, m.group_name)}
-                            className={`px-2 py-0.5 rounded text-[10px] font-mono font-bold border transition ${checked
-                              ? isFromGroup
-                                ? 'bg-cyan-600 text-white border-indigo-400 ring-1 ring-indigo-300 dark:ring-indigo-700'
-                                : 'bg-cyan-600 text-white border-cyan-600'
-                              : 'bg-white dark:bg-slate-900 text-gray-600 dark:text-gray-300 border-stroke dark:border-gray-700 hover:border-cyan-500'
-                              }`}
-                            title={m.label}
-                          >
-                            {checked ? '✓ ' : '+ '}
-                            {m.no}
-                          </button>
-                        );
-                      })}
+                  <div className="flex flex-col sm:flex-row sm:items-start gap-2">
+                    <span className="shrink-0 pt-1 text-[11px] font-bold text-gray-600 dark:text-gray-300">→ HASIL DEFAULT:</span>
+                    {renderResultInputs(
+                      definition.else_expr ?? '',
+                      (v) => setDefinition({ ...definition, else_expr: v }),
+                      definition.else_outputs || {},
+                      (k, v) =>
+                        setDefinition({
+                          ...definition,
+                          else_outputs: { ...(definition.else_outputs || {}), [k]: v },
+                        }),
+                      false,
+                      { kind: 'if_else', label: 'Hasil Default (SELAIN ITU)' }
+                    )}
                   </div>
                 </div>
               </div>
             )}
-          </div>
+
+            {formulaType === 'RANGE_TABLE' && (
+              <div className="p-4 rounded-xl border border-amber-200 dark:border-amber-800/60 bg-amber-50/25 dark:bg-amber-950/10 space-y-3">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div className="flex items-center gap-2">
+                    <span className="text-xs font-bold text-black dark:text-white">Variabel Rentang:</span>
+                    <select
+                      value={definition.input_var || 'fabric_weight_kg'}
+                      onChange={(e) => setDefinition({ ...definition, input_var: e.target.value })}
+                      className="text-xs font-bold rounded border border-amber-300 dark:border-amber-700 bg-white dark:bg-slate-900 px-2.5 py-1.5 text-black dark:text-white"
+                    >
+                      {DEFAULT_BATCH_VARIABLES.filter((v) => v.type === 'number').map((v) => (
+                        <option key={v.key} value={v.key}>
+                          {v.label} ({v.unit})
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const rows = [
+                        ...(definition.rows || []),
+                        { min: 0, max: null, result_expr: '0', outputs: Object.fromEntries(outputs.map((o) => [o.key, '0'])), label: '' },
+                      ];
+                      setDefinition({ ...definition, rows });
+                    }}
+                    className="flex items-center gap-1 px-2.5 py-1 text-xs font-bold rounded bg-amber-600 text-white hover:bg-amber-700"
+                  >
+                    <Plus className="h-3.5 w-3.5" /> Tambah Baris
+                  </button>
+                </div>
+
+                <div className="space-y-2">
+                  {(definition.rows || []).map((row, idx) => {
+                    const isMatched = simResult.ok && simResult.matched_rule_index === idx;
+                    return (
+                      <div
+                        key={idx}
+                        className={`p-2.5 rounded-lg border flex flex-col gap-2 ${isMatched
+                          ? 'border-emerald-500 bg-emerald-50/70 dark:bg-emerald-950/25'
+                          : 'border-stroke dark:border-strokedark bg-white dark:bg-boxdark'
+                          }`}
+                      >
+                        <div className="flex flex-wrap items-center gap-2">
+                          <span className="text-[10px] font-bold text-gray-500">Dari (≥):</span>
+                          <input
+                            type="number"
+                            step="any"
+                            value={row.min ?? ''}
+                            onChange={(e) => {
+                              const rows = [...(definition.rows || [])];
+                              rows[idx] = { ...rows[idx], min: e.target.value === '' ? null : Number(e.target.value) };
+                              setDefinition({ ...definition, rows });
+                            }}
+                            placeholder="-∞"
+                            className="w-24 text-xs font-mono rounded border border-stroke dark:border-gray-700 bg-transparent px-2 py-1 text-black dark:text-white"
+                          />
+                          <span className="text-[10px] font-bold text-gray-500">Sampai (≤):</span>
+                          <input
+                            type="number"
+                            step="any"
+                            value={row.max ?? ''}
+                            onChange={(e) => {
+                              const rows = [...(definition.rows || [])];
+                              rows[idx] = { ...rows[idx], max: e.target.value === '' ? null : Number(e.target.value) };
+                              setDefinition({ ...definition, rows });
+                            }}
+                            placeholder="∞ (Tak terbatas)"
+                            className="w-28 text-xs font-mono rounded border border-stroke dark:border-gray-700 bg-transparent px-2 py-1 text-black dark:text-white"
+                          />
+                          <input
+                            type="text"
+                            value={row.label || ''}
+                            onChange={(e) => {
+                              const rows = [...(definition.rows || [])];
+                              rows[idx] = { ...rows[idx], label: e.target.value };
+                              setDefinition({ ...definition, rows });
+                            }}
+                            placeholder="Label (mis. Lot Besar)"
+                            className="flex-1 min-w-[110px] text-xs rounded border border-stroke dark:border-gray-700 bg-transparent px-2 py-1 text-black dark:text-white"
+                          />
+                          <button
+                            type="button"
+                            onClick={() => {
+                              const rows = (definition.rows || []).filter((_, i) => i !== idx);
+                              setDefinition({ ...definition, rows });
+                            }}
+                            className="text-rose-500 hover:bg-rose-50 p-1 rounded"
+                          >
+                            <Trash2 className="h-3.5 w-3.5" />
+                          </button>
+                        </div>
+                        <div className="flex items-center gap-2">
+                          <span className="text-[10px] font-black text-indigo-700 dark:text-indigo-300 shrink-0">→ HASIL:</span>
+                          {renderResultInputs(
+                            row.result_expr ?? '',
+                            (v) => {
+                              const rows = [...(definition.rows || [])];
+                              rows[idx] = { ...rows[idx], result_expr: v };
+                              setDefinition({ ...definition, rows });
+                            },
+                            row.outputs || {},
+                            (k, v) => {
+                              const rows = [...(definition.rows || [])];
+                              rows[idx] = { ...rows[idx], outputs: { ...(rows[idx].outputs || {}), [k]: v } };
+                              setDefinition({ ...definition, rows });
+                            },
+                            true,
+                            { kind: 'table_row', rIdx: idx, label: `Hasil Rentang #${idx + 1}` }
+                          )}
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+
+                {/* Default outside range */}
+                <div className="flex flex-col sm:flex-row sm:items-center gap-2 pt-2 border-t border-amber-200 dark:border-amber-800/60">
+                  <span className="text-[11px] font-bold text-gray-600 dark:text-gray-300 shrink-0">Default (Di luar rentang):</span>
+                  {renderResultInputs(
+                    definition.default_expr ?? '',
+                    (v) => setDefinition({ ...definition, default_expr: v }),
+                    definition.default_outputs || {},
+                    (k, v) =>
+                      setDefinition({
+                        ...definition,
+                        default_outputs: { ...(definition.default_outputs || {}), [k]: v },
+                      }),
+                    true,
+                    { kind: 'table_default', label: 'Hasil Default' }
+                  )}
+                </div>
+              </div>
+            )}
+
+            {formulaType === 'LOOKUP_TABLE' && (
+              <div className="p-4 rounded-xl border border-emerald-200 dark:border-emerald-800/60 bg-emerald-50/25 dark:bg-emerald-950/10 space-y-3">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <span className="text-xs font-bold text-black dark:text-white">Petakan Berdasarkan:</span>
+                    <select
+                      value={definition.input_var || 'fabric_type'}
+                      onChange={(e) => setDefinition({ ...definition, input_var: e.target.value })}
+                      className="text-xs font-bold rounded border border-emerald-300 dark:border-emerald-700 bg-white dark:bg-slate-900 px-2.5 py-1.5 text-black dark:text-white"
+                    >
+                      {DEFAULT_BATCH_VARIABLES.filter((v) => v.type !== 'number').map((v) => (
+                        <option key={v.key} value={v.key}>
+                          {v.label}
+                        </option>
+                      ))}
+                    </select>
+                    <select
+                      value={definition.match_mode || 'contains'}
+                      onChange={(e) => setDefinition({ ...definition, match_mode: e.target.value })}
+                      className="text-xs rounded border border-stroke dark:border-gray-700 bg-white dark:bg-slate-900 px-2 py-1.5 text-black dark:text-white"
+                    >
+                      <option value="contains">Mengandung kata</option>
+                      <option value="equals">Sama persis</option>
+                    </select>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const rows = [
+                        ...(definition.rows || []),
+                        { match_values: '', match_mode: definition.match_mode || 'contains', result_expr: '0', outputs: Object.fromEntries(outputs.map((o) => [o.key, '0'])), label: '' },
+                      ];
+                      setDefinition({ ...definition, rows });
+                    }}
+                    className="flex items-center gap-1 px-2.5 py-1 text-xs font-bold rounded bg-emerald-600 text-white hover:bg-emerald-700"
+                  >
+                    <Plus className="h-3.5 w-3.5" /> Tambah Baris
+                  </button>
+                </div>
+
+                {/* Quick suggestion dropdown for category variable */}
+                {(() => {
+                  const varMeta = DEFAULT_BATCH_VARIABLES.find((v) => v.key === (definition.input_var || 'fabric_type'));
+                  return (
+                    <div className="space-y-2">
+                      {(definition.rows || []).map((row, idx) => {
+                        const isMatched = simResult.ok && simResult.matched_rule_index === idx;
+                        return (
+                          <div
+                            key={idx}
+                            className={`p-2.5 rounded-lg border flex flex-col gap-2 ${isMatched
+                              ? 'border-emerald-500 bg-emerald-50/70 dark:bg-emerald-950/30'
+                              : 'border-stroke dark:border-strokedark bg-white dark:bg-boxdark'
+                              }`}
+                          >
+                            <div className="flex flex-wrap items-center gap-2">
+                              {varMeta?.options && (
+                                <select
+                                  value=""
+                                  onChange={(e) => {
+                                    if (!e.target.value) return;
+                                    const rows = [...(definition.rows || [])];
+                                    const cur = (rows[idx].match_values || '').trim();
+                                    rows[idx] = {
+                                      ...rows[idx],
+                                      match_values: cur ? `${cur}, ${e.target.value}` : e.target.value,
+                                    };
+                                    setDefinition({ ...definition, rows });
+                                  }}
+                                  className="text-[11px] font-semibold rounded border border-emerald-300 dark:border-emerald-700 bg-emerald-50 dark:bg-emerald-950/40 px-2 py-1 text-emerald-800 dark:text-emerald-200"
+                                >
+                                  <option value="">+ Pilih {varMeta.label}...</option>
+                                  {varMeta.options.map((opt) => (
+                                    <option key={opt} value={opt}>
+                                      {varMeta.option_labels?.[opt] || opt}
+                                    </option>
+                                  ))}
+                                </select>
+                              )}
+                              <input
+                                type="text"
+                                value={row.match_values || ''}
+                                onChange={(e) => {
+                                  const rows = [...(definition.rows || [])];
+                                  rows[idx] = { ...rows[idx], match_values: e.target.value };
+                                  setDefinition({ ...definition, rows });
+                                }}
+                                placeholder="Kata kunci (pisahkan koma, mis. POLYESTER, PES)"
+                                className="flex-1 min-w-[160px] text-xs font-bold rounded border border-stroke dark:border-gray-700 bg-transparent px-2 py-1 text-black dark:text-white"
+                              />
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  const rows = (definition.rows || []).filter((_, i) => i !== idx);
+                                  setDefinition({ ...definition, rows });
+                                }}
+                                className="text-rose-500 hover:bg-rose-50 p-1 rounded"
+                              >
+                                <Trash2 className="h-3.5 w-3.5" />
+                              </button>
+                            </div>
+                            <div className="flex items-center gap-2">
+                              <span className="text-[10px] font-black text-indigo-700 dark:text-indigo-300 shrink-0">→ HASIL:</span>
+                              {renderResultInputs(
+                                row.result_expr ?? '',
+                                (v) => {
+                                  const rows = [...(definition.rows || [])];
+                                  rows[idx] = { ...rows[idx], result_expr: v };
+                                  setDefinition({ ...definition, rows });
+                                },
+                                row.outputs || {},
+                                (k, v) => {
+                                  const rows = [...(definition.rows || [])];
+                                  rows[idx] = { ...rows[idx], outputs: { ...(rows[idx].outputs || {}), [k]: v } };
+                                  setDefinition({ ...definition, rows });
+                                },
+                                true,
+                                { kind: 'table_row', rIdx: idx, label: `Hasil Lookup #${idx + 1}` }
+                              )}
+                            </div>
+                          </div>
+                        );
+                      })}
+                    </div>
+                  );
+                })()}
+
+                <div className="flex flex-col sm:flex-row sm:items-center gap-2 pt-2 border-t border-emerald-200 dark:border-emerald-800/60">
+                  <span className="text-[11px] font-bold text-gray-600 dark:text-gray-300 shrink-0">Lainnya:</span>
+                  {renderResultInputs(
+                    definition.default_expr ?? '',
+                    (v) => setDefinition({ ...definition, default_expr: v }),
+                    definition.default_outputs || {},
+                    (k, v) =>
+                      setDefinition({
+                        ...definition,
+                        default_outputs: { ...(definition.default_outputs || {}), [k]: v },
+                      }),
+                    true,
+                    { kind: 'table_default', label: 'Hasil Lainnya' }
+                  )}
+                </div>
+              </div>
+            )}
+
+            {/* RINGKASAN KALIMAT NATURAL */}
+            <div className="p-2.5 rounded-lg bg-gray-100/80 dark:bg-meta-4/50 border border-stroke dark:border-strokedark text-[11px] text-gray-700 dark:text-gray-200 flex items-start gap-2">
+              <Sparkles className="h-3.5 w-3.5 text-primary shrink-0 mt-0.5" />
+              <div>
+                <span className="font-bold">Ringkasan Aturan: </span>
+                <span>{humanSummary}</span>
+              </div>
+            </div>
+
+            {/* PENGIRIMAN CEPAT PER GRUP MESIN & MESIN */}
+            <div className="p-2.5 rounded-lg border border-stroke dark:border-strokedark space-y-2">
+              <div className="flex items-center justify-between">
+                <span className="text-xs font-bold text-black dark:text-white flex items-center gap-1.5">
+                  <Globe className="h-4 w-4 text-emerald-600" />
+                  Kirim Formula ke Grup / Mesin:
+                </span>
+                <label className="flex items-center gap-1.5 text-xs font-bold text-emerald-700 dark:text-emerald-400 cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={applyAllGroups}
+                    onChange={(e) => setApplyAllGroups(e.target.checked)}
+                    className="accent-emerald-600"
+                  />
+                  <span>Semua Mesin</span>
+                </label>
+              </div>
+              {!applyAllGroups && (
+                <div className="space-y-2.5">
+                  {dedupedMachineGroups.length > 0 && (
+                    <div className="space-y-1">
+                      <span className="text-[10px] font-bold uppercase tracking-wider text-indigo-600 dark:text-indigo-400">
+                        Pilih Grup Mesin ({selectedGroups.length} dipilih):
+                      </span>
+                      <div className="flex flex-wrap gap-1">
+                        {dedupedMachineGroups.map((g) => {
+                          const checked = selectedGroups.includes(g.group_name);
+                          const memberNos = (g.machines || []).map((m) => String(m.machine_no || '').toUpperCase());
+                          const selectedMembers = checked
+                            ? memberNos.length
+                            : memberNos.filter((no) => selectedMachines.includes(no)).length;
+                          const isPartial = !checked && selectedMembers > 0;
+                          return (
+                            <button
+                              key={g.group_name}
+                              type="button"
+                              onClick={() => toggleGroupSelection(g)}
+                              className={`px-2 py-0.5 rounded text-[10px] font-bold border transition ${checked
+                                ? 'bg-indigo-600 text-white border-indigo-600 shadow-xs'
+                                : isPartial
+                                  ? 'bg-indigo-50 dark:bg-indigo-950/40 text-indigo-700 dark:text-indigo-300 border-indigo-400 dark:border-indigo-600'
+                                  : 'bg-white dark:bg-slate-900 text-gray-600 dark:text-gray-300 border-stroke dark:border-gray-700 hover:border-indigo-500'
+                                }`}
+                              title={
+                                checked
+                                  ? `Grup ${g.group_name} terpilih (${g.machine_count} mesin)`
+                                  : isPartial
+                                    ? `${selectedMembers} dari ${g.machine_count} mesin terpilih`
+                                    : `Pilih semua mesin di ${g.group_name}`
+                              }
+                            >
+                              {checked ? '✓ ' : isPartial ? '◐ ' : '+ '}
+                              {g.group_name} ({isPartial ? `${selectedMembers}/${g.machine_count}` : g.machine_count})
+                            </button>
+                          );
+                        })}
+                      </div>
+                    </div>
+                  )}
+
+                  <div className="space-y-1.5">
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="text-[10px] font-bold uppercase tracking-wider text-gray-500">
+                        Pilih Mesin Spesifik ({selectedMachines.length} dipilih):
+                      </span>
+                      <input
+                        type="text"
+                        value={machineFilter}
+                        onChange={(e) => setMachineFilter(e.target.value)}
+                        placeholder="Cari mesin..."
+                        className="w-44 text-[11px] rounded border border-stroke dark:border-gray-700 bg-white dark:bg-slate-900 px-2 py-0.5 text-black dark:text-white outline-none focus:border-primary"
+                      />
+                    </div>
+                    <div className="flex flex-wrap gap-1 max-h-28 overflow-y-auto">
+                      {simMachineOptions
+                        .filter((m) =>
+                          !machineFilter.trim() ||
+                          String(m.no).toLowerCase().includes(machineFilter.trim().toLowerCase()) ||
+                          String(m.group_name || '').toLowerCase().includes(machineFilter.trim().toLowerCase())
+                        )
+                        .map((m) => {
+                          const isFromGroup = selectedGroups.includes(m.group_name);
+                          const checked = selectedMachines.includes(m.no) || isFromGroup;
+                          return (
+                            <button
+                              key={m.no}
+                              type="button"
+                              onClick={() => toggleMachineSelection(m.no, m.group_name)}
+                              className={`px-2 py-0.5 rounded text-[10px] font-mono font-bold border transition ${checked
+                                ? isFromGroup
+                                  ? 'bg-cyan-600 text-white border-indigo-400 ring-1 ring-indigo-300 dark:ring-indigo-700'
+                                  : 'bg-cyan-600 text-white border-cyan-600'
+                                : 'bg-white dark:bg-slate-900 text-gray-600 dark:text-gray-300 border-stroke dark:border-gray-700 hover:border-cyan-500'
+                                }`}
+                              title={m.label}
+                            >
+                              {checked ? '✓ ' : '+ '}
+                              {m.no}
+                            </button>
+                          );
+                        })}
+                    </div>
+                  </div>
+                </div>
+              )}
+            </div>
           </div>
 
           {/* RIGHT GRID: PILIH MESIN & PARAMETER MACHCONF (MUNCUL SAAT MODE MACHCONF AKTIF) */}
