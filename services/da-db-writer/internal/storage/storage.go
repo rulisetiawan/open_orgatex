@@ -104,13 +104,27 @@ type BatchCurvePayload struct {
 }
 
 type BatchInfoMeta struct {
-	ProgramCode  string `json:"program_code,omitempty"`
-	CustomerName string `json:"customer_name,omitempty"`
-	FabricType   string `json:"fabric_type,omitempty"`
-	OrderNo      string `json:"order_no,omitempty"`
-	ColorName    string `json:"color_name,omitempty"`
-	ProgramName  string `json:"program_name,omitempty"`
-	StartedAt    string `json:"started_at,omitempty"`
+	ProgramCode       string   `json:"program_code,omitempty"`
+	CustomerName      string   `json:"customer_name,omitempty"`
+	FabricType        string   `json:"fabric_type,omitempty"`
+	OrderNo           string   `json:"order_no,omitempty"`
+	ColorName         string   `json:"color_name,omitempty"`
+	ProgramName       string   `json:"program_name,omitempty"`
+	StartedAt         string   `json:"started_at,omitempty"`
+	WeightKg          *float64 `json:"weight_kg,omitempty"`
+	LengthM           *float64 `json:"length_m,omitempty"`
+	LiquorRatio       *float64 `json:"liquor_ratio,omitempty"`
+	WaterVolumeL      *float64 `json:"water_volume_l,omitempty"`
+	SpeedSetMpm       *float64 `json:"speed_set_mpm,omitempty"`
+	CycleTimeMin      *float64 `json:"cycle_time_min,omitempty"`
+	Nozzle            *float64 `json:"nozzle,omitempty"`
+	MainPumpSpeedPct  *float64 `json:"main_pump_speed_pct,omitempty"`
+	ResMoisturePct    *float64 `json:"res_moisture_pct,omitempty"`
+	SodaAdditionL     *float64 `json:"soda_addition_l,omitempty"`
+	SaltAdditionL     *float64 `json:"salt_addition_l,omitempty"`
+	DyestuffAdditionL *float64 `json:"dyestuff_addition_l,omitempty"`
+	WaterAdditionL    *float64 `json:"water_addition_l,omitempty"`
+	FabricWidthCm     *float64 `json:"fabric_width_cm,omitempty"`
 }
 
 type BatchSummaryMeta struct {
@@ -1624,10 +1638,16 @@ func (s *Storage) IngestBatchProgram(ctx context.Context, p BatchProgramPayload)
 	// Ensure parent production_batch and batch_process_run rows exist
 	s.ensureScadaBatchAndSnapshot(ctx, aid, bno, bref, p.ProgramNo)
 
-	// Persist BatchInfo metadata (customer, fabric, color, order_no) into pt_smm_scada.production_batch & pt_smm_jetflow.batch_headers
+	// Persist BatchInfo metadata (customer, fabric, color, order_no, weight, liquor, parameters) into pt_smm_scada.production_batch & pt_smm_jetflow.batch_headers
 	if p.BatchInfo != nil {
 		bi := p.BatchInfo
 		biBytes, _ := json.Marshal(bi)
+		valOrZero := func(v *float64) float64 {
+			if v == nil {
+				return 0
+			}
+			return *v
+		}
 		_, _ = s.scadaPool.Exec(ctx, `
 			UPDATE production_batch
 			SET customer_name = COALESCE(NULLIF($2, ''), customer_name),
@@ -1650,11 +1670,17 @@ func (s *Storage) IngestBatchProgram(ctx context.Context, p BatchProgramPayload)
 			    article = COALESCE(NULLIF($3, ''), article),
 			    color_name = COALESCE(NULLIF($4, ''), color_name),
 			    color_shade = COALESCE(NULLIF($4, ''), color_shade),
-			    recipe_name = COALESCE(NULLIF($5, ''), recipe_name)
+			    recipe_name = COALESCE(NULLIF($5, ''), recipe_name),
+			    fabric_weight_kg = CASE WHEN $7 > 0 THEN $7 ELSE fabric_weight_kg END,
+			    liquor_ratio = CASE WHEN $8 > 0 THEN $8 ELSE liquor_ratio END,
+			    total_water_l = CASE WHEN $9 > 0 THEN $9 ELSE total_water_l END,
+			    fabric_length = CASE WHEN $10 > 0 THEN $10 ELSE fabric_length END,
+			    parameters_json = COALESCE(NULLIF($11, ''), parameters_json)
 			WHERE (NULLIF($6, '') IS NOT NULL AND batch_ref_no = $6)
 			   OR batch_ref_no = $1
 			   OR batch_no = $1;
-		`, bno, bi.CustomerName, bi.FabricType, bi.ColorName, bi.ProgramName, bref)
+		`, bno, bi.CustomerName, bi.FabricType, bi.ColorName, bi.ProgramName, bref,
+			valOrZero(bi.WeightKg), valOrZero(bi.LiquorRatio), valOrZero(bi.WaterVolumeL), valOrZero(bi.LengthM), string(biBytes))
 	}
 
 	var progress float64
@@ -1698,8 +1724,11 @@ func (s *Storage) IngestBatchProgram(ctx context.Context, p BatchProgramPayload)
 	if strings.TrimSpace(p.ProgramName) != "" {
 		payloadObj["program_name"] = strings.TrimSpace(p.ProgramName)
 	}
-	if p.BatchInfo != nil && strings.TrimSpace(p.BatchInfo.ProgramCode) != "" {
-		payloadObj["program_code"] = strings.TrimSpace(p.BatchInfo.ProgramCode)
+	if p.BatchInfo != nil {
+		payloadObj["batch_info"] = p.BatchInfo
+		if strings.TrimSpace(p.BatchInfo.ProgramCode) != "" {
+			payloadObj["program_code"] = strings.TrimSpace(p.BatchInfo.ProgramCode)
+		}
 	}
 	if preservedIvCount > 0 {
 		payloadObj["intervention_count"] = preservedIvCount

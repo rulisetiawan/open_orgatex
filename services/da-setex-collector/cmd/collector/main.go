@@ -383,12 +383,19 @@ func runMachineCollector(ctx context.Context, mCfg config.PilotMachineConfig, gl
 							} else if role == "ALARM" {
 								role = "ALM"
 							}
-							tagsMap[tagName] = mqtt.TagMetric{
+							metric := mqtt.TagMetric{
 								Value:   calibrated,
 								Raw:     rawVal,
 								Unit:    mapping.Unit,
 								Role:    role,
 								Quality: 192,
+							}
+							tagsMap[tagName] = metric
+							if strings.HasSuffix(strings.ToUpper(tagName), ".DOSING_TANK_01.TEMPERATURE_PV") {
+								aliasTag := fmt.Sprintf("SMM.%s.ADDITION_TANK.TEMPERATURE_PV", mCfg.AssetID)
+								if _, exists := tagsMap[aliasTag]; !exists {
+									tagsMap[aliasTag] = metric
+								}
 							}
 						}
 					}
@@ -602,11 +609,14 @@ var allowedIWSuffixes = []string{
 	".SERVICE_TANK.TEMPERATURE_PV",
 	".DOSING_TANK_01.LEVEL_PV",
 	".DOSING_TANK_01.LEVEL_L_PV",
+	".DOSING_TANK_01.TEMPERATURE_PV",
 	".DOSING_TANK_02.LEVEL_PV",
 	".DOSING_TANK_02.LEVEL_L_PV",
+	".DOSING_TANK_02.TEMPERATURE_PV",
 	".ADDITION_TANK.LEVEL_PV",
 	".ADDITION_TANK.LEVEL_L_PV",
 	".ADDITION_TANK.TEMPERATURE_PV",
+	".MAIN_MOTOR.SPEED_PV",
 	".MAIN_TANK.CONDUCTIVITY_PV",
 	".WATER_INLET.FLOW_PV",
 	".WATER_INLET.COUNTER_PV",

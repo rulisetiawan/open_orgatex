@@ -32,31 +32,6 @@ def _get_host_lock(ip: str) -> threading.Lock:
             _FTP_HOST_LOCKS[ip] = threading.Lock()
         return _FTP_HOST_LOCKS[ip]
 
-ALARM_DEFINITIONS = {
-    0: "Alarm Normal / Cleared",
-    1: "E-Stop / Emergency Button Pressed",
-    2: "Main Circulation Pump Trip / Overload",
-    3: "Water Level Low / Dry Run Interlock",
-    4: "Temperature Deviation / Heating Timeout",
-    5: "Pressure Relief Safety Valve Tripped",
-    6: "Haspel Fabric Tangled / Seam Detector",
-    7: "Dosing Tank 1 Level Sensor Fault",
-    8: "Dosing Tank 2 Valve Position Error",
-    10: "Drain Valve Stuck Open",
-    12: "Lid Safety Interlock Open",
-    20: "Operator Confirmation Required",
-    99: "Controller Watchdog Communication Warning",
-    256: "Call-Off / Operator Intervention Request",
-    1548: "Level Error / Water Level Threshold Exceeded",
-    2060: "Temperature Ramp Rate Deviation Warning",
-    2572: "Circulation Differential Pressure Low",
-    3851: "Dye Kitchen Chemical Addition Incomplete",
-    4619: "Steam Flow Low / Heating Inefficiency",
-    5131: "Dosing Valve Limit Switch Timeout",
-    5643: "Drain Cycle Timeout / Filter Clogged",
-    5899: "Program Hold / Operator Pause"
-}
-
 class SetexFolderReader:
     """
     Pure read-only parser for SETEX 777 controller directory structure.

@@ -9,6 +9,7 @@ Directly decodes SETEX 777 binary files on-the-fly:
 import os
 import re
 import io
+import math
 import json
 import ftplib
 import struct
@@ -33,29 +34,10 @@ def _get_host_lock(ip: str) -> threading.Lock:
             _FTP_HOST_LOCKS[ip] = threading.Lock()
         return _FTP_HOST_LOCKS[ip]
 
+# Only code 0 ("no active alarm") is defined statically; real alarm texts come from
+# each machine's CONFTEXT (Cat_8_Grp_0 in conftext_aligned.json).
 ALARM_DEFINITIONS = {
     0: "Alarm Normal / Cleared",
-    1: "E-Stop / Emergency Button Pressed",
-    2: "Main Circulation Pump Trip / Overload",
-    3: "Water Level Low / Dry Run Interlock",
-    4: "Temperature Deviation / Heating Timeout",
-    5: "Pressure Relief Safety Valve Tripped",
-    6: "Haspel Fabric Tangled / Seam Detector",
-    7: "Dosing Tank 1 Level Sensor Fault",
-    8: "Dosing Tank 2 Valve Position Error",
-    10: "Drain Valve Stuck Open",
-    12: "Lid Safety Interlock Open",
-    20: "Operator Confirmation Required",
-    99: "Controller Watchdog Communication Warning",
-    256: "Call-Off / Operator Intervention Request",
-    1548: "Level Error / Water Level Threshold Exceeded",
-    2060: "Temperature Ramp Rate Deviation Warning",
-    2572: "Circulation Differential Pressure Low",
-    3851: "Dye Kitchen Chemical Addition Incomplete",
-    4619: "Steam Flow Low / Heating Inefficiency",
-    5131: "Dosing Valve Limit Switch Timeout",
-    5643: "Drain Cycle Timeout / Filter Clogged",
-    5899: "Program Hold / Operator Pause"
 }
 
 class SetexFolderReader:
@@ -1225,6 +1207,27 @@ class SetexFolderReader:
                 pname = _txt(raw, 94, 130)
                 if pname:
                     batch_info["program_name"] = pname
+            elif evt == 258 and len(raw) >= 86:
+                evt258_fields = (
+                    ("weight_kg", 10, 2),
+                    ("length_m", 14, 1),
+                    ("liquor_ratio", 18, 2),
+                    ("water_volume_l", 22, 1),
+                    ("speed_set_mpm", 34, 1),
+                    ("cycle_time_min", 50, 2),
+                    ("nozzle", 54, 1),
+                    ("main_pump_speed_pct", 58, 1),
+                    ("res_moisture_pct", 62, 1),
+                    ("soda_addition_l", 66, 1),
+                    ("salt_addition_l", 70, 1),
+                    ("dyestuff_addition_l", 74, 1),
+                    ("water_addition_l", 78, 1),
+                    ("fabric_width_cm", 82, 1),
+                )
+                for key, off, dec in evt258_fields:
+                    val = struct.unpack_from("<f", raw, off)[0]
+                    if math.isfinite(val) and -1e7 < val < 1e7:
+                        batch_info[key] = round(val, dec)
             elif evt == 261 and dt and len(raw) >= 24:
                 s_no = struct.unpack_from("<H", raw, 22)[0]
                 if 1 <= s_no <= 250:

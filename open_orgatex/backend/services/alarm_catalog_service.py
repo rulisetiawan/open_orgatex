@@ -31,56 +31,6 @@ SYSTEM_ALARM_FALLBACK: Dict[int, Dict[str, str]] = {
         "detail": "Tidak ada alarm aktif pada kontroler.",
         "severity": "INFO",
     },
-    20: {
-        "title": "Operator Confirmation Required",
-        "detail": "Menunggu konfirmasi operator pada HMI.",
-        "severity": "WARNING",
-    },
-    256: {
-        "title": "Call-Off / Operator Intervention Request",
-        "detail": "Permintaan call-off atau intervensi operator.",
-        "severity": "WARNING",
-    },
-    1548: {
-        "title": "Level Error / Water Level Threshold Exceeded",
-        "detail": "Batas level air terlampaui.",
-        "severity": "WARNING",
-    },
-    2060: {
-        "title": "Temperature Ramp Rate Deviation Warning",
-        "detail": "Deviasi laju pemanasan/pendinginan suhu.",
-        "severity": "WARNING",
-    },
-    2572: {
-        "title": "Circulation Differential Pressure Low",
-        "detail": "Tekanan diferensial sirkulasi rendah.",
-        "severity": "WARNING",
-    },
-    3851: {
-        "title": "Dye Kitchen Chemical Addition Incomplete",
-        "detail": "Penambahan bahan kimia dari dye kitchen belum selesai.",
-        "severity": "WARNING",
-    },
-    4619: {
-        "title": "Steam Flow Low / Heating Inefficiency",
-        "detail": "Aliran steam rendah / pemanasan tidak efisien.",
-        "severity": "WARNING",
-    },
-    5131: {
-        "title": "Dosing Valve Limit Switch Timeout",
-        "detail": "Timeout limit switch katup dosing.",
-        "severity": "WARNING",
-    },
-    5643: {
-        "title": "Drain Cycle Timeout / Filter Clogged",
-        "detail": "Timeout siklus drain atau filter tersumbat.",
-        "severity": "WARNING",
-    },
-    5899: {
-        "title": "Program Hold / Operator Pause",
-        "detail": "Program ditahan (hold/pause) oleh operator.",
-        "severity": "INFO",
-    },
 }
 
 _CRITICAL_KEYWORDS = (
