@@ -1,4 +1,5 @@
 import axios from 'axios';
+import { attachAxiosLoading, setupGlobalApiLoading } from './apiLoading';
 
 export const AUTH_TOKEN_KEY = 'orgatex_auth_token';
 
@@ -9,6 +10,9 @@ export const api = axios.create({
     'Content-Type': 'application/json',
   },
 });
+
+attachAxiosLoading(api);
+setupGlobalApiLoading();
 
 api.interceptors.request.use((config) => {
   try {

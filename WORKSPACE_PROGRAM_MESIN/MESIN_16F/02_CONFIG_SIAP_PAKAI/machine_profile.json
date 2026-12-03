@@ -1,6 +1,6 @@
 {
-  "machine_no": "DA02",
-  "folder_name": "MESIN_DA02",
+  "machine_no": "16F",
+  "folder_name": "MESIN_16F",
   "ip_address": "172.16.120.44",
   "has_custom_hmi_config": true,
   "has_typeconf": true,
@@ -38,7 +38,7 @@
     "TYPEFORM.CNF",
     "USERCONF.CNF"
   ],
-  "asset_id": "JF-LB-DONPRO",
+  "asset_id": "JF-LF-16",
   "controller_type": "SETEX SECOM 757 (Windows CE)",
   "awl_cpu_types": [
     "UNKNOWN"

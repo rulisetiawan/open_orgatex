@@ -4,8 +4,11 @@ import App from './App.jsx';
 import { ThemeProvider } from './context/ThemeContext.jsx';
 import { ToastProvider } from './context/ToastContext.jsx';
 import { AuthProvider } from './context/AuthContext.jsx';
+import { setupGlobalApiLoading } from './services/apiLoading.js';
 import './styles/motion.css';
 import './index.css';
+
+setupGlobalApiLoading();
 
 // Initialize theme immediately to prevent flashing
 try {

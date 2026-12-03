@@ -95,7 +95,7 @@ const Sidebar = ({ sidebarOpen, setSidebarOpen, desktopCollapsed = false, setDes
       groupTitle: 'PROGRAM',
       items: [
         // { name: 'Program Studio', path: '/programs', icon: FileCode },
-        { name: 'Program (DA02/03)', path: '/programs-matrix', icon: LayoutGrid },
+        { name: 'Program (16F/17F)', path: '/programs-matrix', icon: LayoutGrid },
         { name: 'Formula', path: '/formulas', icon: Calculator },
         { name: 'Menu Fungsi', path: '/functions', icon: FileCode },
       ]

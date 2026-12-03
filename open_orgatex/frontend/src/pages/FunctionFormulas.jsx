@@ -345,7 +345,7 @@ export default function FunctionFormulas() {
         <div className="space-y-4">
           <div className="p-3 rounded-xl border border-emerald-300/70 dark:border-emerald-800/60 bg-emerald-50/50 dark:bg-emerald-950/20 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
             <div className="text-xs text-emerald-900 dark:text-emerald-200">
-              <strong>Menu Fungsi Parameter:</strong> Fungsi di sini hanya menghitung & mengembalikan nilai tanpa me-replace parameter mesin secara langsung. Mapping ke parameter dilakukan secara manual di menu <strong>Program (DA02/03)</strong>.
+              <strong>Menu Fungsi Parameter:</strong> Fungsi di sini hanya menghitung & mengembalikan nilai tanpa me-replace parameter mesin secara langsung. Mapping ke parameter dilakukan secara manual di menu <strong>Program (16F/17F)</strong>.
             </div>
             <div className="relative w-full sm:w-64 shrink-0">
               <Search className="h-4 w-4 text-gray-400 absolute left-3 top-1/2 -translate-y-1/2" />

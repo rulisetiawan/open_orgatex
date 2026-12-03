@@ -34,8 +34,8 @@ import {
 } from '../utils/typeconfIcons';
 
 const FOCUS_MACHINES = [
-  { code: 'DA02', label: 'Mesin DA02 (SETEX)' },
-  { code: 'DA03', label: 'Mesin DA03 (SETEX)' }
+  { code: '16F', label: 'Mesin 16F (SETEX)' },
+  { code: '17F', label: 'Mesin 17F (SETEX)' }
 ];
 
 function createDefaultSteps() {
@@ -81,9 +81,9 @@ export default function ProgramMatrix() {
   const [showCreateChoiceModal, setShowCreateChoiceModal] = useState(false);
 
   // Machine & Program metadata
-  const [activeMachine, setActiveMachine] = useState('DA02');
+  const [activeMachine, setActiveMachine] = useState('16F');
   const [programNo, setProgramNo] = useState('901');
-  const [programName, setProgramName] = useState('PROGRAM BARU DA02');
+  const [programName, setProgramName] = useState('PROGRAM BARU 16F');
   const [steps, setSteps] = useState(createDefaultSteps);
 
   // Machine-specific TYPECONF state
@@ -142,7 +142,7 @@ export default function ProgramMatrix() {
 
   // Dirty tracking: program TIDAK disimpan otomatis, hanya lewat tombol Simpan.
   const snapshotOf = (no, name, st) => JSON.stringify({ no: String(no), name, steps: st });
-  const baselineRef = useRef(snapshotOf('901', 'PROGRAM BARU DA02', createDefaultSteps()));
+  const baselineRef = useRef(snapshotOf('901', 'PROGRAM BARU 16F', createDefaultSteps()));
   const [baseline, setBaseline] = useState(baselineRef.current);
   const isDirty = viewMode === 'GRID' && snapshotOf(programNo, programName, steps) !== baseline;
   const markSaved = () => setBaseline(snapshotOf(programNo, programName, steps));
@@ -157,7 +157,7 @@ export default function ProgramMatrix() {
     return () => window.removeEventListener('beforeunload', handler);
   }, [isDirty]);
 
-  // Fetch machine TYPECONF.CNF (DA02 / DA03)
+  // Fetch machine TYPECONF.CNF (16F / 17F)
   useEffect(() => {
     let cancelled = false;
     const loadConfig = async () => {
@@ -224,7 +224,7 @@ export default function ProgramMatrix() {
     fetchProgramList();
   }, [fetchProgramList]);
 
-  // Filtered programs for DA02/DA03
+  // Filtered programs for 16F/17F
   const filteredPrograms = useMemo(() => {
     const q = programSearch.trim().toLowerCase();
     return programList.filter((p) => {
@@ -845,7 +845,7 @@ export default function ProgramMatrix() {
   return (
     <div className="space-y-4">
       {/* ============================================================ */}
-      {/* VIEW MODE 1: TABLE LIST PROGRAM (DA02 & DA03)                */}
+      {/* VIEW MODE 1: TABLE LIST PROGRAM (16F & 17F)                  */}
       {/* ============================================================ */}
       {viewMode === 'LIST' && (
         <>
@@ -857,7 +857,7 @@ export default function ProgramMatrix() {
               </div>
               <div>
                 <h1 className="text-base font-extrabold text-black dark:text-white leading-tight">
-                  Daftar Program Mesin (DA02 & DA03)
+                  Daftar Program Mesin (16F & 17F)
                 </h1>
                 <p className="text-xs text-body dark:text-bodydark mt-0.5">
                   Pilih program untuk dibuka dalam tampilan <strong>Grid Matrix</strong> atau <strong>Editor Biasa</strong>.
@@ -1035,7 +1035,7 @@ export default function ProgramMatrix() {
                 <span>Daftar Program</span>
               </button>
 
-              {/* Machine Selector (DA02 / DA03 only) */}
+              {/* Machine Selector (16F / 17F only) */}
               <div className="flex items-center gap-1 bg-gray-100 dark:bg-meta-4/60 p-1 rounded-lg border border-stroke dark:border-strokedark">
                 <Cpu className="w-3.5 h-3.5 text-primary ml-1.5" />
                 {FOCUS_MACHINES.map((m) => (

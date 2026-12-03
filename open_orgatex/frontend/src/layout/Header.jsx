@@ -1,11 +1,13 @@
 import React, { useState, useEffect } from 'react';
-import { Menu, Sun, Moon, Clock, PanelLeftClose, PanelLeftOpen, LogOut } from 'lucide-react';
+import { Menu, Sun, Moon, Clock, PanelLeftClose, PanelLeftOpen, LogOut, Loader2 } from 'lucide-react';
 import { useTheme } from '../context/ThemeContext';
 import { useAuth } from '../context/AuthContext';
+import { useApiLoading } from '../components/UI/GlobalApiLoader';
 
 const Header = ({ sidebarOpen, setSidebarOpen, desktopCollapsed, setDesktopCollapsed, darkMode, setDarkMode }) => {
   const { theme, toggleTheme } = useTheme();
   const { user, logout } = useAuth();
+  const { isLoading: isApiLoading } = useApiLoading();
   const [clock, setClock] = useState('');
   const [isOnline, setIsOnline] = useState(() =>
     typeof navigator !== 'undefined' ? navigator.onLine : true
@@ -92,6 +94,18 @@ const Header = ({ sidebarOpen, setSidebarOpen, desktopCollapsed, setDesktopColla
             />
             <span className="text-xs font-semibold">{isOnline ? 'Online' : 'Offline'}</span>
           </div>
+
+          {/* Global API Loading Indicator */}
+          {isApiLoading && (
+            <div
+              role="status"
+              aria-live="polite"
+              className="flex items-center gap-1.5 px-2.5 py-1 rounded-full border border-primary/25 dark:border-secondary/30 bg-primary/10 dark:bg-secondary/15 text-primary dark:text-secondary"
+            >
+              <Loader2 className="h-3.5 w-3.5 animate-spin motion-reduce:animate-none" />
+              <span className="text-xs font-semibold">Memuat data...</span>
+            </div>
+          )}
         </div>
 
         {/* Center / Right: Shift, Clock, Dark/Light Mode, User Profile */}

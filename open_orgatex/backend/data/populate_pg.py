@@ -102,8 +102,8 @@ MACHINES_DATA = [
     # ==========================================
     # Bagian DONPRO (Controller SETEX 797CE)
     # ==========================================
-    {"no": "DA02", "ip": "169.254.150.140", "name": "DONPRO", "type": "SETEX 797CE (Windows CE)", "group": "Bagian DONPRO", "share_folder_path": "/Flashdisk/SC797CE", "capacity_kg": 600.0, "tanks_count": 3},
-    {"no": "DA03", "ip": "169.254.150.141", "name": "DONPRO", "type": "SETEX 797CE (Windows CE)", "group": "Bagian DONPRO", "share_folder_path": "/Flashdisk/SC797CE", "capacity_kg": 600.0, "tanks_count": 3},
+    {"no": "16F", "ip": "169.254.150.140", "name": "DONPRO", "type": "SETEX 797CE (Windows CE)", "group": "Bagian DONPRO", "share_folder_path": "/Flashdisk/SC797CE", "capacity_kg": 600.0, "tanks_count": 3},
+    {"no": "17F", "ip": "169.254.150.141", "name": "DONPRO", "type": "SETEX 797CE (Windows CE)", "group": "Bagian DONPRO", "share_folder_path": "/Flashdisk/SC797CE", "capacity_kg": 600.0, "tanks_count": 3},
 ]
 
 def run(db=None):

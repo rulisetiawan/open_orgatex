@@ -67,7 +67,7 @@
         "position": 2,
         "treatment_id": null,
         "treatment_number": "TR-SOAP",
-        "treatment_name": "Pencucian Sabun Panas 95\u00b0C (Hot Soaping)",
+        "treatment_name": "Pencucian Sabun Panas 95°C (Hot Soaping)",
         "parameters": {
           "temperature": 95.0,
           "gradient": 3.0,
@@ -130,7 +130,7 @@
           },
           {
             "step_no": 3,
-            "label": "Pemanasan Cepat ke 95\u00b0C",
+            "label": "Pemanasan Cepat ke 95°C",
             "functions": [
               {
                 "function_id": 141,
@@ -165,7 +165,7 @@
           },
           {
             "step_no": 4,
-            "label": "Tahan Sabun Suhu 95\u00b0C",
+            "label": "Tahan Sabun Suhu 95°C",
             "functions": [
               {
                 "function_id": 121,
@@ -207,7 +207,7 @@
         "position": 3,
         "treatment_id": null,
         "treatment_number": "TR-DYE-REACT",
-        "treatment_name": "Pencelupan Reaktif Katun 60\u00b0C (Reactive Dyeing)",
+        "treatment_name": "Pencelupan Reaktif Katun 60°C (Reactive Dyeing)",
         "parameters": {
           "temperature": 60.0,
           "gradient": 1.5,
@@ -320,7 +320,7 @@
           },
           {
             "step_no": 4,
-            "label": "Heating ke Suhu Fiksasi 60\u00b0C",
+            "label": "Heating ke Suhu Fiksasi 60°C",
             "functions": [
               {
                 "function_id": 141,
@@ -362,7 +362,7 @@
           },
           {
             "step_no": 6,
-            "label": "Tahan Fiksasi Suhu 60\u00b0C",
+            "label": "Tahan Fiksasi Suhu 60°C",
             "functions": [
               {
                 "function_id": 121,
@@ -382,7 +382,7 @@
           },
           {
             "step_no": 7,
-            "label": "Cooling ke 50\u00b0C",
+            "label": "Cooling ke 50°C",
             "functions": [
               {
                 "function_id": 144,
@@ -551,7 +551,7 @@
       },
       {
         "step_no": 6,
-        "label": "Pemanasan Cepat ke 95\u00b0C",
+        "label": "Pemanasan Cepat ke 95°C",
         "functions": [
           {
             "function_id": 141,
@@ -586,7 +586,7 @@
       },
       {
         "step_no": 7,
-        "label": "Tahan Sabun Suhu 95\u00b0C",
+        "label": "Tahan Sabun Suhu 95°C",
         "functions": [
           {
             "function_id": 121,
@@ -724,7 +724,7 @@
       },
       {
         "step_no": 12,
-        "label": "Heating ke Suhu Fiksasi 60\u00b0C",
+        "label": "Heating ke Suhu Fiksasi 60°C",
         "functions": [
           {
             "function_id": 141,
@@ -766,7 +766,7 @@
       },
       {
         "step_no": 14,
-        "label": "Tahan Fiksasi Suhu 60\u00b0C",
+        "label": "Tahan Fiksasi Suhu 60°C",
         "functions": [
           {
             "function_id": 121,
@@ -786,7 +786,7 @@
       },
       {
         "step_no": 15,
-        "label": "Cooling ke 50\u00b0C",
+        "label": "Cooling ke 50°C",
         "functions": [
           {
             "function_id": 144,
@@ -276762,10 +276762,10 @@
     "filename": "M_0178.PRG",
     "source": "FTP_HMI"
   },
-  "DA03:1504": {
+  "17F:1504": {
     "program_no": 1504,
-    "program_name": "RESEP MESIN DA03",
-    "machine_code": "DA03",
+    "program_name": "RESEP MESIN 17F",
+    "machine_code": "17F",
     "sub_programs": [
       {
         "position": 1,
@@ -277088,10 +277088,10 @@
       }
     ]
   },
-  "DA02:1505": {
+  "16F:1505": {
     "program_no": 1505,
-    "program_name": "RESEP MESIN DA02",
-    "machine_code": "DA02",
+    "program_name": "RESEP MESIN 16F",
+    "machine_code": "16F",
     "sub_programs": [
       {
         "position": 1,
@@ -277340,10 +277340,10 @@
       }
     ]
   },
-  "DA03:1506": {
+  "17F:1506": {
     "program_no": 1506,
-    "program_name": "RESEP MESIN DA03",
-    "machine_code": "DA03",
+    "program_name": "RESEP MESIN 17F",
+    "machine_code": "17F",
     "sub_programs": [
       {
         "position": 1,
@@ -277605,10 +277605,10 @@
       }
     ]
   },
-  "DA03:1": {
+  "17F:1": {
     "program_no": 1,
     "program_name": "TES BUAT DA RULI",
-    "machine_code": "DA03",
+    "machine_code": "17F",
     "sub_programs": [
       {
         "position": 1,
@@ -277930,10 +277930,10 @@
       }
     ]
   },
-  "DA02:901": {
+  "16F:901": {
     "program_no": 901,
-    "program_name": "PROGRAM BARU DA02",
-    "machine_code": "DA02",
+    "program_name": "PROGRAM BARU 16F",
+    "machine_code": "16F",
     "sub_programs": [],
     "steps": [
       {
@@ -278003,7 +278003,7 @@
       }
     ]
   },
-  "DA02:302": {
+  "16F:302": {
     "program_no": 302,
     "program_name": "VINYL SEDANG  F",
     "total_steps": 60,
@@ -281205,10 +281205,10 @@
         "summary_water_l": 0.0
       }
     ],
-    "machine_code": "DA02",
+    "machine_code": "16F",
     "filename": "M_0302.PRG"
   },
-  "DA02:304": {
+  "16F:304": {
     "program_no": 304,
     "program_name": "VINYL ONE BATCH F",
     "total_steps": 51,
@@ -283921,10 +283921,10 @@
         "summary_water_l": 0.0
       }
     ],
-    "machine_code": "DA02",
+    "machine_code": "16F",
     "filename": "M_0304.PRG"
   },
-  "DA03:302": {
+  "17F:302": {
     "program_no": 302,
     "program_name": "VINYL SEDANG  F",
     "total_steps": 60,
@@ -287126,10 +287126,10 @@
         "summary_water_l": 0.0
       }
     ],
-    "machine_code": "DA03",
+    "machine_code": "17F",
     "filename": "M_0302.PRG"
   },
-  "DA03:304": {
+  "17F:304": {
     "program_no": 304,
     "program_name": "VINYL ONE BATCH F",
     "total_steps": 51,
@@ -289842,7 +289842,7 @@
         "summary_water_l": 0.0
       }
     ],
-    "machine_code": "DA03",
+    "machine_code": "17F",
     "filename": "M_0304.PRG"
   }
 }

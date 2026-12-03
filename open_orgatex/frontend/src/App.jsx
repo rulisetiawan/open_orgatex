@@ -4,6 +4,7 @@ import DefaultLayout from './layout/DefaultLayout';
 import ErrorBoundary from './components/UI/ErrorBoundary';
 import NotFound from './components/UI/NotFound';
 import { useAuth } from './context/AuthContext';
+import GlobalApiLoader from './components/UI/GlobalApiLoader';
 import Login from './pages/Login';
 
 function lazyWithRetry(importer) {
@@ -94,6 +95,7 @@ function RequireAuth({ children }) {
 function App() {
   return (
     <Router>
+      <GlobalApiLoader />
       <Routes>
         <Route path="/login" element={<Login />} />
         <Route
