@@ -88,6 +88,8 @@ function App() {
               <Route path="/formulas/new" element={<FormulaEditorPage functionOnly={false} />} />
               <Route path="/formulas/:id/edit" element={<FormulaEditorPage functionOnly={false} />} />
               <Route path="/functions" element={<ValueFunctions />} />
+              <Route path="/functions/new" element={<FormulaEditorPage functionOnly={true} />} />
+              <Route path="/functions/:id/edit" element={<FormulaEditorPage functionOnly={true} />} />
               <Route path="/function-formulas" element={<FunctionFormulas />} />
               <Route path="/function-formulas/new" element={<FormulaEditorPage functionOnly={true} />} />
               <Route path="/function-formulas/:id/edit" element={<FormulaEditorPage functionOnly={true} />} />

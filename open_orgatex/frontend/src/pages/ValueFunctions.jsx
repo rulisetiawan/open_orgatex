@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useCallback, useMemo } from 'react';
+import { useNavigate } from 'react-router-dom';
 import {
   FileCode,
   Plus,
@@ -12,7 +13,6 @@ import {
 } from 'lucide-react';
 import api, { getApiErrorMessage } from '../services/api';
 import { useToast } from '../context/ToastContext';
-import FormulaEditorModal from '../components/Formulas/FormulaEditorModal';
 import { summarizeFormulaIndonesian } from '../utils/formulaEval';
 
 const TYPE_BADGE = {
@@ -29,16 +29,13 @@ export const isValueFunctionRecord = (f) => {
 };
 
 export default function ValueFunctions() {
+  const navigate = useNavigate();
   const { toast } = useToast();
   const [formulas, setFormulas] = useState([]);
   const [machineGroups, setMachineGroups] = useState([]);
   const [loading, setLoading] = useState(false);
   const [searchTerm, setSearchTerm] = useState('');
   const [filterGroup, setFilterGroup] = useState('ALL');
-
-  const [editorOpen, setEditorOpen] = useState(false);
-  const [editorInitial, setEditorInitial] = useState(null);
-  const [editorIsEdit, setEditorIsEdit] = useState(false);
 
   const fetchAll = useCallback(async () => {
     setLoading(true);
@@ -76,26 +73,28 @@ export default function ValueFunctions() {
   }, [formulas, searchTerm, filterGroup]);
 
   const handleCreateNew = () => {
-    setEditorInitial(null);
-    setEditorIsEdit(false);
-    setEditorOpen(true);
+    navigate('/functions/new', {
+      state: { isEdit: false, functionOnly: true, machineGroups, backPath: '/functions' },
+    });
   };
 
   const handleEdit = (f) => {
-    setEditorInitial(f);
-    setEditorIsEdit(true);
-    setEditorOpen(true);
+    navigate(`/functions/${f.id}/edit`, {
+      state: { initialFormula: f, isEdit: true, functionOnly: true, machineGroups, backPath: '/functions' },
+    });
   };
 
   const handleDuplicate = (f) => {
-    setEditorInitial({
-      ...f,
-      id: undefined,
-      code: '',
-      name: `${f.name} (Salinan)`,
+    navigate('/functions/new', {
+      state: {
+        initialFormula: { ...f, id: undefined, code: '', name: `${f.name} (Salinan)` },
+        isEdit: false,
+        isTemplateSeed: true,
+        functionOnly: true,
+        machineGroups,
+        backPath: '/functions',
+      },
     });
-    setEditorIsEdit(false);
-    setEditorOpen(true);
   };
 
   const handleDelete = async (f) => {
@@ -197,112 +196,131 @@ export default function ValueFunctions() {
           </button>
         </div>
       ) : (
-        <div className="grid grid-cols-1 md:grid-cols-2 gap-3.5">
-          {valueFunctions.map((f) => {
-            const tb = TYPE_BADGE[f.formula_type] || TYPE_BADGE.MATH;
-            return (
-              <div
-                key={f.id}
-                className={`rounded-xl border bg-white dark:bg-boxdark p-4 space-y-2.5 transition ${f.is_active
-                  ? 'border-stroke dark:border-strokedark hover:border-emerald-500/60'
-                  : 'border-stroke/50 dark:border-strokedark/50 opacity-60'
-                  }`}
-              >
-                <div className="flex items-start justify-between gap-2">
-                  <div className="min-w-0">
-                    <div className="flex items-center gap-1.5 flex-wrap">
-                      <span className="px-2 py-0.5 rounded text-[10px] font-mono font-bold bg-emerald-100 dark:bg-emerald-950/60 text-emerald-800 dark:text-emerald-200">
-                        {f.code}
-                      </span>
-                      <span className={`px-2 py-0.5 rounded-full text-[10px] font-bold ${tb.cls}`}>
-                        {tb.label}
-                      </span>
-                      {f.unit && (
-                        <span className="px-1.5 py-0.5 rounded text-[10px] font-mono font-bold bg-blue-50 dark:bg-blue-950/40 text-blue-700 dark:text-blue-300">
-                          {f.unit}
+        <div className="rounded-xl border border-stroke dark:border-strokedark bg-white dark:bg-boxdark overflow-hidden shadow-sm">
+          <div className="overflow-x-auto">
+            <table className="w-full text-left border-collapse">
+              <thead>
+                <tr className="border-b border-stroke dark:border-strokedark bg-gray-50/80 dark:bg-meta-4/40 text-[11px] font-bold uppercase tracking-wider text-gray-500 dark:text-gray-300">
+                  <th className="py-3 px-4">Kode</th>
+                  <th className="py-3 px-4">Nama Fungsi</th>
+                  <th className="py-3 px-4">Tipe</th>
+                  <th className="py-3 px-4">Ringkasan Rumus</th>
+                  <th className="py-3 px-4">Grup / Mesin</th>
+                  <th className="py-3 px-4 text-center">Status</th>
+                  <th className="py-3 px-4 text-right">Aksi</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-stroke/70 dark:divide-strokedark/70 text-xs">
+                {valueFunctions.map((f) => {
+                  const tb = TYPE_BADGE[f.formula_type] || TYPE_BADGE.MATH;
+                  return (
+                    <tr
+                      key={f.id}
+                      className={`hover:bg-gray-50/70 dark:hover:bg-meta-4/25 transition ${
+                        f.is_active ? '' : 'opacity-60'
+                      }`}
+                    >
+                      <td className="py-3 px-4 whitespace-nowrap">
+                        <div className="flex items-center gap-1.5">
+                          <span className="px-2 py-0.5 rounded text-[11px] font-mono font-bold bg-emerald-100 dark:bg-emerald-950/60 text-emerald-800 dark:text-emerald-200">
+                            {f.code}
+                          </span>
+                          {f.unit && (
+                            <span className="px-1.5 py-0.5 rounded text-[10px] font-mono font-bold bg-blue-50 dark:bg-blue-950/40 text-blue-700 dark:text-blue-300">
+                              {f.unit}
+                            </span>
+                          )}
+                        </div>
+                      </td>
+                      <td className="py-3 px-4">
+                        <div className="font-bold text-black dark:text-white">{f.name}</div>
+                        {f.description && (
+                          <div className="text-[11px] text-gray-500 truncate max-w-[220px]">{f.description}</div>
+                        )}
+                      </td>
+                      <td className="py-3 px-4 whitespace-nowrap">
+                        <span className={`px-2 py-0.5 rounded-full text-[10px] font-bold ${tb.cls}`}>
+                          {tb.label}
                         </span>
-                      )}
-                    </div>
-                    <h3 className="text-sm font-bold text-black dark:text-white mt-1.5 truncate">{f.name}</h3>
-                  </div>
-                  <div className="flex items-center gap-1 shrink-0">
-                    <button
-                      type="button"
-                      onClick={() => handleToggleActive(f)}
-                      className={`p-1.5 rounded-lg transition ${f.is_active ? 'text-emerald-600 hover:bg-emerald-50' : 'text-gray-400 hover:bg-gray-100'
-                        }`}
-                      title={f.is_active ? 'Aktif (klik untuk nonaktifkan)' : 'Nonaktif (klik untuk aktifkan)'}
-                    >
-                      {f.is_active ? <CheckCircle2 className="h-4 w-4" /> : <XCircle className="h-4 w-4" />}
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => handleEdit(f)}
-                      className="p-1.5 rounded-lg text-gray-600 dark:text-gray-300 hover:text-primary hover:bg-gray-100 dark:hover:bg-meta-4"
-                      title="Edit Fungsi"
-                    >
-                      <Edit3 className="h-4 w-4" />
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => handleDuplicate(f)}
-                      className="p-1.5 rounded-lg text-gray-600 dark:text-gray-300 hover:text-primary hover:bg-gray-100 dark:hover:bg-meta-4"
-                      title="Duplikat Fungsi"
-                    >
-                      <Copy className="h-4 w-4" />
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => handleDelete(f)}
-                      className="p-1.5 rounded-lg text-rose-500 hover:bg-rose-50 dark:hover:bg-rose-950/40"
-                      title="Hapus Fungsi"
-                    >
-                      <Trash2 className="h-4 w-4" />
-                    </button>
-                  </div>
-                </div>
-
-                <p className="text-[11px] text-gray-600 dark:text-gray-300 bg-gray-50 dark:bg-meta-4/30 rounded-lg px-2.5 py-1.5 border border-stroke/60 dark:border-strokedark">
-                  {summarizeFormulaIndonesian(f)}
-                </p>
-
-                <div className="flex flex-wrap items-center gap-1 text-[10px] text-gray-500">
-                  {f.apply_all_groups ? (
-                    <span className="px-1.5 py-0.5 rounded bg-emerald-50 dark:bg-emerald-950/40 text-emerald-700 dark:text-emerald-300 font-semibold">
-                      Semua Mesin
-                    </span>
-                  ) : (
-                    <>
-                      {(f.machine_groups || []).map((g) => (
-                        <span key={g} className="px-1.5 py-0.5 rounded bg-indigo-50 dark:bg-indigo-950/40 text-indigo-700 dark:text-indigo-300 font-semibold">
-                          {g}
-                        </span>
-                      ))}
-                      {(f.machine_nos || []).map((m) => (
-                        <span key={m} className="px-1.5 py-0.5 rounded bg-cyan-50 dark:bg-cyan-950/40 text-cyan-700 dark:text-cyan-300 font-mono font-semibold">
-                          {m}
-                        </span>
-                      ))}
-                    </>
-                  )}
-                </div>
-              </div>
-            );
-          })}
+                      </td>
+                      <td className="py-3 px-4 max-w-xs">
+                        <div className="text-[11px] font-mono text-gray-700 dark:text-gray-300 bg-gray-50 dark:bg-meta-4/30 rounded px-2 py-1 border border-stroke/60 dark:border-strokedark truncate" title={summarizeFormulaIndonesian(f)}>
+                          {summarizeFormulaIndonesian(f)}
+                        </div>
+                      </td>
+                      <td className="py-3 px-4">
+                        <div className="flex flex-wrap items-center gap-1 text-[10px]">
+                          {f.apply_all_groups ? (
+                            <span className="px-1.5 py-0.5 rounded bg-emerald-50 dark:bg-emerald-950/40 text-emerald-700 dark:text-emerald-300 font-semibold">
+                              Semua Mesin
+                            </span>
+                          ) : (
+                            <>
+                              {(f.machine_groups || []).map((g) => (
+                                <span key={g} className="px-1.5 py-0.5 rounded bg-indigo-50 dark:bg-indigo-950/40 text-indigo-700 dark:text-indigo-300 font-semibold">
+                                  {g}
+                                </span>
+                              ))}
+                              {(f.machine_nos || []).map((m) => (
+                                <span key={m} className="px-1.5 py-0.5 rounded bg-cyan-50 dark:bg-cyan-950/40 text-cyan-700 dark:text-cyan-300 font-mono font-semibold">
+                                  {m}
+                                </span>
+                              ))}
+                            </>
+                          )}
+                        </div>
+                      </td>
+                      <td className="py-3 px-4 text-center whitespace-nowrap">
+                        <button
+                          type="button"
+                          onClick={() => handleToggleActive(f)}
+                          className={`inline-flex items-center gap-1 px-2 py-1 rounded-full text-[10px] font-bold transition ${
+                            f.is_active
+                              ? 'bg-emerald-50 dark:bg-emerald-950/40 text-emerald-700 dark:text-emerald-300 hover:bg-emerald-100'
+                              : 'bg-gray-100 dark:bg-meta-4 text-gray-500 hover:bg-gray-200'
+                          }`}
+                          title={f.is_active ? 'Aktif (klik untuk nonaktifkan)' : 'Nonaktif (klik untuk aktifkan)'}
+                        >
+                          {f.is_active ? <CheckCircle2 className="h-3.5 w-3.5" /> : <XCircle className="h-3.5 w-3.5" />}
+                          <span>{f.is_active ? 'Aktif' : 'Nonaktif'}</span>
+                        </button>
+                      </td>
+                      <td className="py-3 px-4 text-right whitespace-nowrap">
+                        <div className="inline-flex items-center gap-1">
+                          <button
+                            type="button"
+                            onClick={() => handleEdit(f)}
+                            className="p-1.5 rounded-lg text-gray-600 dark:text-gray-300 hover:text-primary hover:bg-gray-100 dark:hover:bg-meta-4"
+                            title="Edit Fungsi"
+                          >
+                            <Edit3 className="h-4 w-4" />
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => handleDuplicate(f)}
+                            className="p-1.5 rounded-lg text-gray-600 dark:text-gray-300 hover:text-primary hover:bg-gray-100 dark:hover:bg-meta-4"
+                            title="Duplikat Fungsi"
+                          >
+                            <Copy className="h-4 w-4" />
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => handleDelete(f)}
+                            className="p-1.5 rounded-lg text-rose-500 hover:bg-rose-50 dark:hover:bg-rose-950/40"
+                            title="Hapus Fungsi"
+                          >
+                            <Trash2 className="h-4 w-4" />
+                          </button>
+                        </div>
+                      </td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          </div>
         </div>
       )}
-
-      {/* MODAL EDITOR KHUSUS FUNGSI (_VALUE) */}
-      <FormulaEditorModal
-        isOpen={editorOpen}
-        onClose={() => setEditorOpen(false)}
-        initialFormula={editorInitial}
-        isEdit={editorIsEdit}
-        isTemplateSeed={!editorIsEdit && Boolean(editorInitial)}
-        functionOnly={true}
-        machineGroups={machineGroups}
-        onSaved={fetchAll}
-      />
     </div>
   );
 }
