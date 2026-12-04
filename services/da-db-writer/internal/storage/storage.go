@@ -181,6 +181,7 @@ type BatchProgramPayload struct {
 	SetpointOverrides []OperatorEventItem `json:"setpoint_overrides,omitempty"`
 	BatchAlarms       []BatchAlarmMeta    `json:"batch_alarms,omitempty"`
 	BatchSummary      *BatchSummaryMeta   `json:"batch_summary,omitempty"`
+	HasPRLog          bool                `json:"has_pr_log,omitempty"`
 	InterventActive   int                 `json:"intervent_active"`
 	Program           json.RawMessage     `json:"program"`
 }
@@ -809,7 +810,7 @@ func (s *Storage) ensureScadaBatchAndSnapshot(ctx context.Context, assetID, batc
 		    updated_at = NOW()
 		WHERE asset_id = $1 AND run_status = 'RUNNING'
 		  AND batch_no <> $2
-		  AND (NULLIF($3, '') IS NULL OR COALESCE(batch_ref, '') <> $3);
+		  AND (NULLIF($3, '') IS NULL OR (COALESCE(batch_ref, '') <> $3 AND batch_no <> $3));
 	`, aid, bno, bref)
 
 	// 3. Upsert current batch_process_run for (asset_id, batch_no/batch_ref) — never revert COMPLETED back to RUNNING
@@ -827,7 +828,10 @@ func (s *Storage) ensureScadaBatchAndSnapshot(ctx context.Context, assetID, batc
 			    recipe_code = COALESCE(NULLIF($3, ''), recipe_code),
 			    source_updated_at = NOW(),
 			    updated_at = NOW()
-			WHERE asset_id = $1 AND (batch_no = $2 OR (NULLIF($5, '') IS NOT NULL AND batch_ref = $5))
+			WHERE asset_id = $1 AND (
+				batch_no = $2
+				OR (NULLIF($5, '') IS NOT NULL AND (batch_ref = $5 OR batch_no = $5))
+			)
 			RETURNING process_run_id
 		)
 		INSERT INTO batch_process_run
@@ -1109,6 +1113,46 @@ func toFloatVal(v interface{}) float64 {
 // mergeInterventionsIntoProgram embeds detected STATUS.ACT operator interventions directly into
 // program[].slots[].params[].interventions (and program[].step_interventions for step jumps).
 // Returns updated JSON, total intervention count across the program, and whether any new event was appended.
+func isSameOrRecentTS(tsA, tsB string, windowSec float64) bool {
+	if tsA == tsB {
+		return true
+	}
+	parseAny := func(s string) (time.Time, bool) {
+		s = strings.TrimSpace(s)
+		if s == "" {
+			return time.Time{}, false
+		}
+		if t, err := time.Parse(time.RFC3339, s); err == nil {
+			return t, true
+		}
+		if t, err := time.Parse("2006-01-02T15:04:05", s); err == nil {
+			return t, true
+		}
+		return time.Time{}, false
+	}
+	t1, ok1 := parseAny(tsA)
+	t2, ok2 := parseAny(tsB)
+	if !ok1 || !ok2 {
+		return false
+	}
+	return math.Abs(t1.Sub(t2).Seconds()) <= windowSec
+}
+
+func hasStepIntervention(existingList []interface{}, typ string, fromStep, toStep int, detectedAt string) bool {
+	for _, item := range existingList {
+		m, ok := item.(map[string]interface{})
+		if !ok {
+			continue
+		}
+		if m["type"] == typ && toIntVal(m["from_step"]) == fromStep && toIntVal(m["to_step"]) == toStep {
+			if isSameOrRecentTS(fmt.Sprint(m["detected_at"]), detectedAt, 120) {
+				return true
+			}
+		}
+	}
+	return false
+}
+
 func mergeInterventionsIntoProgram(programRaw json.RawMessage, events []ActInterventionEvent) (json.RawMessage, int, bool) {
 	if len(programRaw) == 0 || len(events) == 0 {
 		return programRaw, 0, false
@@ -1137,13 +1181,9 @@ func mergeInterventionsIntoProgram(programRaw json.RawMessage, events []ActInter
 		// Step-level intervention (jump / skip)
 		if ev.Type == "STEP_JUMP_BACK" || ev.Type == "STEP_SKIP_FORWARD" {
 			existingList, _ := targetStep["step_interventions"].([]interface{})
-			// Deduplicate against last step intervention
-			if len(existingList) > 0 {
-				if last, ok := existingList[len(existingList)-1].(map[string]interface{}); ok {
-					if last["type"] == ev.Type && toIntVal(last["from_step"]) == ev.FromStep && toIntVal(last["to_step"]) == ev.ToStep && last["detected_at"] == ev.DetectedAt {
-						continue
-					}
-				}
+			// Deduplicate against all recorded step interventions (exact match or within 120s window)
+			if hasStepIntervention(existingList, ev.Type, ev.FromStep, ev.ToStep, ev.DetectedAt) {
+				continue
 			}
 			entry := map[string]interface{}{
 				"type":        ev.Type,
@@ -1161,15 +1201,7 @@ func mergeInterventionsIntoProgram(programRaw json.RawMessage, events []ActInter
 				for _, destStep := range steps {
 					if toIntVal(destStep["no"]) == ev.ToStep {
 						destIv, _ := destStep["step_interventions"].([]interface{})
-						dupDest := false
-						if len(destIv) > 0 {
-							if last, ok := destIv[len(destIv)-1].(map[string]interface{}); ok {
-								if last["type"] == "STEP_REPEATED" && toIntVal(last["from_step"]) == ev.FromStep && last["detected_at"] == ev.DetectedAt {
-									dupDest = true
-								}
-							}
-						}
-						if !dupDest {
+						if !hasStepIntervention(destIv, "STEP_REPEATED", ev.FromStep, ev.ToStep, ev.DetectedAt) {
 							destStep["step_interventions"] = append(destIv, map[string]interface{}{
 								"type":        "STEP_REPEATED",
 								"detected_at": ev.DetectedAt,
@@ -1248,15 +1280,24 @@ func mergeInterventionsIntoProgram(programRaw json.RawMessage, events []ActInter
 		}
 
 		existingIv, _ := targetParam["interventions"].([]interface{})
-		// Deduplicate against last recorded intervention on this param
-		if len(existingIv) > 0 {
-			if last, ok := existingIv[len(existingIv)-1].(map[string]interface{}); ok {
-				if math.Abs(toFloatVal(last["after"])-ev.After) < 0.01 &&
-					math.Abs(toFloatVal(last["before"])-ev.Before) < 0.01 &&
-					toIntVal(last["alarm_code"]) == ev.AlarmCode {
-					continue
+		// Deduplicate against all recorded interventions (last item unconditionally, earlier items if same/recent timestamp)
+		isDupParam := false
+		for idx, item := range existingIv {
+			ivMap, ok := item.(map[string]interface{})
+			if !ok {
+				continue
+			}
+			if math.Abs(toFloatVal(ivMap["after"])-ev.After) < 0.01 &&
+				math.Abs(toFloatVal(ivMap["before"])-ev.Before) < 0.01 &&
+				toIntVal(ivMap["alarm_code"]) == ev.AlarmCode {
+				if idx == len(existingIv)-1 || isSameOrRecentTS(fmt.Sprint(ivMap["detected_at"]), ev.DetectedAt, 120) {
+					isDupParam = true
+					break
 				}
 			}
+		}
+		if isDupParam {
+			continue
 		}
 
 		entry := map[string]interface{}{
@@ -1755,14 +1796,32 @@ func (s *Storage) IngestBatchProgram(ctx context.Context, p BatchProgramPayload)
 		payloadObj["repeated_steps"] = repSteps
 		payloadObj["total_step_repeats"] = totalRep
 	}
-	if len(p.OperatorTimeline) > 0 {
-		payloadObj["operator_timeline"] = p.OperatorTimeline
-	}
-	if len(p.SetpointOverrides) > 0 {
-		payloadObj["setpoint_overrides"] = p.SetpointOverrides
-	}
-	if len(p.BatchAlarms) > 0 {
-		payloadObj["batch_alarms"] = p.BatchAlarms
+	if p.HasPRLog {
+		if p.OperatorTimeline != nil {
+			payloadObj["operator_timeline"] = p.OperatorTimeline
+		} else {
+			payloadObj["operator_timeline"] = []OperatorEventItem{}
+		}
+		if p.SetpointOverrides != nil {
+			payloadObj["setpoint_overrides"] = p.SetpointOverrides
+		} else {
+			payloadObj["setpoint_overrides"] = []OperatorEventItem{}
+		}
+		if p.BatchAlarms != nil {
+			payloadObj["batch_alarms"] = p.BatchAlarms
+		} else {
+			payloadObj["batch_alarms"] = []BatchAlarmMeta{}
+		}
+	} else {
+		if len(p.OperatorTimeline) > 0 {
+			payloadObj["operator_timeline"] = p.OperatorTimeline
+		}
+		if len(p.SetpointOverrides) > 0 {
+			payloadObj["setpoint_overrides"] = p.SetpointOverrides
+		}
+		if len(p.BatchAlarms) > 0 {
+			payloadObj["batch_alarms"] = p.BatchAlarms
+		}
 	}
 	if p.BatchSummary != nil {
 		payloadObj["batch_summary"] = p.BatchSummary
@@ -1773,15 +1832,38 @@ func (s *Storage) IngestBatchProgram(ctx context.Context, p BatchProgramPayload)
 		return err
 	}
 
+	var actualStartedAt *time.Time
+	if p.BatchInfo != nil && strings.TrimSpace(p.BatchInfo.StartedAt) != "" {
+		rawStart := strings.TrimSpace(p.BatchInfo.StartedAt)
+		loc, locErr := time.LoadLocation("Asia/Jakarta")
+		if locErr != nil {
+			loc = time.FixedZone("WIB", 7*3600)
+		}
+		for _, layout := range []string{time.RFC3339, "2006-01-02T15:04:05", "2006-01-02 15:04:05"} {
+			var parsed time.Time
+			var parseErr error
+			if layout == time.RFC3339 {
+				parsed, parseErr = time.Parse(layout, rawStart)
+			} else {
+				parsed, parseErr = time.ParseInLocation(layout, rawStart, loc)
+			}
+			if parseErr == nil && !parsed.IsZero() && parsed.Before(time.Now().Add(24*time.Hour)) {
+				actualStartedAt = &parsed
+				break
+			}
+		}
+	}
+
 	_, err = s.scadaPool.Exec(ctx, `
 		UPDATE batch_process_run
 		SET recipe_code = COALESCE(NULLIF($3, ''), recipe_code),
 		    progress_percent = ROUND($4::numeric, 2),
 		    payload_json = COALESCE(payload_json, '{}'::jsonb) || $5::jsonb,
+		    started_at = COALESCE($7, started_at),
 		    source_updated_at = NOW(),
 		    updated_at = NOW()
 		WHERE asset_id = $1 AND (batch_no = $2 OR (NULLIF($6, '') IS NOT NULL AND batch_ref = $6));
-	`, aid, bno, recipeCode, progress, payloadBytes, bref)
+	`, aid, bno, recipeCode, progress, payloadBytes, bref, actualStartedAt)
 	if err != nil {
 		return err
 	}

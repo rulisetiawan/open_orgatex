@@ -310,8 +310,6 @@ class SetexFolderReader:
                 if batch_no:
                     candidate_pr_paths.append(f"/Flashdisk/SC797CE/BATCH/{batch_no}/PR{batch_no}.LOG")
                     candidate_pr_paths.append(f"/Flashdisk/SC797CE/BATCH/PR{batch_no}.LOG")
-                candidate_pr_paths.append("/Flashdisk/SC797CE/BATCH/000001/PR000001.LOG")
-                candidate_pr_paths.append("/Flashdisk/SC797CE/BATCH/000006/PR000006.LOG")
             else:
                 if batch_no:
                     candidate_pr_paths.append(f"/Storage/sc777ce/BATCH/{batch_no}/PR{batch_no}.LOG")
@@ -1470,6 +1468,8 @@ class SetexFolderReader:
                 step_evt = (w3 >> 8) or curr_step
                 desc = SetexFolderReader.resolve_alarm_text(code_a, machine_no)
                 if state_a == 1:
+                    if code_a in open_alarms:
+                        continue
                     rec_a = {
                         "alarm_timestamp": dt.isoformat(),
                         "alarm_code": str(code_a),
@@ -1581,12 +1581,46 @@ class SetexFolderReader:
         elif last_intervent_ts and last_log_ts and (last_log_ts - last_intervent_ts).total_seconds() <= 300:
             intervent_active = 1
 
+        # Deduplicate timeline, alarms, and overrides before capping
+        dedup_timeline: List[Dict[str, Any]] = []
+        seen_tl = set()
+        for ev in operator_timeline:
+            k = (
+                ev.get("ts"),
+                ev.get("type"),
+                ev.get("step_no"),
+                ev.get("code"),
+                ev.get("func_id"),
+                ev.get("from_step"),
+                ev.get("to_step"),
+                ev.get("parameter_name"),
+            )
+            if k not in seen_tl:
+                seen_tl.add(k)
+                dedup_timeline.append(ev)
+
+        dedup_alarms: List[Dict[str, Any]] = []
+        seen_al = set()
+        for al in batch_alarms:
+            k = (al.get("alarm_timestamp"), str(al.get("alarm_code") or ""))
+            if k not in seen_al:
+                seen_al.add(k)
+                dedup_alarms.append(al)
+
+        dedup_overrides: List[Dict[str, Any]] = []
+        seen_ov = set()
+        for ov in setpoint_overrides:
+            k = (ov.get("ts"), ov.get("step_no"), ov.get("value_after"))
+            if k not in seen_ov:
+                seen_ov.add(k)
+                dedup_overrides.append(ov)
+
         batch_summary = {
             "total_wait_sec": total_wait_sec,
             "total_pauses": total_pauses,
             "total_jumps": total_jumps,
-            "total_alarms": len(batch_alarms),
-            "total_overrides": len(setpoint_overrides),
+            "total_alarms": len(dedup_alarms),
+            "total_overrides": len(dedup_overrides),
             "water_l": water_l,
             "steam_kg": steam_kg,
             "power_kwh": power_kwh,
@@ -1595,9 +1629,9 @@ class SetexFolderReader:
 
         out_res["batch_info"] = batch_info
         out_res["step_actuals"] = step_actuals
-        out_res["operator_timeline"] = operator_timeline[-200:]
-        out_res["batch_alarms"] = batch_alarms[-100:]
-        out_res["setpoint_overrides"] = setpoint_overrides[-50:]
+        out_res["operator_timeline"] = dedup_timeline[-200:]
+        out_res["batch_alarms"] = dedup_alarms[-100:]
+        out_res["setpoint_overrides"] = dedup_overrides[-50:]
         out_res["batch_summary"] = batch_summary
         out_res["intervent_active"] = intervent_active
         return out_res

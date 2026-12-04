@@ -1271,6 +1271,7 @@ def process_single_machine(m: Dict[str, Any]) -> Dict[str, Any]:
                     "setpoint_overrides": pr_meta.get("setpoint_overrides") or [],
                     "batch_alarms": pr_meta.get("batch_alarms") or [],
                     "batch_summary": pr_meta.get("batch_summary") or {},
+                    "has_pr_log": bool(bundle.get("batch_log_bytes") and pr_meta.get("batch_summary")),
                     "intervent_active": int(pr_meta.get("intervent_active") or 0),
                     "program": scada_steps,
                 }
@@ -1300,6 +1301,7 @@ def process_single_machine(m: Dict[str, Any]) -> Dict[str, Any]:
                 "setpoint_overrides": pr_meta.get("setpoint_overrides") or [],
                 "batch_alarms": pr_meta.get("batch_alarms") or [],
                 "batch_summary": pr_meta.get("batch_summary") or {},
+                "has_pr_log": bool(bundle.get("batch_log_bytes") and pr_meta.get("batch_summary")),
                 "intervent_active": int(pr_meta.get("intervent_active") or 0),
                 "program": scada_steps,
             }
