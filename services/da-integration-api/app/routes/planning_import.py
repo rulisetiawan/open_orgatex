@@ -31,12 +31,12 @@ class OrgaTexImportBatchItem(BaseModel):
                 "ColourDescript": "UNGU TUA",
                 "Color": 8388736,
                 "Redye": 0,
-                "Machine": "OTX-95",
+                "Machine": "F016",
                 "ProcedureNo": "REACTIVE COTTON 60C",
                 "Weight": 350.5,
                 "ImportState": 0,
                 "LiquorQuantity": 2103,
-                "Note1": "LOT-001A,LOT-001B",
+                "Note1": "PAB001,PAB002,PAB003",
                 "TypeOfProcedureNo": 1,
                 "ProcessType1": 1,
                 "ProcessType2": 1,
@@ -394,11 +394,13 @@ def process_batch_import(items: List[OrgaTexImportBatchItem], db: Session) -> Di
     "/api/v1/thirdparty/batches/import",
     status_code=status.HTTP_201_CREATED,
     dependencies=[Depends(verify_api_key)],
+    include_in_schema=False,
 )
 @router.post(
     "/api/BatchService/ImportBatches",
     status_code=status.HTTP_201_CREATED,
     dependencies=[Depends(verify_api_key)],
+    include_in_schema=False,
 )
 def import_batches(
     payload: Union[List[OrgaTexImportBatchItem], OrgaTexImportBatchItem] = Body(...),

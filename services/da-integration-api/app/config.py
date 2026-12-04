@@ -6,5 +6,5 @@ DATABASE_URL = os.getenv(
 )
 API_KEY = os.getenv("ORGATEX_API_KEY", "otx-sec-key-777")
 PORT = int(os.getenv("PORT", "8790"))
-SERVICE_NAME = os.getenv("SERVICE_NAME", "DA-TEX Integration API")
+SERVICE_NAME = os.getenv("SERVICE_NAME", "Export PPC to DA")
 SERVICE_VERSION = "1.0.0"

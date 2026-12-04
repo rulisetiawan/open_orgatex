@@ -19,9 +19,7 @@ app = FastAPI(
     title=SERVICE_NAME,
     version=SERVICE_VERSION,
     description=(
-        "Dedicated FastAPI microservice for third-party / cross-division integration "
-        "(Batch Planning Import, Machine OrgaTEX ID resolution, etc.).\n\n"
-        "Klik tombol **Authorize** di kanan atas dan masukkan `X-API-Key` sebelum mencoba endpoint `/api/...`."
+        "Kirim Batch dari PPC ke DA"
     ),
     docs_url="/docs",
     redoc_url="/redoc",
