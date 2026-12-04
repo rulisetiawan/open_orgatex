@@ -62,6 +62,10 @@ MAX_WORKERS = int(os.getenv("MAX_WORKERS", CFG["worker"].get("max_workers", 6)))
 SOCKET_TIMEOUT = float(os.getenv("SOCKET_TIMEOUT_SEC", CFG["worker"].get("socket_timeout_sec", 0.35)))
 AUTO_DISABLE_FTP_FAILURES = int(os.getenv("AUTO_DISABLE_FTP_FAILURES", CFG["worker"].get("auto_disable_ftp_failures", 20)))
 DB_URL = os.getenv("DATABASE_URL", CFG["database"].get("url", ""))
+SCADA_DB_URL = os.getenv(
+    "SCADA_DATABASE_URL",
+    re.sub(r"/pt_smm_jetflow(\?|$)", r"/pt_smm_scada\1", DB_URL) if DB_URL else "",
+)
 
 # Global State
 _running = True
@@ -1042,6 +1046,213 @@ def detect_act_interventions(
     return events
 
 
+def _inspect_last_known_batch_state(machine_no: str, asset_id: str, fallback_batch: str = "") -> Dict[str, Any]:
+    """
+    Checks last known machine/batch state in PostgreSQL when FTP is unreachable.
+    Returns whether there is an active batch and whether its last known step was Program End.
+    """
+    info: Dict[str, Any] = {
+        "batch_no": "",
+        "batch_ref": "",
+        "step_no": 0,
+        "machine_status": "",
+        "is_program_end": False,
+        "has_active_batch": False,
+    }
+    fb = (fallback_batch or "").strip()
+    if fb.upper() in ("", "000000", "UNKNOWN", "-"):
+        fb = ""
+
+    if DB_URL:
+        conn = None
+        try:
+            conn = psycopg2.connect(DB_URL, connect_timeout=3)
+            with conn.cursor() as cur:
+                cur.execute(
+                    "SELECT current_batch, current_step, status FROM machines WHERE UPPER(machine_no) = %s LIMIT 1;",
+                    (machine_no.upper(),),
+                )
+                row = cur.fetchone()
+                if row:
+                    cb = (row[0] or "").strip()
+                    if cb.upper() not in ("", "000000", "UNKNOWN", "-"):
+                        info["batch_no"] = cb
+                    info["step_no"] = int(row[1] or 0)
+                    info["machine_status"] = (row[2] or "").strip().upper()
+        except Exception as e:
+            logger.debug(f"[{machine_no}] _inspect_last_known_batch_state jetflow error: {e}")
+        finally:
+            if conn:
+                try:
+                    conn.close()
+                except Exception:
+                    pass
+
+    if not info["batch_no"] and fb:
+        info["batch_no"] = fb
+
+    if SCADA_DB_URL:
+        conn_s = None
+        try:
+            conn_s = psycopg2.connect(SCADA_DB_URL, connect_timeout=3)
+            with conn_s.cursor() as cur:
+                cur.execute(
+                    """
+                    SELECT batch_no, batch_ref, run_status, payload_json
+                    FROM batch_process_run
+                    WHERE asset_id = %s AND run_status IN ('RUNNING', 'INCOMPLETE')
+                    ORDER BY updated_at DESC
+                    LIMIT 1;
+                    """,
+                    (asset_id,),
+                )
+                run_row = cur.fetchone()
+                if run_row:
+                    info["has_active_batch"] = True
+                    info["batch_no"] = (run_row[0] or info["batch_no"] or "").strip()
+                    info["batch_ref"] = (run_row[1] or "").strip()
+                    payload = run_row[3] if isinstance(run_row[3], dict) else {}
+                    prog_steps = payload.get("program") or []
+                    total_steps = int(payload.get("total_steps") or len(prog_steps) or 0)
+                    curr_step = int(info["step_no"] or payload.get("current_step") or 0)
+                    if prog_steps and curr_step > 0:
+                        for st_item in prog_steps:
+                            if not isinstance(st_item, dict):
+                                continue
+                            s_num = int(st_item.get("step_no") or st_item.get("step") or 0)
+                            if s_num == curr_step:
+                                f_id = int(st_item.get("func_id") or st_item.get("function_code") or 0)
+                                f_name = str(st_item.get("func") or st_item.get("function_name") or "").lower()
+                                if f_id == 2 or "program end" in f_name:
+                                    info["is_program_end"] = True
+                                break
+                    if total_steps > 0 and curr_step >= total_steps and prog_steps:
+                        last_st = prog_steps[-1] if isinstance(prog_steps[-1], dict) else {}
+                        f_id = int(last_st.get("func_id") or last_st.get("function_code") or 0)
+                        f_name = str(last_st.get("func") or last_st.get("function_name") or "").lower()
+                        if f_id == 2 or "program end" in f_name:
+                            info["is_program_end"] = True
+
+                cur.execute(
+                    """
+                    SELECT tag_code, value_number
+                    FROM tag_latest
+                    WHERE asset_id = %s
+                      AND tag_code IN (%s, %s);
+                    """,
+                    (
+                        asset_id,
+                        f"SMM.{asset_id}.MACHINE.PROGRAM_END_ST",
+                        f"SMM.{asset_id}.MACHINE.ACTIVE_FUNCTION_CODE",
+                    ),
+                )
+                for tc, val in cur.fetchall():
+                    if tc.endswith("PROGRAM_END_ST") and val is not None and int(val) > 0:
+                        info["is_program_end"] = True
+                    elif tc.endswith("ACTIVE_FUNCTION_CODE") and val is not None and int(val) == 2:
+                        info["is_program_end"] = True
+        except Exception as e:
+            logger.debug(f"[{machine_no}] _inspect_last_known_batch_state scada error: {e}")
+        finally:
+            if conn_s:
+                try:
+                    conn_s.close()
+                except Exception:
+                    pass
+
+    if not info["has_active_batch"] and info["batch_no"] and info["machine_status"] in ("RUNNING", "PAUSED", "FTP_UNREACHABLE"):
+        info["has_active_batch"] = True
+
+    return info
+
+
+def _publish_ftp_fallback_status(
+    m_no: str,
+    asset_id: str,
+    fallback_batch: str,
+    ftp_failed: bool,
+    reason: str = "",
+) -> None:
+    """Publishes IDLE, COMPLETED, or FTP_UNREACHABLE status to EMQX when STATUS.ACT is unavailable."""
+    global _mqtt_client
+    if not _mqtt_client:
+        _mqtt_client = init_mqtt()
+    if not _mqtt_client:
+        return
+
+    topic_status = f"smm/jetflow/{asset_id}/status"
+    if not ftp_failed:
+        payload = {
+            "timestamp": datetime.now(timezone.utc).isoformat(),
+            "asset_id": asset_id,
+            "machine_id": m_no,
+            "connection_status": "ONLINE",
+            "machine_state": "IDLE",
+            "ftp_status": "IDLE",
+            "batch_no": "",
+            "batch_ref": "",
+            "step_no": 0,
+            "is_running": 0,
+            "is_paused": 0,
+            "is_program_end": 0,
+        }
+        _mqtt_client.publish(topic_status, json.dumps(payload), qos=1, retain=True)
+        return
+
+    state = _inspect_last_known_batch_state(m_no, asset_id, fallback_batch)
+    if not state["has_active_batch"]:
+        payload = {
+            "timestamp": datetime.now(timezone.utc).isoformat(),
+            "asset_id": asset_id,
+            "machine_id": m_no,
+            "connection_status": "OFFLINE",
+            "machine_state": "IDLE",
+            "ftp_status": "FAILED",
+            "batch_no": "",
+            "batch_ref": "",
+            "step_no": state["step_no"],
+            "is_running": 0,
+            "is_paused": 0,
+            "is_program_end": 0,
+            "error_detail": reason,
+        }
+    elif state["is_program_end"]:
+        payload = {
+            "timestamp": datetime.now(timezone.utc).isoformat(),
+            "asset_id": asset_id,
+            "machine_id": m_no,
+            "connection_status": "OFFLINE",
+            "machine_state": "IDLE",
+            "ftp_status": "FAILED",
+            "batch_completion_status": "COMPLETED",
+            "batch_no": state["batch_no"],
+            "batch_ref": state["batch_ref"],
+            "step_no": state["step_no"],
+            "is_running": 0,
+            "is_paused": 0,
+            "is_program_end": 1,
+            "error_detail": reason,
+        }
+    else:
+        payload = {
+            "timestamp": datetime.now(timezone.utc).isoformat(),
+            "asset_id": asset_id,
+            "machine_id": m_no,
+            "connection_status": "OFFLINE",
+            "machine_state": "FTP_UNREACHABLE",
+            "ftp_status": "FAILED",
+            "batch_completion_status": "INCOMPLETE",
+            "batch_no": state["batch_no"],
+            "batch_ref": state["batch_ref"],
+            "step_no": state["step_no"],
+            "is_running": 0,
+            "is_paused": 0,
+            "is_program_end": 0,
+            "error_detail": reason,
+        }
+    _mqtt_client.publish(topic_status, json.dumps(payload), qos=1, retain=True)
+
+
 def process_single_machine(m: Dict[str, Any]) -> Dict[str, Any]:
     """Worker task: connects to machine FTP, parses binary structures, publishes to EMQX."""
     m_no = m["machine_no"]
@@ -1052,6 +1263,8 @@ def process_single_machine(m: Dict[str, Any]) -> Dict[str, Any]:
     t0 = time.time()
 
     if not is_controller_online(ip, ftp_port):
+        err_msg = f"Port FTP {ftp_port} tidak merespons (offline atau timeout {SOCKET_TIMEOUT}s)."
+        _publish_ftp_fallback_status(m_no, asset_id, m.get("current_batch") or "", True, err_msg)
         return {
             "machine_no": m_no,
             "ip_address": ip,
@@ -1060,7 +1273,7 @@ def process_single_machine(m: Dict[str, Any]) -> Dict[str, Any]:
             "can_read_ftp": False,
             "ftp_status": "FAILED",
             "failure_category": "FTP_OFFLINE_OR_TIMEOUT",
-            "error_detail": f"Port FTP {ftp_port} tidak merespons (offline atau timeout {SOCKET_TIMEOUT}s).",
+            "error_detail": err_msg,
             "status_act_readable": False,
             "batch": "",
             "step": 0,
@@ -1079,6 +1292,8 @@ def process_single_machine(m: Dict[str, Any]) -> Dict[str, Any]:
             db_program_loader=lambda p_no, p_name, p_code: load_program_from_db(m_no, p_no, p_name, p_code),
         )
     except Exception as e:
+        err_msg = f"Error saat koneksi/baca FTP: {str(e).strip() or type(e).__name__}"
+        _publish_ftp_fallback_status(m_no, asset_id, m.get("current_batch") or "", True, err_msg)
         return {
             "machine_no": m_no,
             "ip_address": ip,
@@ -1087,7 +1302,7 @@ def process_single_machine(m: Dict[str, Any]) -> Dict[str, Any]:
             "can_read_ftp": False,
             "ftp_status": "FAILED",
             "failure_category": "FTP_ERROR",
-            "error_detail": f"Error saat koneksi/baca FTP: {str(e).strip() or type(e).__name__}",
+            "error_detail": err_msg,
             "status_act_readable": False,
             "batch": "",
             "step": 0,
@@ -1096,6 +1311,8 @@ def process_single_machine(m: Dict[str, Any]) -> Dict[str, Any]:
         }
 
     if not bundle:
+        err_msg = "Port FTP terbuka, tetapi gagal login atau tidak ada data yang terbaca dari kontroler."
+        _publish_ftp_fallback_status(m_no, asset_id, m.get("current_batch") or "", True, err_msg)
         return {
             "machine_no": m_no,
             "ip_address": ip,
@@ -1104,7 +1321,7 @@ def process_single_machine(m: Dict[str, Any]) -> Dict[str, Any]:
             "can_read_ftp": False,
             "ftp_status": "FAILED",
             "failure_category": "FTP_NO_DATA",
-            "error_detail": "Port FTP terbuka, tetapi gagal login atau tidak ada data yang terbaca dari kontroler.",
+            "error_detail": err_msg,
             "status_act_readable": False,
             "batch": "",
             "step": 0,
@@ -1148,10 +1365,13 @@ def process_single_machine(m: Dict[str, Any]) -> Dict[str, Any]:
         raw_cur = st.get("current_batch") or ""
         batch_ref = st.get("batch_ref") or ("" if raw_cur == "UNKNOWN" else raw_cur)
         batch_no = st.get("batch_no") or batch_ref
+        if not batch_no or batch_no == "000000":
+            m_state = "IDLE"
+        else:
+            m_state = st.get("status") or "RUNNING"
         step_no = st.get("current_step") or 1
         prog_no = st.get("prog_no") or "1"
         prog_name = st.get("program_name") or st.get("program_code") or ""
-        m_state = st.get("status") or "RUNNING"
         intervention_events = detect_act_interventions(m_no, st, act_alarm=act_alarm_parsed)
 
         # Publish lean Status + Machine Run-State indicators from STATUS.ACT to EMQX
@@ -1421,6 +1641,12 @@ def process_single_machine(m: Dict[str, Any]) -> Dict[str, Any]:
 
     is_idle = ftp_status == "IDLE"
     ftp_readable = has_status_act or is_idle
+
+    if not has_status_act:
+        if bundle_err:
+            _publish_ftp_fallback_status(m_no, asset_id, m.get("current_batch") or "", True, err_detail)
+        elif is_idle:
+            _publish_ftp_fallback_status(m_no, asset_id, m.get("current_batch") or "", False, err_detail)
 
     return {
         "machine_no": m_no,

@@ -75,10 +75,13 @@ type StatusPayload struct {
 	IsRunning          int                    `json:"is_running"`
 	IsPaused           int                    `json:"is_paused"`
 	IsProgramEnd       int                    `json:"is_program_end"`
-	RunModeCode        int                    `json:"run_mode_code"`
-	BlockState         int                    `json:"block_state"`
-	FunctionCode       int                    `json:"function_code"`
-	InterventionEvents []ActInterventionEvent `json:"intervention_events,omitempty"`
+	RunModeCode           int                    `json:"run_mode_code"`
+	BlockState            int                    `json:"block_state"`
+	FunctionCode          int                    `json:"function_code"`
+	FTPStatus             string                 `json:"ftp_status,omitempty"`
+	BatchCompletionStatus string                 `json:"batch_completion_status,omitempty"`
+	ErrorDetail           string                 `json:"error_detail,omitempty"`
+	InterventionEvents    []ActInterventionEvent `json:"intervention_events,omitempty"`
 }
 
 type CyclicPoint struct {
@@ -824,7 +827,7 @@ func (s *Storage) ensureScadaBatchAndSnapshot(ctx context.Context, assetID, batc
 			UPDATE batch_process_run
 			SET batch_no = $2,
 			    batch_ref = COALESCE(NULLIF($5, ''), batch_ref),
-			    run_status = CASE WHEN run_status = 'COMPLETED' THEN 'COMPLETED' ELSE 'RUNNING' END,
+			    run_status = CASE WHEN run_status IN ('COMPLETED', 'INCOMPLETE') THEN run_status ELSE 'RUNNING' END,
 			    recipe_code = COALESCE(NULLIF($3, ''), recipe_code),
 			    source_updated_at = NOW(),
 			    updated_at = NOW()
@@ -845,13 +848,15 @@ func (s *Storage) ensureScadaBatchAndSnapshot(ctx context.Context, assetID, batc
 		s.logger.Debug("Error upserting batch_process_run", "asset", aid, "batch", bno, "error", err)
 	}
 
-	// 4. Update asset_snapshot.batch_no & machine_state (keep 'idle' if batch is already COMPLETED)
+	// 4. Update asset_snapshot.batch_no & machine_state (keep 'idle' if COMPLETED, 'ftp_unreachable' if INCOMPLETE)
 	_, _ = s.scadaPool.Exec(ctx, `
 		UPDATE asset_snapshot
 		SET batch_no = $2,
 		    machine_state = CASE
 		        WHEN EXISTS (SELECT 1 FROM batch_process_run WHERE asset_id = $1 AND batch_no = $2 AND run_status = 'COMPLETED')
 		        THEN 'idle'
+		        WHEN EXISTS (SELECT 1 FROM batch_process_run WHERE asset_id = $1 AND batch_no = $2 AND run_status = 'INCOMPLETE')
+		        THEN 'ftp_unreachable'
 		        ELSE 'running'
 		    END,
 		    connected = TRUE,
@@ -906,6 +911,58 @@ func (s *Storage) markScadaBatchCompleted(ctx context.Context, assetID, batchNo,
 	`, bno)
 }
 
+func (s *Storage) markScadaBatchIncomplete(ctx context.Context, assetID, batchNo, batchRef, reason string) {
+	aid := strings.TrimSpace(assetID)
+	bno := strings.TrimSpace(batchNo)
+	bref := strings.TrimSpace(batchRef)
+	if aid == "" || bno == "" || bno == "000000" {
+		return
+	}
+
+	_, _ = s.scadaPool.Exec(ctx, `
+		UPDATE batch_process_run
+		SET run_status = 'INCOMPLETE',
+		    payload_json = COALESCE(payload_json, '{}'::jsonb) || jsonb_build_object('ftp_error', $4::text),
+		    source_updated_at = NOW(),
+		    updated_at = NOW()
+		WHERE asset_id = $1 AND (batch_no = $2 OR (NULLIF($3, '') IS NOT NULL AND batch_ref = $3))
+		  AND run_status = 'RUNNING';
+	`, aid, bno, bref, strings.TrimSpace(reason))
+
+	_, _ = s.scadaPool.Exec(ctx, `
+		UPDATE asset_snapshot
+		SET machine_state = 'ftp_unreachable',
+		    connected = FALSE,
+		    updated_at = NOW()
+		WHERE asset_id = $1;
+	`, aid)
+}
+
+func resolveStatusPair(p StatusPayload) (string, string) {
+	ms := strings.ToUpper(strings.TrimSpace(p.MachineState))
+	switch ms {
+	case "FTP_UNREACHABLE":
+		return "FTP_UNREACHABLE", "ftp_unreachable"
+	case "IDLE":
+		return "IDLE", "idle"
+	case "PAUSED":
+		return "PAUSED", "paused"
+	}
+	if p.IsProgramEnd > 0 {
+		return "IDLE", "idle"
+	}
+	if p.IsPaused > 0 {
+		return "PAUSED", "paused"
+	}
+	if strings.TrimSpace(p.BatchNo) == "" && p.IsRunning == 0 {
+		return "IDLE", "idle"
+	}
+	if p.ConnectionStatus == "ONLINE" {
+		return "RUNNING", "running"
+	}
+	return "", ""
+}
+
 // IngestStatus updates machine status across tables.
 func (s *Storage) IngestStatus(ctx context.Context, p StatusPayload) error {
 	now := p.Timestamp
@@ -928,14 +985,7 @@ func (s *Storage) IngestStatus(ctx context.Context, p StatusPayload) error {
 	_, _ = s.jetflowPool.Exec(ctx, queryLive, p.MachineID, p.AssetID, now, p.ConnectionStatus, p.BatchNo, p.StepNo, p.ProgramNo)
 
 	// Update machine current_batch, step & live status in machines table
-	machineStatus := ""
-	if p.IsProgramEnd > 0 {
-		machineStatus = "IDLE"
-	} else if p.IsPaused > 0 {
-		machineStatus = "PAUSED"
-	} else if p.ConnectionStatus == "ONLINE" {
-		machineStatus = "RUNNING"
-	}
+	machineStatus, scadaState := resolveStatusPair(p)
 	queryMachine := `
 		UPDATE machines
 		SET current_batch = COALESCE(NULLIF($1, ''), current_batch),
@@ -947,14 +997,35 @@ func (s *Storage) IngestStatus(ctx context.Context, p StatusPayload) error {
 	_, _ = s.jetflowPool.Exec(ctx, queryMachine, p.BatchNo, p.StepNo, now, machineStatus, p.MachineID)
 
 	// Auto-register new batch in batch_headers (pt_smm_jetflow) and SCADA tables (pt_smm_scada)
-	s.ensureBatchHeader(ctx, p.MachineID, p.BatchRef, p.BatchNo, p.ProgramNo)
-	if p.ConnectionStatus == "ONLINE" {
-		s.ensureScadaBatchAndSnapshot(ctx, p.AssetID, p.BatchNo, p.BatchRef, p.ProgramNo)
+	if strings.TrimSpace(p.BatchNo) != "" {
+		s.ensureBatchHeader(ctx, p.MachineID, p.BatchRef, p.BatchNo, p.ProgramNo)
+		if p.ConnectionStatus == "ONLINE" {
+			s.ensureScadaBatchAndSnapshot(ctx, p.AssetID, p.BatchNo, p.BatchRef, p.ProgramNo)
+		}
+	} else if scadaState == "idle" && p.AssetID != "" {
+		_, _ = s.scadaPool.Exec(ctx, `
+			UPDATE asset_snapshot
+			SET machine_state = 'idle',
+			    connected = $2,
+			    updated_at = NOW()
+			WHERE asset_id = $1;
+		`, strings.TrimSpace(p.AssetID), p.ConnectionStatus == "ONLINE")
 	}
 
-	// Mark batch COMPLETED immediately when STATUS.ACT reports Program End (0x0018=0x0600 or func_id=2)
-	if p.IsProgramEnd > 0 && p.AssetID != "" && p.BatchNo != "" {
+	// Mark batch COMPLETED immediately when STATUS.ACT reports Program End or FTP failed at Program End
+	if (p.IsProgramEnd > 0 || strings.EqualFold(p.BatchCompletionStatus, "COMPLETED")) && p.AssetID != "" && p.BatchNo != "" {
 		s.markScadaBatchCompleted(ctx, p.AssetID, p.BatchNo, p.BatchRef, now)
+	} else if strings.EqualFold(p.BatchCompletionStatus, "INCOMPLETE") && p.AssetID != "" && p.BatchNo != "" {
+		s.markScadaBatchIncomplete(ctx, p.AssetID, p.BatchNo, p.BatchRef, p.ErrorDetail)
+	} else if p.ConnectionStatus == "ONLINE" && (machineStatus == "RUNNING" || machineStatus == "PAUSED") && p.AssetID != "" && p.BatchNo != "" {
+		// Recover INCOMPLETE -> RUNNING if FTP connection returns and STATUS.ACT is readable again
+		_, _ = s.scadaPool.Exec(ctx, `
+			UPDATE batch_process_run
+			SET run_status = 'RUNNING',
+			    updated_at = NOW()
+			WHERE asset_id = $1 AND (batch_no = $2 OR (NULLIF($3, '') IS NOT NULL AND batch_ref = $3))
+			  AND run_status = 'INCOMPLETE';
+		`, strings.TrimSpace(p.AssetID), strings.TrimSpace(p.BatchNo), strings.TrimSpace(p.BatchRef))
 	}
 
 	// Update lightweight SCADA step & machine run-state tags from STATUS.ACT
@@ -1049,21 +1120,18 @@ func (s *Storage) upsertScadaRunStateTags(ctx context.Context, p StatusPayload, 
 	brLatest := s.scadaPool.SendBatch(ctx, batchLatest)
 	_ = brLatest.Close()
 
-	// Sync asset_snapshot.machine_state accurately from STATUS.ACT run state
-	if p.RunModeCode > 0 || p.BlockState > 0 {
-		mState := "running"
-		if p.IsProgramEnd > 0 {
-			mState = "idle"
-		} else if p.IsPaused > 0 {
-			mState = "paused"
+	// Sync asset_snapshot.machine_state accurately from STATUS.ACT / FTP fallback state
+	if p.RunModeCode > 0 || p.BlockState > 0 || p.MachineState != "" {
+		_, mState := resolveStatusPair(p)
+		if mState != "" {
+			_, _ = s.scadaPool.Exec(ctx, `
+				UPDATE asset_snapshot
+				SET machine_state = $2,
+				    connected = $3,
+				    updated_at = NOW()
+				WHERE asset_id = $1;
+			`, aid, mState, p.ConnectionStatus == "ONLINE")
 		}
-		_, _ = s.scadaPool.Exec(ctx, `
-			UPDATE asset_snapshot
-			SET machine_state = $2,
-			    connected = TRUE,
-			    updated_at = NOW()
-			WHERE asset_id = $1;
-		`, aid, mState)
 	}
 	_, _ = s.scadaPool.Exec(ctx, "SELECT sync_jetflow_asset_snapshot($1);", aid)
 }

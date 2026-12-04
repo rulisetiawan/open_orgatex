@@ -418,7 +418,9 @@ const Dashboard = () => {
                               ? 'bg-emerald-500 animate-pulse' 
                               : m.liveStatus === 'PAUSED'
                                 ? 'bg-amber-500'
-                                : 'bg-slate-300 dark:bg-slate-600'
+                                : m.liveStatus === 'FTP_UNREACHABLE'
+                                  ? 'bg-rose-500'
+                                  : 'bg-slate-300 dark:bg-slate-600'
                           }`} />
                           <div>
                             <span className="font-extrabold text-sm text-black dark:text-white tracking-wide">
@@ -439,12 +441,14 @@ const Dashboard = () => {
                               ? 'bg-emerald-500/15 text-emerald-600 dark:text-emerald-400 border border-emerald-500/30'
                               : m.liveStatus === 'PAUSED'
                                 ? 'bg-amber-500/15 text-amber-600 dark:text-amber-400 border border-amber-500/30'
-                                : m.liveStatus === 'ONLINE'
-                                  ? 'bg-sky-500/15 text-sky-600 dark:text-sky-400 border border-sky-500/30'
-                                  : 'bg-gray dark:bg-meta-4 text-body dark:text-bodydark border border-stroke/40 dark:border-strokedark'
+                                : m.liveStatus === 'FTP_UNREACHABLE'
+                                  ? 'bg-rose-500/15 text-rose-600 dark:text-rose-400 border border-rose-500/30'
+                                  : m.liveStatus === 'ONLINE'
+                                    ? 'bg-sky-500/15 text-sky-600 dark:text-sky-400 border border-sky-500/30'
+                                    : 'bg-gray dark:bg-meta-4 text-body dark:text-bodydark border border-stroke/40 dark:border-strokedark'
                           }`}>
                             {isRunning && <span className="w-1.5 h-1.5 rounded-full bg-emerald-500" />}
-                            {m.liveStatus}
+                            {m.liveStatus === 'FTP_UNREACHABLE' ? 'FTP Tidak Bisa Diakses' : m.liveStatus}
                           </span>
                           {m.hasAlarm && (
                             <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded text-[10px] font-bold bg-rose-500 text-white animate-pulse">
@@ -528,7 +532,7 @@ const Dashboard = () => {
                   <div className="flex items-center justify-between px-5 py-3.5 border-b border-stroke/60 dark:border-strokedark">
                     <div className="flex items-center gap-2.5">
                       <div className={`w-2.5 h-2.5 rounded-full ${
-                        isRunning ? 'bg-emerald-500 animate-pulse' : m.liveStatus === 'PAUSED' ? 'bg-amber-500' : 'bg-slate-400'
+                        isRunning ? 'bg-emerald-500 animate-pulse' : m.liveStatus === 'PAUSED' ? 'bg-amber-500' : m.liveStatus === 'FTP_UNREACHABLE' ? 'bg-rose-500' : 'bg-slate-400'
                       }`} />
                       <span className="font-extrabold text-base text-black dark:text-white tracking-wide">
                         Mesin {m.machine_no}
@@ -540,11 +544,13 @@ const Dashboard = () => {
                         ? 'bg-emerald-500/15 text-emerald-600 dark:text-emerald-400 border border-emerald-500/30' 
                         : m.liveStatus === 'PAUSED'
                           ? 'bg-amber-500/15 text-amber-600 dark:text-amber-400 border border-amber-500/30'
-                          : m.liveStatus === 'ONLINE'
-                            ? 'bg-sky-500/15 text-sky-600 dark:text-sky-400 border border-sky-500/30'
-                            : 'bg-gray dark:bg-meta-4 text-body dark:text-bodydark border border-stroke/40 dark:border-strokedark'
+                          : m.liveStatus === 'FTP_UNREACHABLE'
+                            ? 'bg-rose-500/15 text-rose-600 dark:text-rose-400 border border-rose-500/30'
+                            : m.liveStatus === 'ONLINE'
+                              ? 'bg-sky-500/15 text-sky-600 dark:text-sky-400 border border-sky-500/30'
+                              : 'bg-gray dark:bg-meta-4 text-body dark:text-bodydark border border-stroke/40 dark:border-strokedark'
                     }`}>
-                      {m.liveStatus}
+                      {m.liveStatus === 'FTP_UNREACHABLE' ? 'FTP Tidak Bisa Diakses' : m.liveStatus}
                     </span>
                   </div>
 
