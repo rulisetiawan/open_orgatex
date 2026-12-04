@@ -95,8 +95,11 @@ class AlarmCatalog:
     def __init__(self, machine_no: Optional[str] = None, conftext_path: Optional[str] = None):
         self.machine_no: Optional[str] = machine_no.strip().upper() if machine_no else None
         self.source_path: Optional[str] = None
+        self.typeconf_alarms_path: Optional[str] = None
         self.source_label: str = "fallback"
-        self._entries: Dict[int, Dict[str, str]] = {}
+        self._entries: Dict[int, Dict[str, Any]] = {}
+        self._stop_reason_buttons: List[Dict[str, Any]] = []
+        self._operator_messages: Dict[int, Dict[str, Any]] = {}
         self._load(conftext_path=conftext_path)
 
     @classmethod
@@ -132,59 +135,116 @@ class AlarmCatalog:
                 return path
         return None
 
+    def _resolve_typeconf_alarms_path(self) -> Optional[str]:
+        if not self.machine_no:
+            return None
+        folder = _normalize_machine_folder(self.machine_no)
+        candidates = [
+            os.path.join(WORKSPACE_BASE, folder, "02_CONFIG_SIAP_PAKAI", "typeconf_alarms.json"),
+            os.path.join(BACKEND_DATA_DIR, "machine_configs", folder, "decoded", "typeconf_alarms.json"),
+        ]
+        for path in candidates:
+            if path and os.path.isfile(path):
+                return path
+        return None
+
     def _load(self, conftext_path: Optional[str] = None) -> None:
         resolved = self._resolve_conftext_path(explicit_path=conftext_path)
         self._entries = {}
-        if not resolved:
-            logger.warning("conftext_aligned.json tidak ditemukan; menggunakan SYSTEM_ALARM_FALLBACK.")
-            return
+        self._stop_reason_buttons = []
+        self._operator_messages = {}
 
-        try:
-            with open(resolved, "r", encoding="utf-8") as f:
-                data = json.load(f)
-        except Exception as e:
-            logger.error(f"Gagal membaca {resolved}: {e}")
-            return
-
-        cat8 = data.get("Cat_8_Grp_0", [])
-        grouped: Dict[int, Dict[int, Dict[str, str]]] = {}
-        for row in cat8:
-            item_no = row.get("item")
-            rec_type = row.get("type", 0)
-            if item_no is None:
-                continue
+        if resolved:
             try:
-                code = int(item_no)
-            except (TypeError, ValueError):
-                continue
-            grouped.setdefault(code, {})[int(rec_type)] = {
-                "en": _clean_conftext_str(row.get("en")),
-                "de": _clean_conftext_str(row.get("de")),
-            }
+                with open(resolved, "r", encoding="utf-8") as f:
+                    data = json.load(f)
+            except Exception as e:
+                logger.error(f"Gagal membaca {resolved}: {e}")
+                data = {}
 
-        for code, types_map in grouped.items():
-            title_en = types_map.get(0, {}).get("en", "")
-            title_de = types_map.get(0, {}).get("de", "")
-            line1_en = types_map.get(3, {}).get("en", "")
-            line2_en = types_map.get(4, {}).get("en", "")
-            line1_de = types_map.get(3, {}).get("de", "")
-            line2_de = types_map.get(4, {}).get("de", "")
+            cat8 = data.get("Cat_8_Grp_0", [])
+            grouped: Dict[int, Dict[int, Dict[str, str]]] = {}
+            for row in cat8:
+                item_no = row.get("item")
+                rec_type = row.get("type", 0)
+                if item_no is None:
+                    continue
+                try:
+                    code = int(item_no)
+                except (TypeError, ValueError):
+                    continue
+                grouped.setdefault(code, {})[int(rec_type)] = {
+                    "en": _clean_conftext_str(row.get("en")),
+                    "de": _clean_conftext_str(row.get("de")),
+                }
 
-            detail_en = " ".join(p for p in (line1_en, line2_en) if p).strip()
-            detail_de = " ".join(p for p in (line1_de, line2_de) if p).strip()
+            for code, types_map in grouped.items():
+                title_en = types_map.get(0, {}).get("en", "")
+                title_de = types_map.get(0, {}).get("de", "")
+                line1_en = types_map.get(3, {}).get("en", "")
+                line2_en = types_map.get(4, {}).get("en", "")
+                line1_de = types_map.get(3, {}).get("de", "")
+                line2_de = types_map.get(4, {}).get("de", "")
 
-            self._entries[code] = {
-                "title_en": title_en,
-                "detail_en": detail_en,
-                "title_de": title_de,
-                "detail_de": detail_de,
-            }
+                detail_en = " ".join(p for p in (line1_en, line2_en) if p).strip()
+                detail_de = " ".join(p for p in (line1_de, line2_de) if p).strip()
 
-        self.source_path = resolved
-        if self.machine_no and _normalize_machine_folder(self.machine_no) in resolved:
-            self.source_label = f"{_normalize_machine_folder(self.machine_no)}/conftext_aligned.json (Cat_8_Grp_0)"
-        else:
-            self.source_label = "baseline/conftext_aligned.json (Cat_8_Grp_0)"
+                self._entries[code] = {
+                    "title_en": title_en,
+                    "detail_en": detail_en,
+                    "title_de": title_de,
+                    "detail_de": detail_de,
+                    "category": "SYSTEM_ALARM",
+                    "is_stop_reason": (500 <= code <= 599),
+                    "entry_source": "CONFTEXT.CNF (Cat_8_Grp_0)",
+                }
+
+            self.source_path = resolved
+            if self.machine_no and _normalize_machine_folder(self.machine_no) in resolved:
+                self.source_label = f"{_normalize_machine_folder(self.machine_no)}/conftext_aligned.json (Cat_8_Grp_0)"
+            else:
+                self.source_label = "baseline/conftext_aligned.json (Cat_8_Grp_0)"
+
+        # Overlay machine-specific TYPECONF alarms (Cat 8: PLC alarms 1..499 & Stop Reasons 500..599, Cat 93, Cat 13)
+        tc_path = self._resolve_typeconf_alarms_path()
+        if tc_path:
+            try:
+                with open(tc_path, "r", encoding="utf-8") as f:
+                    tc_data = json.load(f)
+                self.typeconf_alarms_path = tc_path
+                self._stop_reason_buttons = list(tc_data.get("stop_reason_buttons") or [])
+                for k, v in (tc_data.get("operator_messages") or {}).items():
+                    try:
+                        self._operator_messages[int(k)] = v
+                    except (TypeError, ValueError):
+                        pass
+                tc_src = f"{_normalize_machine_folder(self.machine_no)}/typeconf_alarms.json (Cat_8_Grp_0)" if self.machine_no else "typeconf_alarms.json"
+                for k, a in (tc_data.get("alarms") or {}).items():
+                    try:
+                        code = int(a.get("alarm_code", k))
+                    except (TypeError, ValueError):
+                        continue
+                    t_en = _clean_conftext_str(a.get("title"))
+                    d_en = _clean_conftext_str(a.get("detail"))
+                    t_loc = _clean_conftext_str(a.get("title_local"))
+                    d_loc = _clean_conftext_str(a.get("detail_local"))
+                    if not (t_en or t_loc):
+                        continue
+                    self._entries[code] = {
+                        "title_en": t_en or t_loc,
+                        "detail_en": d_en or d_loc,
+                        "title_de": t_loc or t_en,
+                        "detail_de": d_loc or d_en,
+                        "category": a.get("category") or ("STOP_REASON" if (500 <= code <= 599) else "PLC_ALARM"),
+                        "is_stop_reason": bool(a.get("is_stop_reason") or (500 <= code <= 599)),
+                        "entry_source": tc_src,
+                    }
+                self.source_label = f"{tc_src} + {self.source_label}"
+            except Exception as e:
+                logger.error(f"Gagal membaca {tc_path}: {e}")
+
+        if not self._entries:
+            logger.warning("Tidak ada kamus alarm (typeconf_alarms/conftext_aligned); menggunakan SYSTEM_ALARM_FALLBACK.")
 
     def explain(self, alarm_code: Union[int, str], lang: str = "en") -> Dict[str, Any]:
         """
@@ -233,6 +293,10 @@ class AlarmCatalog:
             else:
                 full_text = title_primary or f"Alarm Code #{code_int}"
 
+            is_stop = bool(entry.get("is_stop_reason") or (500 <= code_int <= 599))
+            category = entry.get("category") or ("STOP_REASON" if is_stop else "ALARM")
+            severity = "INFO" if is_stop else _infer_severity(code_int, f"{title_primary} {detail_primary}")
+
             return {
                 "alarm_code": code_int,
                 "found": True,
@@ -244,8 +308,10 @@ class AlarmCatalog:
                 "detail_en": entry.get("detail_en", ""),
                 "title_de": entry.get("title_de", ""),
                 "detail_de": entry.get("detail_de", ""),
-                "severity": _infer_severity(code_int, f"{title_primary} {detail_primary}"),
-                "source": self.source_label,
+                "category": category,
+                "is_stop_reason": is_stop,
+                "severity": severity,
+                "source": entry.get("entry_source") or self.source_label,
             }
 
         sys_entry = SYSTEM_ALARM_FALLBACK.get(code_int)
@@ -290,8 +356,25 @@ class AlarmCatalog:
         return info["title"]
 
     def list_all(self, lang: str = "en") -> List[Dict[str, Any]]:
-        """Mengembalikan seluruh daftar definisi alarm dari Cat_8_Grp_0 terurut berdasarkan kode."""
+        """Mengembalikan seluruh daftar definisi alarm terurut berdasarkan kode."""
         return [self.explain(code, lang=lang) for code in sorted(self._entries.keys())]
+
+    def get_stop_reasons(self, lang: str = "en") -> Dict[str, Any]:
+        """Mengembalikan tombol Stop Reasons (Cat 93) dan seluruh kode Stop Reason (Cat 8: 500..599)."""
+        stop_alarms = [
+            self.explain(code, lang=lang)
+            for code in sorted(self._entries.keys())
+            if self._entries[code].get("is_stop_reason") or (500 <= code <= 599)
+        ]
+        return {
+            "machine_no": self.machine_no,
+            "buttons": list(self._stop_reason_buttons),
+            "stop_reasons": stop_alarms,
+        }
+
+    def get_operator_messages(self) -> Dict[int, Dict[str, Any]]:
+        """Mengembalikan daftar pesan operator (Cat 13) dari TYPECONF.CNF."""
+        return dict(self._operator_messages)
 
 
 def explain_alarm(

@@ -128,6 +128,7 @@ class SetexFolderReader:
             "status_bytes": None,
             "alarm_bytes": None,
             "alarms_log_bytes": None,
+            "events_log_bytes": None,
             "batch_log_bytes": None,
             "prg_bytes": None,
             "db_program": None,
@@ -255,6 +256,16 @@ class SetexFolderReader:
                 lg_data = bio_log.getvalue()
                 if lg_data:
                     result["alarms_log_bytes"] = lg_data
+            except Exception:
+                pass
+
+            # RETR EVENTS.LOG
+            bio_ev = io.BytesIO()
+            try:
+                ftp.retrbinary("RETR EVENTS.LOG", bio_ev.write)
+                ev_data = bio_ev.getvalue()
+                if ev_data:
+                    result["events_log_bytes"] = ev_data
             except Exception:
                 pass
 
@@ -913,6 +924,172 @@ class SetexFolderReader:
             for r in results:
                 if r["timestamp"] not in seen:
                     seen.add(r["timestamp"])
+                    unique.append(r)
+                    if len(unique) >= limit:
+                        break
+            return unique
+        except Exception:
+            return []
+
+    @staticmethod
+    def read_events_log(folder_path: str = "", ip: Optional[str] = None, ftp_port: int = 21, limit: int = 100, raw_bytes: Optional[bytes] = None, machine_no: Optional[str] = None) -> List[Dict[str, Any]]:
+        """Parses Btrieve EVENTS.LOG (Alarms, Intervent, Operator Call Functions) from raw bytes, FTP, or local folder."""
+        data = raw_bytes
+        if not data and ip:
+            is_797 = (ip.strip() in ("192.168.1.95", "172.16.120.101", "172.16.120.102", "172.16.120.103", "172.16.120.104", "172.16.120.105", "172.16.120.106", "172.16.120.107", "172.16.120.108", "172.16.120.109", "172.16.120.110", "172.16.120.111", "172.16.120.112", "172.16.120.151", "172.16.120.152", "172.16.120.153", "172.16.120.154", "172.16.130.103"))
+            flashdisk_logs = [
+                "/Flashdisk/SC797CE/STATUS/EVENTS.LOG",
+                "/Flashdisk/sc797ce/STATUS/EVENTS.LOG",
+                "/Flashdisk/STATUS/EVENTS.LOG",
+                "STATUS/EVENTS.LOG",
+                "EVENTS.LOG"
+            ]
+            storage_logs = [
+                "/Storage/sc777ce/STATUS/EVENTS.LOG",
+                "/Storage/SC777CE/STATUS/EVENTS.LOG",
+                "Storage/sc777ce/STATUS/EVENTS.LOG",
+                "STATUS/EVENTS.LOG",
+                "EVENTS.LOG"
+            ]
+            log_paths = (flashdisk_logs + storage_logs) if is_797 else (storage_logs + flashdisk_logs)
+            for fp in log_paths:
+                data = SetexFolderReader.read_file_from_ftp(ip, ftp_port, fp)
+                if data:
+                    break
+
+        if not data and folder_path:
+            candidates = [
+                os.path.join(folder_path, "EVENTS.LOG"),
+                os.path.join(folder_path, "STATUS", "EVENTS.LOG")
+            ]
+            log_file = next((f for f in candidates if os.path.exists(f)), None)
+            if log_file:
+                try:
+                    with open(log_file, "rb") as f:
+                        data = f.read()
+                except Exception:
+                    pass
+
+        if not data or len(data) < 1024:
+            return []
+
+        num_pages = len(data) // 512
+
+        def _get_var_fragment(page_no: int, slot_no: int) -> bytes:
+            if page_no <= 0 or page_no >= num_pages:
+                return b""
+            vp = data[page_no * 512:(page_no + 1) * 512]
+            vn = struct.unpack_from("<H", vp, 10)[0]
+            if slot_no >= vn:
+                return b""
+            va = struct.unpack_from("<H", vp, 510 - slot_no * 2)[0]
+            if va == 65535:
+                return b""
+            vstart = va & 32767
+            vend = None
+            for vj in range(slot_no + 1, vn + 1):
+                vz = struct.unpack_from("<H", vp, 510 - vj * 2)[0]
+                if vz != 65535:
+                    vend = vz & 32767
+                    break
+            if vend is None or not (12 <= vstart < vend <= 512 - 2 * (vn + 1)):
+                return b""
+            return vp[vstart:vend]
+
+        alarm_states = {1: "activated", 2: "acknowledged", 3: "finished"}
+        op_states = {3: "finished", 4: "confirmed", 6: "started", 7: "finished"}
+
+        results = []
+        try:
+            for pg in range(1, num_pages):
+                p = data[pg * 512:(pg + 1) * 512]
+                n = struct.unpack_from("<H", p, 10)[0]
+                first_ptr = struct.unpack_from("<H", p, 510)[0]
+                if not (0 < n < 100) or first_ptr == 65535 or (first_ptr & 32767) != 12:
+                    continue
+                for slot in range(n):
+                    a = struct.unpack_from("<H", p, 510 - slot * 2)[0]
+                    if a == 65535:
+                        continue
+                    start = a & 32767
+                    end = None
+                    for j in range(slot + 1, n + 1):
+                        z = struct.unpack_from("<H", p, 510 - j * 2)[0]
+                        if z != 65535:
+                            end = z & 32767
+                            break
+                    if end is None or not (12 <= start < end <= 512 - 2 * (n + 1)):
+                        continue
+                    raw = p[start:end]
+                    if a & 32768 and len(raw) >= 4:
+                        v_pg = struct.unpack_from(">H", raw, 0)[0]
+                        v_sl = struct.unpack_from(">H", raw, 2)[0]
+                        rec = raw[4:] + _get_var_fragment(v_pg, v_sl)
+                    else:
+                        rec = raw
+
+                    if len(rec) < 42:
+                        continue
+
+                    # Locate 6-byte timestamp (year-1900, month, day, hour, minute, second)
+                    ts_off = -1
+                    for i in range(4, min(12, len(rec) - 6)):
+                        if 120 <= rec[i] <= 135 and 1 <= rec[i + 1] <= 12 and 1 <= rec[i + 2] <= 31 and rec[i + 3] < 24 and rec[i + 4] < 60 and rec[i + 5] < 60:
+                            ts_off = i
+                            break
+                    if ts_off < 0 or len(rec) < ts_off + 35:
+                        continue
+
+                    year = 1900 + rec[ts_off]
+                    dt_str = f"{year:04d}-{rec[ts_off + 1]:02d}-{rec[ts_off + 2]:02d} {rec[ts_off + 3]:02d}:{rec[ts_off + 4]:02d}:{rec[ts_off + 5]:02d}"
+                    seq_no = struct.unpack_from("<H", rec, 2)[0]
+                    batch_no = rec[ts_off + 6:ts_off + 13].split(b"\x00")[0].decode("latin1", errors="ignore").strip()
+                    plc_id = rec[ts_off + 13:ts_off + 19].split(b"\x00")[0].decode("latin1", errors="ignore").strip()
+
+                    tail = rec[ts_off + 19:]
+                    if len(tail) < 15:
+                        continue
+
+                    ev_group = struct.unpack_from("<H", tail, 3)[0]
+                    ev_code = struct.unpack_from("<H", tail, 9)[0]
+                    ev_state_byte = tail[13]
+
+                    if ev_group == 9:
+                        category = "ALARM"
+                        state = alarm_states.get(ev_state_byte, f"state_{ev_state_byte}")
+                        alarm_text = SetexFolderReader.resolve_alarm_text(ev_code, machine_no)
+                        desc = f"Alarm: {ev_code:03d} {alarm_text} ({state})"
+                    elif ev_group == 3:
+                        state = op_states.get(ev_state_byte, f"state_{ev_state_byte}")
+                        if ev_code == 0:
+                            category = "INTERVENT"
+                            desc = f"Intervent {state}"
+                        else:
+                            category = "OPERATOR_CALL"
+                            desc = f"Operator Call Function: {ev_code} {state}"
+                    else:
+                        category = f"EVENT_GRP_{ev_group}"
+                        state = f"state_{ev_state_byte}"
+                        desc = f"Event {ev_group}/{ev_code} ({state})"
+
+                    results.append({
+                        "timestamp": dt_str,
+                        "seq_no": int(seq_no),
+                        "batch_no": batch_no,
+                        "plc_id": plc_id,
+                        "category": category,
+                        "code": int(ev_code),
+                        "state": state,
+                        "description": desc,
+                    })
+
+            results.sort(key=lambda x: (x["timestamp"], x["seq_no"]), reverse=True)
+            seen = set()
+            unique = []
+            for r in results:
+                key = (r["timestamp"], r["seq_no"], r["category"], r["code"], r["state"])
+                if key not in seen:
+                    seen.add(key)
                     unique.append(r)
                     if len(unique) >= limit:
                         break
@@ -1901,20 +2078,23 @@ class SetexFolderReader:
 
     @classmethod
     def load_machine_alarm_map(cls, machine_no: Optional[str]) -> Dict[int, str]:
-        """Loads per-machine alarm labels (Cat_8_Grp_0) from conftext_aligned.json."""
+        """Loads per-machine alarm & Stop Reason labels from conftext_aligned.json + typeconf_alarms.json."""
         if not machine_no:
             return {}
         key = str(machine_no).strip().upper()
         if key in cls._MACHINE_ALARM_CACHE:
             return cls._MACHINE_ALARM_CACHE[key]
 
-        candidates = [
-            os.path.join("/app/WORKSPACE_PROGRAM_MESIN", f"MESIN_{key}", "02_CONFIG_SIAP_PAKAI", "conftext_aligned.json"),
-            os.path.join("WORKSPACE_PROGRAM_MESIN", f"MESIN_{key}", "02_CONFIG_SIAP_PAKAI", "conftext_aligned.json"),
-            os.path.join(os.path.dirname(__file__), "..", "..", "WORKSPACE_PROGRAM_MESIN", f"MESIN_{key}", "02_CONFIG_SIAP_PAKAI", "conftext_aligned.json"),
+        base_dirs = [
+            os.path.join("/app/WORKSPACE_PROGRAM_MESIN", f"MESIN_{key}", "02_CONFIG_SIAP_PAKAI"),
+            os.path.join("WORKSPACE_PROGRAM_MESIN", f"MESIN_{key}", "02_CONFIG_SIAP_PAKAI"),
+            os.path.join(os.path.dirname(__file__), "..", "..", "WORKSPACE_PROGRAM_MESIN", f"MESIN_{key}", "02_CONFIG_SIAP_PAKAI"),
         ]
         alarm_map: Dict[int, str] = {}
-        for p in candidates:
+
+        # 1. Baseline system alarms from conftext_aligned.json (Cat_8_Grp_0)
+        for d in base_dirs:
+            p = os.path.join(d, "conftext_aligned.json")
             if not os.path.exists(p):
                 continue
             try:
@@ -1944,6 +2124,31 @@ class SetexFolderReader:
                 break
             except Exception as e:
                 logger.warning(f"Failed loading conftext_aligned.json for {key}: {e}")
+
+        # 2. Machine-specific PLC alarms (1..499) & Stop Reasons (500..599) from typeconf_alarms.json (overrides CONFTEXT)
+        for d in base_dirs:
+            p_tc = os.path.join(d, "typeconf_alarms.json")
+            if not os.path.exists(p_tc):
+                continue
+            try:
+                with open(p_tc, "r", encoding="utf-8") as f:
+                    tc_data = json.load(f)
+                for k_id, a in (tc_data.get("alarms") or {}).items():
+                    try:
+                        item_id = int(a.get("alarm_code", k_id))
+                    except (TypeError, ValueError):
+                        continue
+                    title = str(a.get("title") or a.get("title_local") or "").strip()
+                    detail = str(a.get("detail") or a.get("detail_local") or "").strip()
+                    if not title and not detail:
+                        continue
+                    if title and detail and detail.lower() != title.lower():
+                        alarm_map[item_id] = f"{title} ({detail})"
+                    else:
+                        alarm_map[item_id] = title or detail
+                break
+            except Exception as e:
+                logger.warning(f"Failed loading typeconf_alarms.json for {key}: {e}")
 
         cls._MACHINE_ALARM_CACHE[key] = alarm_map
         return alarm_map

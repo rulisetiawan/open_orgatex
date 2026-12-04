@@ -334,6 +334,16 @@ func (c *Consumer) processEvent(workerID int, rm rawMessage) {
 			c.logger.Error("Failed to ingest alarms", "worker", workerID, "asset", p.AssetID, "error", err)
 		}
 
+	case "events":
+		var p storage.HmiEventsPayload
+		if err := json.Unmarshal(rm.payload, &p); err != nil {
+			c.logger.Debug("Unmarshal events failed", "topic", rm.topic, "error", err)
+			return
+		}
+		if err := c.storage.IngestHmiEvents(wCtx, p); err != nil {
+			c.logger.Error("Failed to ingest hmi events", "worker", workerID, "asset", p.AssetID, "error", err)
+		}
+
 	case "machine_config":
 		var p storage.MachineConfigPayload
 		if err := json.Unmarshal(rm.payload, &p); err != nil {

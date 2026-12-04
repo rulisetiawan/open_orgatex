@@ -67,6 +67,7 @@ DB_URL = os.getenv("DATABASE_URL", CFG["database"].get("url", ""))
 _running = True
 _mqtt_client: Optional[mqtt.Client] = None
 _mqtt_connected = False
+_LAST_EVENT_SIG_BY_MACHINE: Dict[str, str] = {}
 
 
 def init_mqtt() -> Optional[mqtt.Client]:
@@ -1352,6 +1353,26 @@ def process_single_machine(m: Dict[str, Any]) -> Dict[str, Any]:
             "alarms": alarms_list
         }
         _mqtt_client.publish(topic_alarm, json.dumps(payload_alarms), qos=1)
+
+    # 4. Parse EVENTS.LOG (latest 100 records: Intervent, Operator Call, Alarm lifecycle)
+    if bundle.get("events_log_bytes"):
+        events_list = SetexFolderReader.read_events_log(
+            raw_bytes=bundle["events_log_bytes"], limit=100, machine_no=m_no
+        )
+        if events_list:
+            top_ev = events_list[0]
+            top_sig = f"{top_ev.get('timestamp')}|{top_ev.get('seq_no')}|{top_ev.get('category')}|{top_ev.get('code')}|{top_ev.get('state')}"
+            prev_sig = _LAST_EVENT_SIG_BY_MACHINE.get(m_no)
+            if top_sig != prev_sig:
+                _LAST_EVENT_SIG_BY_MACHINE[m_no] = top_sig
+                topic_events = f"smm/jetflow/{asset_id}/events"
+                payload_events = {
+                    "asset_id": asset_id,
+                    "machine_id": m_no,
+                    "batch_no": batch_no or (top_ev.get("batch_no") or ""),
+                    "events": events_list,
+                }
+                _mqtt_client.publish(topic_events, json.dumps(payload_events), qos=1)
 
     dur = time.time() - t0
     has_status_act = bool(bundle.get("status_bytes"))

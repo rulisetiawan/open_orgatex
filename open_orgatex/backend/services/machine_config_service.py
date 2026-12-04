@@ -278,6 +278,368 @@ def decode_typeconf_if_possible(
     return False
 
 
+def decode_typeconf_alarms_if_possible(typeconf_path: str, output_json_path: str) -> bool:
+    """
+    Decodes machine-specific Alarms (Cat 8 Grp 0, including PLC faults 1..499 & Stop Reasons 500..599),
+    Stop Reason HMI Buttons (Cat 93 Grp 0), and Operator Messages (Cat 13 Grp 0) from Config/TYPECONF.CNF.
+    """
+    try:
+        import struct
+        import hashlib
+
+        allrecords = _decode_cnf_records(typeconf_path, expected_len=290)
+        if not allrecords:
+            return False
+
+        def _cstr(buf: bytes, start: int, length: int) -> str:
+            chunk = buf[start:start + length].split(b"\x00")[0]
+            return chunk.decode("latin1", errors="ignore").strip()
+
+        group_labels = {
+            1: "SYSTEM_ALARM",
+            2: "CONTROLLER_ALARM",
+            3: "PLC_ALARM",
+            4: "STOP_REASON",
+        }
+
+        alarms: Dict[str, Dict[str, Any]] = {}
+        stop_reasons: List[Dict[str, Any]] = []
+        operator_messages: Dict[str, Dict[str, Any]] = {}
+
+        for (cat, sub, idx), raw in sorted(allrecords.items()):
+            if cat == 8 and sub == 0 and idx > 0:
+                title_local = _cstr(raw, 6, 21)
+                title_en = _cstr(raw, 27, 21)
+                det_local_1 = _cstr(raw, 48, 31)
+                det_local_2 = _cstr(raw, 79, 31)
+                det_en_1 = _cstr(raw, 110, 31)
+                det_en_2 = _cstr(raw, 141, 31)
+
+                detail_local = " ".join(p for p in (det_local_1, det_local_2) if p).strip()
+                detail_en = " ".join(p for p in (det_en_1, det_en_2) if p).strip()
+
+                title = title_en or title_local
+                if not title or title == "---":
+                    continue
+
+                alarm_class = int(raw[173])
+                alarm_group = int(raw[175])
+                action_code = int(raw[177])
+                is_stop_reason = (alarm_group == 4) or (500 <= idx <= 599)
+                category = "STOP_REASON" if is_stop_reason else group_labels.get(alarm_group, "PLC_ALARM")
+
+                alarms[str(idx)] = {
+                    "alarm_code": idx,
+                    "title": title,
+                    "detail": detail_en or detail_local,
+                    "title_local": title_local,
+                    "detail_local": detail_local,
+                    "category": category,
+                    "is_stop_reason": is_stop_reason,
+                    "alarm_class": alarm_class,
+                    "alarm_group": alarm_group,
+                    "action_code": action_code,
+                }
+            elif cat == 93 and sub == 0 and idx > 0:
+                label_local = _cstr(raw, 6, 21)
+                label_display = _cstr(raw, 27, 21)
+                btn_no = int(raw[48]) or idx
+                enabled = int(raw[49])
+                linked_alarm_id = int(struct.unpack_from("<H", raw, 50)[0])
+                stop_reasons.append({
+                    "button_no": btn_no,
+                    "enabled": enabled,
+                    "alarm_code": linked_alarm_id,
+                    "label": label_display or label_local,
+                    "label_local": label_local,
+                })
+            elif cat == 13 and sub == 0 and idx > 0:
+                l1_loc = _cstr(raw, 6, 31)
+                l2_loc = _cstr(raw, 37, 31)
+                l1_en = _cstr(raw, 68, 31)
+                l2_en = _cstr(raw, 99, 31)
+                txt_local = " ".join(p for p in (l1_loc, l2_loc) if p).strip()
+                txt_en = " ".join(p for p in (l1_en, l2_en) if p).strip()
+                if txt_en or txt_local:
+                    operator_messages[str(idx)] = {
+                        "id": idx,
+                        "text": txt_en or txt_local,
+                        "text_local": txt_local,
+                    }
+
+        if not alarms and not stop_reasons and not operator_messages:
+            return False
+
+        stop_reasons.sort(key=lambda x: x["button_no"])
+
+        with open(typeconf_path, "rb") as f_raw:
+            cnf_sha = hashlib.sha256(f_raw.read()).hexdigest()
+
+        export_data = {
+            "source": os.path.basename(typeconf_path),
+            "sha256": cnf_sha,
+            "alarm_count": len(alarms),
+            "stop_reason_count": sum(1 for a in alarms.values() if a.get("is_stop_reason")),
+            "stop_reason_buttons": stop_reasons,
+            "operator_messages": operator_messages,
+            "alarms": alarms,
+            "generated_at": datetime.now().isoformat(),
+        }
+        with open(output_json_path, "w", encoding="utf-8") as f:
+            json.dump(export_data, f, indent=2, ensure_ascii=False)
+        logger.info(
+            f"Decoded TYPECONF alarms: {len(alarms)} alarms "
+            f"({export_data['stop_reason_count']} stop reasons, {len(stop_reasons)} buttons, "
+            f"{len(operator_messages)} operator messages)."
+        )
+        return True
+    except Exception as e:
+        logger.warning(f"Failed decoding TYPECONF alarms/stop reasons from {typeconf_path}: {e}")
+        return False
+
+
+_TYPECONF_CAT_NAMES: Dict[int, str] = {
+    1: "Function Groups",
+    2: "Parameter Definitions",
+    3: "Functions",
+    5: "Batch Parameters (Load/Length/Liquor)",
+    6: "Batch Header Fields (Lot/Order/Customer)",
+    8: "Alarms & Stop Reasons",
+    9: "Valves & Digital Outputs",
+    10: "Info Words (IW Telemetry)",
+    11: "Consumption Counters",
+    13: "Operator Messages / Call-Offs",
+    16: "Controller Types",
+    17: "PID / Controller Tuning Parameters",
+    18: "Control Loops",
+    19: "Machine Timers & Delays",
+    20: "Machine Limits & Capacities",
+    22: "Program Reference Label",
+    23: "Water / Media Labels",
+    24: "Batch Time Statistics",
+    25: "Batch Event Counters",
+    26: "Machine / Operator Info Labels",
+    28: "Reference Label",
+    29: "HMI Overview Screen",
+    31: "System Limits (Max Batches/Alarms)",
+    35: "Machine Type",
+    37: "PLC Placement Header",
+    38: "PLC I/O Board Types",
+    41: "Main Tank Label",
+    43: "Vendor Label",
+    47: "Tank Level Definitions",
+    50: "Process Signals / Modes",
+    51: "Parameter Enum Choices",
+    53: "Analog Input Channels",
+    54: "Analog Output Channels",
+    56: "Chart Title",
+    60: "Mimic / Graphic Symbols",
+    61: "Mimic Symbol Bitmaps",
+    64: "History Label",
+    69: "Speed / Drive Labels",
+    70: "Process Stage / Tank Labels",
+    72: "I/O Module Channel Definitions",
+    73: "I/O Module Log Definitions",
+    77: "Trend / Curve Axis Labels",
+    78: "Machine Resources / Columns",
+    79: "HMI Menu Actions",
+    81: "HMI Screen Tabs",
+    83: "Temperature/Time Chart Modes",
+    89: "Tank Level Mimic Labels",
+    90: "HMI Fonts",
+    93: "Stop Reason HMI Buttons",
+    97: "Controller Series",
+}
+
+_UNIT_CATS = {2, 5, 10, 11, 17, 19, 20, 24, 77}
+
+
+def decode_typeconf_catalog_if_possible(typeconf_path: str, output_json_path: str) -> bool:
+    """
+    Decodes ALL valid categories (Cat 1..150) from Config/TYPECONF.CNF into a unified
+    typeconf_catalog.json file in 02_CONFIG_SIAP_PAKAI/, containing both semantic sections
+    (batch headers, valves, consumption counters, operator messages, controllers, timers,
+    limits, mimic symbols, HMI screens, stop reasons) and the complete Cat_<c>_Grp_<g> map.
+    """
+    try:
+        import struct
+        import hashlib
+
+        allrecords = _decode_cnf_records(typeconf_path, expected_len=290)
+        if not allrecords:
+            return False
+
+        def _cstr(buf: bytes, start: int, length: int) -> str:
+            chunk = buf[start:start + length].split(b"\x00")[0]
+            s = chunk.decode("cp850", errors="ignore").strip()
+            # Filter out pure non-printable/control garbage
+            if s and sum(1 for ch in s if ord(ch) < 32) > 0:
+                s = "".join(ch for ch in s if ord(ch) >= 32).strip()
+            return s
+
+        categories: Dict[str, List[Dict[str, Any]]] = {}
+        category_summary: Dict[str, Dict[str, Any]] = {}
+
+        for (cat, sub, idx), raw in sorted(allrecords.items()):
+            if not (1 <= cat <= 150 and sub <= 50):
+                continue
+            # Skip corrupted/sentinel huge indices
+            if idx > 5000:
+                continue
+
+            cat_key = f"Cat_{cat}_Grp_{sub}"
+            entry: Optional[Dict[str, Any]] = None
+
+            if cat == 8 and sub == 0:
+                if idx <= 0:
+                    continue
+                t_loc = _cstr(raw, 6, 21)
+                t_en = _cstr(raw, 27, 21)
+                d_loc = " ".join(p for p in (_cstr(raw, 48, 31), _cstr(raw, 79, 31)) if p).strip()
+                d_en = " ".join(p for p in (_cstr(raw, 110, 31), _cstr(raw, 141, 31)) if p).strip()
+                name = t_en or t_loc
+                if not name or name == "---":
+                    continue
+                alarm_group = int(raw[175])
+                is_stop = (alarm_group == 4) or (500 <= idx <= 599)
+                entry = {
+                    "id": idx,
+                    "name": name,
+                    "name_local": t_loc,
+                    "detail": d_en or d_loc,
+                    "detail_local": d_loc,
+                    "alarm_class": int(raw[173]),
+                    "alarm_group": alarm_group,
+                    "action_code": int(raw[177]),
+                    "is_stop_reason": is_stop,
+                }
+            elif cat == 93 and sub == 0:
+                if idx <= 0:
+                    continue
+                l_loc = _cstr(raw, 6, 21)
+                l_en = _cstr(raw, 27, 21)
+                entry = {
+                    "id": idx,
+                    "button_no": int(raw[48]) or idx,
+                    "enabled": int(raw[49]),
+                    "alarm_code": int(struct.unpack_from("<H", raw, 50)[0]),
+                    "name": l_en or l_loc,
+                    "name_local": l_loc,
+                }
+            elif cat == 13 and sub == 0:
+                if idx <= 0:
+                    continue
+                t_loc = " ".join(p for p in (_cstr(raw, 6, 31), _cstr(raw, 37, 31)) if p).strip()
+                t_en = " ".join(p for p in (_cstr(raw, 68, 31), _cstr(raw, 99, 31)) if p).strip()
+                if not (t_en or t_loc):
+                    continue
+                entry = {
+                    "id": idx,
+                    "name": t_en or t_loc,
+                    "name_local": t_loc,
+                }
+            elif cat == 61:
+                sym = _cstr(raw, 6, 16)
+                if not sym:
+                    continue
+                entry = {"id": idx, "symbol": sym}
+            else:
+                n_loc = _cstr(raw, 6, 21)
+                n_en = _cstr(raw, 27, 21)
+                name = n_en or n_loc
+                if not name:
+                    continue
+                entry = {
+                    "id": idx,
+                    "name": name,
+                    "name_local": n_loc,
+                }
+                if cat in _UNIT_CATS:
+                    u_loc = _cstr(raw, 48, 11)
+                    u_en = _cstr(raw, 59, 11)
+                    unit = u_en or u_loc
+                    if unit:
+                        entry["unit"] = unit
+                        if u_loc and u_loc != unit:
+                            entry["unit_local"] = u_loc
+
+            if entry is not None:
+                categories.setdefault(cat_key, []).append(entry)
+
+        if not categories:
+            return False
+
+        for cat_key, rows in categories.items():
+            parts = cat_key.split("_")
+            c_num = int(parts[1])
+            g_num = int(parts[3])
+            category_summary[cat_key] = {
+                "cat": c_num,
+                "grp": g_num,
+                "description": _TYPECONF_CAT_NAMES.get(c_num, f"Category {c_num}"),
+                "count": len(rows),
+            }
+
+        def _by_cat(c_num: int) -> Any:
+            matched = {k: v for k, v in categories.items() if k.startswith(f"Cat_{c_num}_")}
+            if len(matched) == 1 and f"Cat_{c_num}_Grp_0" in matched:
+                return matched[f"Cat_{c_num}_Grp_0"]
+            return matched
+
+        sections = {
+            "function_groups": _by_cat(1),
+            "batch_parameters": _by_cat(5),
+            "batch_headers": _by_cat(6),
+            "valves_actuators": _by_cat(9),
+            "consumption_counters": _by_cat(11),
+            "operator_messages": _by_cat(13),
+            "controller_types": _by_cat(16),
+            "controller_tuning_params": _by_cat(17),
+            "control_loops": _by_cat(18),
+            "machine_timers": _by_cat(19),
+            "machine_limits": _by_cat(20),
+            "batch_time_statistics": _by_cat(24),
+            "batch_event_counters": _by_cat(25),
+            "system_limits": _by_cat(31),
+            "plc_io_boards": _by_cat(38),
+            "process_signals": _by_cat(50),
+            "parameter_choices": _by_cat(51),
+            "mimic_symbols": _by_cat(60),
+            "mimic_bitmaps": _by_cat(61),
+            "hmi_stages": _by_cat(70),
+            "io_module_channels": _by_cat(72),
+            "io_module_logs": _by_cat(73),
+            "trend_axes": _by_cat(77),
+            "hmi_menu_actions": _by_cat(79),
+            "hmi_screen_tabs": _by_cat(81),
+            "stop_reason_buttons": _by_cat(93),
+        }
+
+        with open(typeconf_path, "rb") as f_raw:
+            cnf_sha = hashlib.sha256(f_raw.read()).hexdigest()
+
+        export_data = {
+            "source": os.path.basename(typeconf_path),
+            "sha256": cnf_sha,
+            "total_categories": len(categories),
+            "total_records": sum(len(v) for v in categories.values()),
+            "category_summary": category_summary,
+            "sections": sections,
+            "categories": categories,
+            "generated_at": datetime.now().isoformat(),
+        }
+        with open(output_json_path, "w", encoding="utf-8") as f:
+            json.dump(export_data, f, indent=2, ensure_ascii=False)
+        logger.info(
+            f"Decoded full TYPECONF catalog: {len(categories)} categories, "
+            f"{export_data['total_records']} records -> {os.path.basename(output_json_path)}."
+        )
+        return True
+    except Exception as e:
+        logger.warning(f"Failed decoding full TYPECONF catalog from {typeconf_path}: {e}")
+        return False
+
+
 def decode_userconf_if_possible(userconf_path: str, output_json_path: str) -> bool:
     """
     Decodes Config/USERCONF.CNF to extract custom main process labels (Label 1..20)
@@ -640,13 +1002,17 @@ def sync_machine_ready_config(machine_no: str, ip_address: Optional[str] = None)
     has_mc = os.path.exists(mc_file)
 
     target_func = os.path.join(dec_dir, "typeconf_functions.json")
+    target_alarms = os.path.join(dec_dir, "typeconf_alarms.json")
+    target_catalog = os.path.join(dec_dir, "typeconf_catalog.json")
     target_conf = os.path.join(dec_dir, "conftext_aligned.json")
     target_userconf = os.path.join(dec_dir, "userconf_labels.json")
     target_machconf = os.path.join(dec_dir, "machconf_info.json")
 
-    # 1. Functions & Parameters strictly from TYPECONF.CNF
+    # 1. Functions, Parameters, Alarms, Stop Reasons & Full Category Catalog strictly from TYPECONF.CNF
     if has_tc:
         decode_typeconf_if_possible(tc_file, target_func, sample_prg_dir=ref_prg_dir)
+        decode_typeconf_alarms_if_possible(tc_file, target_alarms)
+        decode_typeconf_catalog_if_possible(tc_file, target_catalog)
     elif not os.path.exists(target_func) and os.path.exists(BASELINE_FUNCTIONS):
         shutil.copy2(BASELINE_FUNCTIONS, target_func)
 

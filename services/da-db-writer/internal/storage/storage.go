@@ -221,6 +221,24 @@ type MachineConfigPayload struct {
 	ConfigHash         string          `json:"config_hash"`
 }
 
+type HmiEventItem struct {
+	Timestamp   string `json:"timestamp"`
+	SeqNo       int    `json:"seq_no"`
+	BatchNo     string `json:"batch_no"`
+	PlcID       string `json:"plc_id"`
+	Category    string `json:"category"`
+	Code        int    `json:"code"`
+	State       string `json:"state"`
+	Description string `json:"description"`
+}
+
+type HmiEventsPayload struct {
+	AssetID   string         `json:"asset_id"`
+	MachineID string         `json:"machine_id"`
+	BatchNo   string         `json:"batch_no"`
+	Events    []HmiEventItem `json:"events"`
+}
+
 func NewStorage(ctx context.Context, jetflowURL, scadaURL string, maxConns, minConns int32, logger *slog.Logger) (*Storage, error) {
 	jfCfg, err := pgxpool.ParseConfig(jetflowURL)
 	if err != nil {
@@ -378,7 +396,7 @@ func (s *Storage) IngestTelemetry(ctx context.Context, p TelemetryPayload) error
 			    current_batch = COALESCE(NULLIF($2, ''), current_batch),
 			    current_step = CASE WHEN $3 > 0 THEN $3 ELSE current_step END,
 			    last_ping_time = $4,
-			    status = 'RUNNING'
+			    status = CASE WHEN status IS NULL OR status IN ('', 'OFFLINE') THEN 'ONLINE' ELSE status END
 			WHERE machine_no = $5;
 		`
 		_, _ = s.jetflowPool.Exec(ctx, queryMachine, currentTemp, p.BatchNo, p.StepNo, now, p.MachineID)
@@ -1945,6 +1963,182 @@ func (s *Storage) IngestAlarms(ctx context.Context, p AlarmsPayload) error {
 	}
 
 	br := s.jetflowPool.SendBatch(ctx, batch)
+	return br.Close()
+}
+
+// IngestHmiEvents persists parsed SETEX EVENTS.LOG entries into existing pt_smm_scada tables
+// (machine_activity_event for INTERVENT / OPERATOR_CALL, alarm_event for ALARM) without creating new tables.
+func (s *Storage) IngestHmiEvents(ctx context.Context, p HmiEventsPayload) error {
+	if len(p.Events) == 0 || s.scadaPool == nil {
+		return nil
+	}
+	aid := strings.TrimSpace(p.AssetID)
+	if aid == "" || !s.isKnownScadaAsset(ctx, aid) {
+		return nil
+	}
+
+	loc, err := time.LoadLocation("Asia/Jakarta")
+	if err != nil {
+		loc = time.FixedZone("WIB", 7*3600)
+	}
+
+	parseTS := func(raw string) (time.Time, bool) {
+		sVal := strings.TrimSpace(raw)
+		if sVal == "" {
+			return time.Time{}, false
+		}
+		if t, e := time.Parse(time.RFC3339, sVal); e == nil {
+			return t, true
+		}
+		if t, e := time.ParseInLocation("2006-01-02 15:04:05", sVal, loc); e == nil {
+			return t, true
+		}
+		return time.Time{}, false
+	}
+
+	// Process oldest-to-newest so started/activated precede finished/cleared
+	ordered := make([]HmiEventItem, len(p.Events))
+	copy(ordered, p.Events)
+	sort.SliceStable(ordered, func(i, j int) bool {
+		if ordered[i].Timestamp == ordered[j].Timestamp {
+			return ordered[i].SeqNo < ordered[j].SeqNo
+		}
+		return ordered[i].Timestamp < ordered[j].Timestamp
+	})
+
+	scadaBatch := &pgx.Batch{}
+	for _, ev := range ordered {
+		ts, ok := parseTS(ev.Timestamp)
+		if !ok {
+			continue
+		}
+		bno := strings.TrimSpace(ev.BatchNo)
+		if bno == "" {
+			bno = strings.TrimSpace(p.BatchNo)
+		}
+		metaBytes, _ := json.Marshal(map[string]interface{}{
+			"seq_no": ev.SeqNo,
+			"plc_id": ev.PlcID,
+			"code":   ev.Code,
+			"state":  ev.State,
+		})
+
+		if ev.Category == "ALARM" {
+			alarmCode := strconv.Itoa(ev.Code)
+			switch ev.State {
+			case "activated":
+				scadaBatch.Queue(`
+					INSERT INTO alarm_event (
+						alarm_event_id, asset_id, batch_no, severity, event_state,
+						alarm_code, title, detail, occurred_at, source_ts,
+						event_class, alarm_source
+					)
+					VALUES (
+						gen_random_uuid(), $1, NULLIF($2, ''), 'WARNING', 'ACTIVE',
+						$3, $4, $5, $6, $6,
+						'BATCH_ALARM', 'SETEX_EVENTS_LOG'
+					)
+					ON CONFLICT (asset_id, batch_no, alarm_code, occurred_at) WHERE (event_class = 'BATCH_ALARM')
+					DO NOTHING;
+				`, aid, bno, alarmCode, fmt.Sprintf("Alarm Code #%d", ev.Code), ev.Description, ts)
+			case "acknowledged":
+				scadaBatch.Queue(`
+					UPDATE alarm_event
+					SET acknowledged_at = COALESCE(acknowledged_at, $3)
+					WHERE asset_id = $1 AND alarm_code = $2
+					  AND occurred_at <= $3 AND cleared_at IS NULL;
+				`, aid, alarmCode, ts)
+			case "finished":
+				scadaBatch.Queue(`
+					UPDATE alarm_event
+					SET cleared_at = COALESCE(cleared_at, $3),
+					    event_state = 'CLEARED'
+					WHERE asset_id = $1 AND alarm_code = $2
+					  AND occurred_at <= $3 AND cleared_at IS NULL;
+				`, aid, alarmCode, ts)
+			}
+			continue
+		}
+
+		// Non-alarm HMI events: INTERVENT / OPERATOR_CALL -> machine_activity_event
+		cat := "OPERATOR_INTERVENTION"
+		title := "Intervent"
+		if ev.Category == "OPERATOR_CALL" {
+			cat = "OPERATOR_CALL"
+			title = fmt.Sprintf("Operator Call Function %d", ev.Code)
+		}
+
+		switch ev.State {
+		case "started":
+			scadaBatch.Queue(`
+				INSERT INTO machine_activity_event (
+					event_id, asset_id, process_type, category, event_title,
+					reason_text, batch_no, start_time, status, source_channel, metadata
+				)
+				SELECT gen_random_uuid(), $1, 'JETFLOW', $2, $3,
+				       $4, NULLIF($5, ''), $6, 'IN_PROGRESS', 'SETEX_EVENTS_LOG', $7::jsonb
+				WHERE NOT EXISTS (
+					SELECT 1 FROM machine_activity_event
+					WHERE asset_id = $1 AND category = $2 AND event_title = $3
+					  AND start_time = $6 AND source_channel = 'SETEX_EVENTS_LOG'
+				);
+			`, aid, cat, title, ev.Description, bno, ts, string(metaBytes))
+		case "finished":
+			scadaBatch.Queue(`
+				WITH updated AS (
+					UPDATE machine_activity_event
+					SET end_time = COALESCE(end_time, $4),
+					    duration_seconds = COALESCE(duration_seconds, GREATEST(0, EXTRACT(EPOCH FROM ($4 - start_time))::int)),
+					    status = 'RESOLVED',
+					    updated_at = NOW()
+					WHERE event_id = (
+						SELECT event_id FROM machine_activity_event
+						WHERE asset_id = $1 AND category = $2 AND event_title = $3
+						  AND source_channel = 'SETEX_EVENTS_LOG'
+						  AND status = 'IN_PROGRESS' AND start_time <= $4
+						ORDER BY start_time DESC
+						LIMIT 1
+					)
+					RETURNING event_id
+				)
+				INSERT INTO machine_activity_event (
+					event_id, asset_id, process_type, category, event_title,
+					reason_text, batch_no, start_time, end_time, duration_seconds,
+					status, source_channel, metadata
+				)
+				SELECT gen_random_uuid(), $1, 'JETFLOW', $2, $3,
+				       $5, NULLIF($6, ''), $4, $4, 0,
+				       'RESOLVED', 'SETEX_EVENTS_LOG', $7::jsonb
+				WHERE NOT EXISTS (SELECT 1 FROM updated)
+				  AND NOT EXISTS (
+					SELECT 1 FROM machine_activity_event
+					WHERE asset_id = $1 AND category = $2 AND event_title = $3
+					  AND start_time <= $4 AND end_time = $4 AND source_channel = 'SETEX_EVENTS_LOG'
+				);
+			`, aid, cat, title, ts, ev.Description, bno, string(metaBytes))
+		default:
+			scadaBatch.Queue(`
+				INSERT INTO machine_activity_event (
+					event_id, asset_id, process_type, category, event_title,
+					reason_text, batch_no, start_time, end_time, duration_seconds,
+					status, source_channel, metadata
+				)
+				SELECT gen_random_uuid(), $1, 'JETFLOW', $2, $3,
+				       $4, NULLIF($5, ''), $6, $6, 0,
+				       'RESOLVED', 'SETEX_EVENTS_LOG', $7::jsonb
+				WHERE NOT EXISTS (
+					SELECT 1 FROM machine_activity_event
+					WHERE asset_id = $1 AND category = $2 AND event_title = $3
+					  AND start_time = $6 AND reason_text = $4 AND source_channel = 'SETEX_EVENTS_LOG'
+				);
+			`, aid, cat, title, ev.Description, bno, ts, string(metaBytes))
+		}
+	}
+
+	if scadaBatch.Len() == 0 {
+		return nil
+	}
+	br := s.scadaPool.SendBatch(ctx, scadaBatch)
 	return br.Close()
 }
 
