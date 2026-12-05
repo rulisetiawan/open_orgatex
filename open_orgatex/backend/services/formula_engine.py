@@ -1092,14 +1092,47 @@ def build_batch_context(
 # 5. CONDITION & FORMULA EVALUATOR (ALL 4 TYPES × SINGLE/MULTI OUTPUTS)
 # =============================================================================
 
+def _apply_condition_slice(actual: Any, cond: Dict[str, Any]) -> Tuple[Any, bool]:
+    """Optional Mid(RTrim(val), slice_start, slice_len) for dynamic substring/digit checks."""
+    raw_start = cond.get("slice_start")
+    if raw_start is None or str(raw_start).strip() == "":
+        return actual, False
+    try:
+        start = int(raw_start)
+    except (TypeError, ValueError):
+        return actual, False
+    if start < 1:
+        return actual, False
+
+    raw_len = cond.get("slice_len")
+    try:
+        length = int(raw_len) if raw_len is not None and str(raw_len).strip() != "" else 1
+    except (TypeError, ValueError):
+        length = 1
+    if length < 1:
+        length = 1
+
+    trim_mode = str(cond.get("slice_trim") or "rtrim").strip().lower()
+    s = "" if actual is None else str(actual)
+    if trim_mode == "rtrim":
+        s = s.rstrip()
+    elif trim_mode == "ltrim":
+        s = s.lstrip()
+    elif trim_mode == "trim":
+        s = s.strip()
+
+    idx = start - 1
+    return s[idx : idx + length], True
+
+
 def _eval_condition(cond: Dict[str, Any], context: Dict[str, Any]) -> bool:
     var_key = str(cond.get("var") or "").strip()
     op = str(cond.get("op") or "==").strip().lower()
     target = cond.get("value")
     target2 = cond.get("value2")
 
-    actual = context.get(var_key)
-    is_numeric_var = var_key in NUMERIC_VARIABLE_KEYS
+    actual, was_sliced = _apply_condition_slice(context.get(var_key), cond)
+    is_numeric_var = (var_key in NUMERIC_VARIABLE_KEYS) and not was_sliced
 
     if is_numeric_var or op in (">", ">=", "<", "<=", "between"):
         a_num = _to_float(actual, 0.0)

@@ -437,11 +437,36 @@ export function validateFormulaSyntax(expr, context = {}, extraKnownVars = []) {
 // FORMULA EVALUATOR (ALL 4 TYPES × SINGLE/MULTI)
 // =============================================================================
 
+function applyConditionSlice(actual, cond) {
+  const rawStart = cond?.slice_start;
+  if (rawStart === null || rawStart === undefined || String(rawStart).trim() === '') {
+    return [actual, false];
+  }
+  const start = parseInt(rawStart, 10);
+  if (!Number.isFinite(start) || start < 1) {
+    return [actual, false];
+  }
+  const rawLen = cond?.slice_len;
+  let length = (rawLen !== null && rawLen !== undefined && String(rawLen).trim() !== '')
+    ? parseInt(rawLen, 10)
+    : 1;
+  if (!Number.isFinite(length) || length < 1) length = 1;
+
+  const trimMode = String(cond?.slice_trim || 'rtrim').trim().toLowerCase();
+  let s = actual === null || actual === undefined ? '' : String(actual);
+  if (trimMode === 'rtrim') s = s.trimEnd();
+  else if (trimMode === 'ltrim') s = s.trimStart();
+  else if (trimMode === 'trim') s = s.trim();
+
+  const idx = start - 1;
+  return [s.slice(idx, idx + length), true];
+}
+
 function evalConditionClient(cond, ctx) {
   const varKey = String(cond.var || '').trim();
   const op = String(cond.op || '==').trim().toLowerCase();
-  const actual = ctx[varKey];
-  const isNum = NUMERIC_VAR_KEYS.has(varKey) || ['>', '>=', '<', '<=', 'between'].includes(op);
+  const [actual, wasSliced] = applyConditionSlice(ctx[varKey], cond);
+  const isNum = (NUMERIC_VAR_KEYS.has(varKey) && !wasSliced) || ['>', '>=', '<', '<=', 'between'].includes(op);
 
   if (isNum) {
     const resolveTarget = (rawT, defVal = 0) => {
@@ -697,7 +722,10 @@ export function summarizeFormulaIndonesian(formula) {
     const rules = def.rules || [];
     const parts = rules.slice(0, 3).map((r, i) => {
       const condText = (r.conditions || [])
-        .map((c) => `${getVarLabel(c.var)} ${c.op} ${c.value}${c.op === 'between' ? `..${c.value2}` : ''}`)
+        .map((c) => {
+          const sliceTag = c.slice_start ? ` [${c.slice_start}:${c.slice_len || 1}]` : '';
+          return `${getVarLabel(c.var)}${sliceTag} ${c.op} ${c.value}${c.op === 'between' ? `..${c.value2}` : ''}`;
+        })
         .join(` ${r.logic === 'OR' ? 'ATAU' : 'DAN'} `);
       const resText = outMode === 'MULTI' ? fmtOutputs(r.outputs) : `${r.result_expr}${unit}`;
       return `${i === 0 ? 'JIKA' : 'ELSE IF'} (${condText || '...'}) → ${resText}`;

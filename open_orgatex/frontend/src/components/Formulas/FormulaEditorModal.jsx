@@ -2475,7 +2475,12 @@ export default function FormulaEditorModal({
                       <div className="space-y-2 pl-2 border-l-2 border-purple-300 dark:border-purple-700">
                         {(rule.conditions || []).map((cond, cIdx) => {
                           const isNum = NUMERIC_VAR_KEYS.has(cond.var);
-                          const ops = isNum ? NUMERIC_OPERATORS : TEXT_OPERATORS;
+                          const hasSlice = !isNum && Number(cond.slice_start) >= 1;
+                          const ops = isNum
+                            ? NUMERIC_OPERATORS
+                            : hasSlice
+                              ? [...TEXT_OPERATORS, ...NUMERIC_OPERATORS.filter((o) => !['==', '!='].includes(o.value))]
+                              : TEXT_OPERATORS;
                           return (
                             <div key={cIdx} className="flex flex-wrap items-center gap-1.5">
                               {cIdx > 0 && (
@@ -2504,6 +2509,7 @@ export default function FormulaEditorModal({
                                     var: newVar,
                                     op: newIsNum ? '>' : 'equals',
                                     value: newIsNum ? 0 : '',
+                                    ...(newIsNum ? { slice_start: undefined, slice_len: undefined, slice_trim: undefined } : {}),
                                   };
                                   rules[rIdx] = { ...rules[rIdx], conditions: conds };
                                   setDefinition({ ...definition, rules });
@@ -2525,6 +2531,91 @@ export default function FormulaEditorModal({
                                   ))}
                                 </optgroup>
                               </select>
+
+                              {!isNum && (
+                                hasSlice ? (
+                                  <div className="inline-flex items-center gap-1 rounded border border-amber-300 dark:border-amber-700 bg-amber-50/70 dark:bg-amber-950/30 px-1.5 py-0.5 text-[10px]">
+                                    <span className="font-bold text-amber-800 dark:text-amber-300">Mid</span>
+                                    <select
+                                      value={cond.slice_trim || 'rtrim'}
+                                      onChange={(e) => {
+                                        const rules = [...(definition.rules || [])];
+                                        const conds = [...(rules[rIdx].conditions || [])];
+                                        conds[cIdx] = { ...conds[cIdx], slice_trim: e.target.value };
+                                        rules[rIdx] = { ...rules[rIdx], conditions: conds };
+                                        setDefinition({ ...definition, rules });
+                                      }}
+                                      title="Mode hapus spasi sebelum Mid"
+                                      className="rounded border border-amber-300 dark:border-amber-700 bg-white dark:bg-slate-900 px-1 py-0.5 text-[10px] text-black dark:text-white"
+                                    >
+                                      <option value="rtrim">RTrim</option>
+                                      <option value="trim">Trim</option>
+                                      <option value="ltrim">LTrim</option>
+                                      <option value="none">Asli</option>
+                                    </select>
+                                    <span className="text-gray-500">Pos</span>
+                                    <input
+                                      type="number"
+                                      min={1}
+                                      value={cond.slice_start ?? 1}
+                                      onChange={(e) => {
+                                        const rules = [...(definition.rules || [])];
+                                        const conds = [...(rules[rIdx].conditions || [])];
+                                        conds[cIdx] = { ...conds[cIdx], slice_start: Math.max(1, parseInt(e.target.value || '1', 10)) };
+                                        rules[rIdx] = { ...rules[rIdx], conditions: conds };
+                                        setDefinition({ ...definition, rules });
+                                      }}
+                                      title="Posisi karakter mulai (1-based)"
+                                      className="w-10 font-mono rounded border border-amber-300 dark:border-amber-700 bg-white dark:bg-slate-900 px-1 py-0.5 text-[10px] text-center text-black dark:text-white"
+                                    />
+                                    <span className="text-gray-500">Pjg</span>
+                                    <input
+                                      type="number"
+                                      min={1}
+                                      value={cond.slice_len ?? 1}
+                                      onChange={(e) => {
+                                        const rules = [...(definition.rules || [])];
+                                        const conds = [...(rules[rIdx].conditions || [])];
+                                        conds[cIdx] = { ...conds[cIdx], slice_len: Math.max(1, parseInt(e.target.value || '1', 10)) };
+                                        rules[rIdx] = { ...rules[rIdx], conditions: conds };
+                                        setDefinition({ ...definition, rules });
+                                      }}
+                                      title="Jumlah karakter yang diambil"
+                                      className="w-10 font-mono rounded border border-amber-300 dark:border-amber-700 bg-white dark:bg-slate-900 px-1 py-0.5 text-[10px] text-center text-black dark:text-white"
+                                    />
+                                    <button
+                                      type="button"
+                                      onClick={() => {
+                                        const rules = [...(definition.rules || [])];
+                                        const conds = [...(rules[rIdx].conditions || [])];
+                                        const { slice_start, slice_len, slice_trim, ...rest } = conds[cIdx];
+                                        conds[cIdx] = rest;
+                                        rules[rIdx] = { ...rules[rIdx], conditions: conds };
+                                        setDefinition({ ...definition, rules });
+                                      }}
+                                      title="Hapus potong karakter (Mid)"
+                                      className="text-rose-500 hover:text-rose-700 font-bold px-0.5"
+                                    >
+                                      ×
+                                    </button>
+                                  </div>
+                                ) : (
+                                  <button
+                                    type="button"
+                                    onClick={() => {
+                                      const rules = [...(definition.rules || [])];
+                                      const conds = [...(rules[rIdx].conditions || [])];
+                                      conds[cIdx] = { ...conds[cIdx], slice_start: 1, slice_len: 1, slice_trim: 'rtrim' };
+                                      rules[rIdx] = { ...rules[rIdx], conditions: conds };
+                                      setDefinition({ ...definition, rules });
+                                    }}
+                                    title="Potong karakter tertentu (setara Mid(RTrim(...), pos, len))"
+                                    className="text-[10px] font-bold px-1.5 py-1 rounded border border-dashed border-amber-400 text-amber-700 dark:text-amber-300 hover:bg-amber-50 dark:hover:bg-amber-950/30"
+                                  >
+                                    + Mid
+                                  </button>
+                                )
+                              )}
 
                               <select
                                 value={cond.op}
