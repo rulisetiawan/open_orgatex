@@ -80,6 +80,7 @@ export const TEXT_OPERATORS = [
   { value: 'equals', label: 'Sama dengan (=)' },
   { value: 'not_equals', label: 'Tidak sama (≠)' },
   { value: 'contains', label: 'Mengandung kata' },
+  { value: 'contains_not_first', label: 'Mengandung (bukan di awal)' },
   { value: 'not_contains', label: 'Tidak mengandung' },
   { value: 'starts_with', label: 'Diawali dengan' },
   { value: 'in', label: 'Salah satu dari (koma)' },
@@ -438,19 +439,17 @@ export function validateFormulaSyntax(expr, context = {}, extraKnownVars = []) {
 // =============================================================================
 
 function applyConditionSlice(actual, cond) {
+  let mode = String(cond?.slice_mode || '').trim().toLowerCase();
   const rawStart = cond?.slice_start;
-  if (rawStart === null || rawStart === undefined || String(rawStart).trim() === '') {
-    return [actual, false];
+  if (!mode) {
+    if (rawStart === null || rawStart === undefined || String(rawStart).trim() === '') {
+      return [actual, false, false];
+    }
+    mode = 'mid';
   }
-  const start = parseInt(rawStart, 10);
-  if (!Number.isFinite(start) || start < 1) {
-    return [actual, false];
+  if (!['mid', 'left', 'right', 'len'].includes(mode)) {
+    return [actual, false, false];
   }
-  const rawLen = cond?.slice_len;
-  let length = (rawLen !== null && rawLen !== undefined && String(rawLen).trim() !== '')
-    ? parseInt(rawLen, 10)
-    : 1;
-  if (!Number.isFinite(length) || length < 1) length = 1;
 
   const trimMode = String(cond?.slice_trim || 'rtrim').trim().toLowerCase();
   let s = actual === null || actual === undefined ? '' : String(actual);
@@ -458,15 +457,38 @@ function applyConditionSlice(actual, cond) {
   else if (trimMode === 'ltrim') s = s.trimStart();
   else if (trimMode === 'trim') s = s.trim();
 
+  if (mode === 'len') {
+    return [s.length, true, true];
+  }
+
+  const rawLen = cond?.slice_len;
+  let length = (rawLen !== null && rawLen !== undefined && String(rawLen).trim() !== '')
+    ? parseInt(rawLen, 10)
+    : 1;
+  if (!Number.isFinite(length) || length < 1) length = 1;
+
+  if (mode === 'left') {
+    return [s.slice(0, length), true, false];
+  }
+  if (mode === 'right') {
+    return [length <= s.length ? s.slice(s.length - length) : s, true, false];
+  }
+
+  const start = (rawStart !== null && rawStart !== undefined && String(rawStart).trim() !== '')
+    ? parseInt(rawStart, 10)
+    : 1;
+  if (!Number.isFinite(start) || start < 1) {
+    return [actual, false, false];
+  }
   const idx = start - 1;
-  return [s.slice(idx, idx + length), true];
+  return [s.slice(idx, idx + length), true, false];
 }
 
 function evalConditionClient(cond, ctx) {
   const varKey = String(cond.var || '').trim();
   const op = String(cond.op || '==').trim().toLowerCase();
-  const [actual, wasSliced] = applyConditionSlice(ctx[varKey], cond);
-  const isNum = (NUMERIC_VAR_KEYS.has(varKey) && !wasSliced) || ['>', '>=', '<', '<=', 'between'].includes(op);
+  const [actual, wasSliced, forceNum] = applyConditionSlice(ctx[varKey], cond);
+  const isNum = forceNum || (NUMERIC_VAR_KEYS.has(varKey) && !wasSliced) || ['>', '>=', '<', '<=', 'between'].includes(op);
 
   if (isNum) {
     const resolveTarget = (rawT, defVal = 0) => {
@@ -503,6 +525,10 @@ function evalConditionClient(cond, ctx) {
   if (op === 'contains') {
     if (!tStr) return false;
     return tStr.split(',').map((x) => x.trim()).filter(Boolean).some((tok) => aStr.includes(tok));
+  }
+  if (op === 'contains_not_first') {
+    if (!tStr) return false;
+    return tStr.split(',').map((x) => x.trim()).filter(Boolean).some((tok) => aStr.indexOf(tok) > 0);
   }
   if (op === 'not_contains') {
     if (!tStr) return true;
@@ -723,7 +749,16 @@ export function summarizeFormulaIndonesian(formula) {
     const parts = rules.slice(0, 3).map((r, i) => {
       const condText = (r.conditions || [])
         .map((c) => {
-          const sliceTag = c.slice_start ? ` [${c.slice_start}:${c.slice_len || 1}]` : '';
+          const mode = c.slice_mode || (c.slice_start ? 'mid' : '');
+          const sliceTag = mode === 'len'
+            ? ' [Len]'
+            : mode === 'left'
+              ? ` [Left:${c.slice_len || 1}]`
+              : mode === 'right'
+                ? ` [Right:${c.slice_len || 1}]`
+                : mode === 'mid'
+                  ? ` [${c.slice_start || 1}:${c.slice_len || 1}]`
+                  : '';
           return `${getVarLabel(c.var)}${sliceTag} ${c.op} ${c.value}${c.op === 'between' ? `..${c.value2}` : ''}`;
         })
         .join(` ${r.logic === 'OR' ? 'ATAU' : 'DAN'} `);

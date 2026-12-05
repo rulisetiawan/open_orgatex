@@ -1092,25 +1092,17 @@ def build_batch_context(
 # 5. CONDITION & FORMULA EVALUATOR (ALL 4 TYPES × SINGLE/MULTI OUTPUTS)
 # =============================================================================
 
-def _apply_condition_slice(actual: Any, cond: Dict[str, Any]) -> Tuple[Any, bool]:
-    """Optional Mid(RTrim(val), slice_start, slice_len) for dynamic substring/digit checks."""
+def _apply_condition_slice(actual: Any, cond: Dict[str, Any]) -> Tuple[Any, bool, bool]:
+    """Optional Mid/Left/Right/Len + Trim transform for dynamic substring/length checks."""
+    mode = str(cond.get("slice_mode") or "").strip().lower()
     raw_start = cond.get("slice_start")
-    if raw_start is None or str(raw_start).strip() == "":
-        return actual, False
-    try:
-        start = int(raw_start)
-    except (TypeError, ValueError):
-        return actual, False
-    if start < 1:
-        return actual, False
+    if not mode:
+        if raw_start is None or str(raw_start).strip() == "":
+            return actual, False, False
+        mode = "mid"
 
-    raw_len = cond.get("slice_len")
-    try:
-        length = int(raw_len) if raw_len is not None and str(raw_len).strip() != "" else 1
-    except (TypeError, ValueError):
-        length = 1
-    if length < 1:
-        length = 1
+    if mode not in ("mid", "left", "right", "len"):
+        return actual, False, False
 
     trim_mode = str(cond.get("slice_trim") or "rtrim").strip().lower()
     s = "" if actual is None else str(actual)
@@ -1121,8 +1113,31 @@ def _apply_condition_slice(actual: Any, cond: Dict[str, Any]) -> Tuple[Any, bool
     elif trim_mode == "trim":
         s = s.strip()
 
+    if mode == "len":
+        return float(len(s)), True, True
+
+    raw_len = cond.get("slice_len")
+    try:
+        length = int(raw_len) if raw_len is not None and str(raw_len).strip() != "" else 1
+    except (TypeError, ValueError):
+        length = 1
+    if length < 1:
+        length = 1
+
+    if mode == "left":
+        return s[:length], True, False
+    if mode == "right":
+        return s[-length:] if length <= len(s) else s, True, False
+
+    # mode == "mid"
+    try:
+        start = int(raw_start) if raw_start is not None and str(raw_start).strip() != "" else 1
+    except (TypeError, ValueError):
+        return actual, False, False
+    if start < 1:
+        return actual, False, False
     idx = start - 1
-    return s[idx : idx + length], True
+    return s[idx : idx + length], True, False
 
 
 def _eval_condition(cond: Dict[str, Any], context: Dict[str, Any]) -> bool:
@@ -1131,8 +1146,8 @@ def _eval_condition(cond: Dict[str, Any], context: Dict[str, Any]) -> bool:
     target = cond.get("value")
     target2 = cond.get("value2")
 
-    actual, was_sliced = _apply_condition_slice(context.get(var_key), cond)
-    is_numeric_var = (var_key in NUMERIC_VARIABLE_KEYS) and not was_sliced
+    actual, was_sliced, force_num = _apply_condition_slice(context.get(var_key), cond)
+    is_numeric_var = force_num or ((var_key in NUMERIC_VARIABLE_KEYS) and not was_sliced)
 
     if is_numeric_var or op in (">", ">=", "<", "<=", "between"):
         a_num = _to_float(actual, 0.0)
