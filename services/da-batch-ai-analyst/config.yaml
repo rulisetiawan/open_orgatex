@@ -1,0 +1,8 @@
+database:
+  scada_url: "postgresql://postgres:sensorSMM!@192.168.100.30:5433/pt_smm_scada?sslmode=disable"
+  jetflow_url: "postgresql://postgres:sensorSMM!@192.168.100.30:5433/pt_smm_jetflow?sslmode=disable"
+
+ollama:
+  url: "http://host.docker.internal:11434"
+  model: "llama3.2:3b"
+  timeout_sec: 300

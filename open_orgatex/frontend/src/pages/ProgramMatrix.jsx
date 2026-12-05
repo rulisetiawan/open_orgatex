@@ -21,7 +21,8 @@ import {
   ClipboardCopy,
   ClipboardPaste,
   Send,
-  Server
+  Server,
+  RefreshCw
 } from 'lucide-react';
 import typeconfFallback from '../data/typeconf_da02_da03.json';
 import { useToast } from '../context/ToastContext';
@@ -122,6 +123,7 @@ export default function ProgramMatrix() {
   const [isSaving, setIsSaving] = useState(false);
   const [isCompiling, setIsCompiling] = useState(false);
   const [isTransferringFtp, setIsTransferringFtp] = useState(false);
+  const [isSyncingPrograms, setIsSyncingPrograms] = useState(false);
   const [ftpModal, setFtpModal] = useState(null);
   const [machinesInfo, setMachinesInfo] = useState([]);
 
@@ -842,6 +844,34 @@ export default function ProgramMatrix() {
     }
   };
 
+  const handleSyncPrograms = async () => {
+    const targetM = String(activeMachine || '16F').trim().toUpperCase();
+    const targetObj = machinesInfo.find(
+      (m) => String(m.machine_no || '').trim().toUpperCase() === targetM
+    );
+
+    setIsSyncingPrograms(true);
+    try {
+      const res = await axios.post(`/api/programs/fetch-from-machine/${targetM}`, {
+        ip_address: targetObj?.ip_address || undefined,
+        ftp_port: targetObj?.ftp_port || 21,
+        controller_type: targetObj?.controller_type || undefined,
+        timeout: 10.0
+      });
+      const msg = res.data?.message || `Sinkronisasi program Mesin ${targetM} selesai.`;
+      if (res.data?.success) {
+        toast.success(msg);
+      } else {
+        toast.warning(msg);
+      }
+      await fetchProgramList();
+    } catch (err) {
+      toast.error(`Gagal sinkronisasi program: ${err.response?.data?.detail || err.message}`);
+    } finally {
+      setIsSyncingPrograms(false);
+    }
+  };
+
   return (
     <div className="space-y-4">
       {/* ============================================================ */}
@@ -896,6 +926,18 @@ export default function ProgramMatrix() {
                   className="w-full rounded-lg border border-stroke dark:border-strokedark bg-gray-50 dark:bg-slate-900 pl-9 pr-3 py-2 text-xs text-black dark:text-white outline-none focus:border-primary"
                 />
               </div>
+
+              {/* Sinkronisasi Program button */}
+              <button
+                type="button"
+                onClick={handleSyncPrograms}
+                disabled={isSyncingPrograms}
+                title={`Sinkronkan / tarik program .PRG dari Mesin ${activeMachine} (HMI/FTP & workspace) ke Database`}
+                className="inline-flex items-center gap-1.5 rounded-lg border border-emerald-300 dark:border-emerald-700 bg-emerald-50 dark:bg-emerald-950/40 px-3 py-2 text-xs font-bold text-emerald-700 dark:text-emerald-300 hover:bg-emerald-100 dark:hover:bg-emerald-900/60 disabled:opacity-60 transition"
+              >
+                <RefreshCw className={`w-3.5 h-3.5 ${isSyncingPrograms ? 'animate-spin' : ''}`} />
+                <span>{isSyncingPrograms ? 'Menyinkronkan...' : 'Sinkronisasi Program'}</span>
+              </button>
 
               {/* Prominent + Tambah Program button */}
               <button
@@ -1090,6 +1132,17 @@ export default function ProgramMatrix() {
 
             {/* Action Buttons */}
             <div className="flex items-center gap-2 flex-wrap">
+              <button
+                type="button"
+                onClick={handleSyncPrograms}
+                disabled={isSyncingPrograms}
+                title={`Sinkronkan / tarik program .PRG dari Mesin ${activeMachine} (HMI/FTP & workspace) ke Database`}
+                className="inline-flex items-center gap-1.5 rounded-lg border border-emerald-300 dark:border-emerald-700 bg-emerald-50 dark:bg-emerald-950/40 px-2.5 py-1.5 text-xs font-bold text-emerald-700 dark:text-emerald-300 hover:bg-emerald-100 dark:hover:bg-emerald-900/60 disabled:opacity-60 transition"
+              >
+                <RefreshCw className={`w-3.5 h-3.5 ${isSyncingPrograms ? 'animate-spin' : ''}`} />
+                <span>{isSyncingPrograms ? 'Menyinkronkan...' : 'Sinkronisasi Program'}</span>
+              </button>
+
               <button
                 type="button"
                 onClick={handleStartNewGridProgram}

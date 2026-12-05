@@ -27,6 +27,7 @@ type FTPClient struct {
 
 type ControllerStatus struct {
 	BatchNo     string    `json:"batch_no"`
+	BatchRef    string    `json:"batch_ref,omitempty"`
 	StepNo      int       `json:"step_no"`
 	ProgramNo   string    `json:"program_no"`
 	StatusText  string    `json:"status_text"`
@@ -119,7 +120,7 @@ func (c *FTPClient) FetchStatusAct() (*ControllerStatus, []byte, error) {
 		StatusText:  "RUNNING",
 	}
 
-	// 1. Extract batch number at offset 36..48 (skipping leading null bytes in SETEX struct)
+	// 1. Extract batch reference at offset 36..48 and real batch_no (program_code) at offset 52..64
 	if len(statusBytes) >= 48 {
 		trimmed := bytes.TrimLeft(statusBytes[36:48], "\x00 ")
 		if idx := bytes.IndexByte(trimmed, 0); idx >= 0 {
@@ -127,16 +128,29 @@ func (c *FTPClient) FetchStatusAct() (*ControllerStatus, []byte, error) {
 		}
 		rawB := regexp.MustCompile(`[^A-Za-z0-9_-]`).ReplaceAllString(string(trimmed), "")
 		if len(rawB) >= 4 {
-			status.BatchNo = rawB
+			status.BatchRef = rawB
 		}
 	}
-	if status.BatchNo == "" {
+	if status.BatchRef == "" {
 		reBatch := regexp.MustCompile(`\b\d{6}\b`)
 		matches := reBatch.FindAllString(string(statusBytes), -1)
 		if len(matches) > 0 {
 			sort.Strings(matches)
-			status.BatchNo = matches[len(matches)-1]
+			status.BatchRef = matches[len(matches)-1]
 		}
+	}
+	if len(statusBytes) >= 64 {
+		trimmedP := bytes.TrimLeft(statusBytes[52:64], "\x00 ")
+		if idx := bytes.IndexByte(trimmedP, 0); idx >= 0 {
+			trimmedP = trimmedP[:idx]
+		}
+		rawP := regexp.MustCompile(`[^A-Za-z0-9_-]`).ReplaceAllString(string(trimmedP), "")
+		if rawP != "" {
+			status.BatchNo = rawP
+		}
+	}
+	if status.BatchNo == "" {
+		status.BatchNo = status.BatchRef
 	}
 
 	// 2. Extract Step Number:

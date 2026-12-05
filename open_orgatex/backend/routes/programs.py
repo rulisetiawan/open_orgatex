@@ -1650,11 +1650,29 @@ class FetchFromMachineIn(BaseModel):
 @router.post("/fetch-from-machine/{machine_no}")
 def fetch_programs_from_machine(machine_no: str, req: Optional[FetchFromMachineIn] = None, db: Session = Depends(get_db)):
     """
-    Dinonaktifkan: Dashboard hanya membaca program dari database untuk mencegah koneksi FTP ganda ke kontroler.
+    Menarik / menyinkronkan berkas program .PRG dari kontroler HMI mesin (via FTP)
+    serta folder workspace lokal mesin ke dalam database PostgreSQL.
     """
-    raise HTTPException(
-        status_code=403,
-        detail="Unduh program langsung dari mesin via FTP di dashboard dinonaktifkan. Seluruh program dibaca dari database."
+    clean_no = (machine_no or "").strip().upper().replace("MESIN_", "")
+    if not clean_no:
+        raise HTTPException(status_code=400, detail="Kode mesin tidak valid.")
+
+    m = db.query(Machine).filter(Machine.machine_no == clean_no).first()
+    ip = req.ip_address.strip() if (req and req.ip_address) else (m.ip_address if m and m.ip_address else None)
+    ftp_port = (req.ftp_port if (req and req.ftp_port) else (m.ftp_port if m and m.ftp_port else 21))
+    timeout = req.timeout if (req and req.timeout) else 10.0
+
+    controller_type = (req.controller_type if (req and req.controller_type) else (m.controller_type if m else "")) or ""
+    remote_dir = req.remote_dir.strip() if (req and req.remote_dir) else None
+    if not remote_dir and "797" in controller_type.upper():
+        remote_dir = "/Flashdisk/SC797CE/Programs"
+
+    return fetch_machine_programs_from_hmi(
+        machine_no=clean_no,
+        ip=ip,
+        ftp_port=ftp_port,
+        timeout=timeout,
+        remote_dir=remote_dir,
     )
 
 

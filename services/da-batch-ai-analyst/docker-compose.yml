@@ -1,0 +1,15 @@
+services:
+  da-batch-ai-analyst:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    image: da-batch-ai-analyst:0.1.0
+    container_name: da_batch_ai_analyst
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    environment:
+      - TZ=Asia/Jakarta
+      - CONFIG_PATH=/app/config.yaml
+    volumes:
+      - ./config.yaml:/app/config.yaml:ro
+      - ./reports:/app/reports

@@ -27,6 +27,7 @@ type TelemetryPayload struct {
 	AssetID   string               `json:"asset_id"`
 	MachineID string               `json:"machine_id"`
 	BatchNo   string               `json:"batch_no,omitempty"`
+	BatchRef  string               `json:"batch_ref,omitempty"`
 	StepNo    int                  `json:"step_no,omitempty"`
 	ProgramNo string               `json:"program_no,omitempty"`
 	Tags      map[string]TagMetric `json:"tags"`
@@ -38,6 +39,7 @@ type StatusPayload struct {
 	MachineID        string    `json:"machine_id"`
 	ConnectionStatus string    `json:"connection_status"`
 	BatchNo          string    `json:"batch_no"`
+	BatchRef         string    `json:"batch_ref,omitempty"`
 	StepNo           int       `json:"step_no"`
 	ProgramNo        string    `json:"program_no"`
 }

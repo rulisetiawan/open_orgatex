@@ -680,19 +680,27 @@ export default function Programs({ routeMode = 'LIST' }) {
         remote_dir: currentRemoteDir,
         timeout: 10.0
       });
+      const msg = res.data.message || `Sinkronisasi program Mesin ${activeMachine} selesai.`;
       setNotification({
         type: res.data.success ? 'success' : 'error',
-        title: res.data.success ? 'Unduh Program Berhasil!' : 'Pemberitahuan Unduh Program',
-        message: res.data.message || `Pemeriksaan program Mesin ${activeMachine} selesai.`
+        title: res.data.success ? 'Sinkronisasi Program Berhasil!' : 'Pemberitahuan Sinkronisasi Program',
+        message: msg
       });
+      if (res.data.success) {
+        toast.success(msg);
+      } else {
+        toast.warning(msg);
+      }
       await fetchProgramList();
       setFilterMachineScope('ACTIVE');
     } catch (err) {
+      const msg = err.response?.data?.detail || err.message;
       setNotification({
         type: 'error',
-        title: 'Gagal Mengunduh Program',
-        message: err.response?.data?.detail || err.message
+        title: 'Gagal Sinkronisasi Program',
+        message: msg
       });
+      toast.error('Gagal sinkronisasi program: ' + msg);
     } finally {
       setIsFetchingFromMachine(false);
       setTimeout(() => setNotification(null), 6000);
@@ -2156,6 +2164,15 @@ export default function Programs({ routeMode = 'LIST' }) {
               >
                 <Upload className="w-3.5 h-3.5 text-primary dark:text-indigo-300" />
                 <span>Impor .PRG</span>
+              </button>
+              <button
+                onClick={handleFetchProgramsFromMachine}
+                disabled={isFetchingFromMachine}
+                className="flex items-center gap-1.5 px-3 py-2 rounded-lg bg-emerald-50 dark:bg-emerald-900/40 hover:bg-emerald-100 dark:hover:bg-emerald-800/60 border border-emerald-200 dark:border-emerald-500/50 text-emerald-700 dark:text-emerald-300 text-xs font-semibold shadow-xs transition disabled:opacity-50"
+                title={`Sinkronkan / tarik program .PRG dari Mesin ${activeMachine} (HMI/FTP & workspace) ke Database`}
+              >
+                <RefreshCw className={`w-3.5 h-3.5 ${isFetchingFromMachine ? 'animate-spin' : ''}`} />
+                <span>{isFetchingFromMachine ? 'Menyinkronkan...' : 'Sinkronisasi Program'}</span>
               </button>
               <button
                 onClick={handleSyncDB}

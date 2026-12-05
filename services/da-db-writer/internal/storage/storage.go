@@ -16,12 +16,27 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 )
 
+type activeBatchInfo struct {
+	BatchNo  string
+	BatchRef string
+}
+
+type scadaTelemetrySample struct {
+	AssetID  string
+	TagCode  string
+	SourceTS time.Time
+	Value    float64
+}
+
 type Storage struct {
-	jetflowPool  *pgxpool.Pool
-	scadaPool    *pgxpool.Pool
-	logger       *slog.Logger
-	knownAssets  sync.Map // map[string]bool (asset_id -> exists in pt_smm_scada.asset)
-	knownTagDefs sync.Map // map[string]struct{} (tag_code already registered in tag_definition)
+	jetflowPool     *pgxpool.Pool
+	scadaPool       *pgxpool.Pool
+	logger          *slog.Logger
+	knownAssets     sync.Map // map[string]bool (asset_id -> exists in pt_smm_scada.asset)
+	knownTagDefs    sync.Map // map[string]struct{} (tag_code already registered in tag_definition)
+	activeBatches   sync.Map // map[string]activeBatchInfo (machine_id/asset_id -> active batch_no + batch_ref)
+	batchLookupDone sync.Map // map[string]struct{} (machine_id already seeded from DB on startup)
+	lastCurveTS     sync.Map // map[string]time.Time (asset_id|batch_ref -> latest curve timestamp synced to telemetry_sample)
 }
 
 type TagMetric struct {
@@ -37,6 +52,7 @@ type TelemetryPayload struct {
 	AssetID   string               `json:"asset_id"`
 	MachineID string               `json:"machine_id"`
 	BatchNo   string               `json:"batch_no,omitempty"`
+	BatchRef  string               `json:"batch_ref,omitempty"`
 	StepNo    int                  `json:"step_no,omitempty"`
 	ProgramNo string               `json:"program_no,omitempty"`
 	Tags      map[string]TagMetric `json:"tags"`
@@ -278,11 +294,287 @@ func NewStorage(ctx context.Context, jetflowURL, scadaURL string, maxConns, minC
 		return nil, fmt.Errorf("connect scada pool: %w", err)
 	}
 
-	return &Storage{
+	st := &Storage{
 		jetflowPool: jfPool,
 		scadaPool:   scadaPool,
 		logger:      logger,
-	}, nil
+	}
+	st.ensureDatalogBatchColumns(ctx)
+	st.ensureScadaTelemetryIndex(ctx)
+	return st, nil
+}
+
+// ensureScadaTelemetryIndex ensures pt_smm_scada.telemetry_sample has a unique index on (asset_id, tag_code, source_ts)
+// so re-polled batch_curve samples can be inserted idempotently with ON CONFLICT DO NOTHING.
+func (s *Storage) ensureScadaTelemetryIndex(ctx context.Context) {
+	if s.scadaPool == nil {
+		return
+	}
+	if _, err := s.scadaPool.Exec(ctx, `
+		CREATE UNIQUE INDEX IF NOT EXISTS uq_telemetry_sample_asset_tag_ts
+		ON telemetry_sample (asset_id, tag_code, source_ts);
+	`); err != nil && s.logger != nil {
+		s.logger.Warn("Failed ensuring telemetry_sample unique index", "error", err)
+	}
+}
+
+func (s *Storage) insertScadaTelemetrySamples(ctx context.Context, samples []scadaTelemetrySample) {
+	if s.scadaPool == nil || len(samples) == 0 {
+		return
+	}
+	const chunkSize = 250
+	const query = `
+		INSERT INTO telemetry_sample (asset_id, tag_code, source_ts, value_number)
+		VALUES ($1, $2, $3, $4)
+		ON CONFLICT (asset_id, tag_code, source_ts) DO NOTHING;
+	`
+	for i := 0; i < len(samples); i += chunkSize {
+		end := i + chunkSize
+		if end > len(samples) {
+			end = len(samples)
+		}
+		batch := &pgx.Batch{}
+		for _, sm := range samples[i:end] {
+			batch.Queue(query, sm.AssetID, sm.TagCode, sm.SourceTS, sm.Value)
+		}
+		br := s.scadaPool.SendBatch(ctx, batch)
+		if err := br.Close(); err != nil && s.logger != nil {
+			s.logger.Debug("Error inserting pt_smm_scada.telemetry_sample chunk", "rows", end-i, "error", err)
+		}
+	}
+}
+
+// ensureScadaTagDefinitions registers tag codes in pt_smm_scada.tag_definition if not yet cached.
+func (s *Storage) ensureScadaTagDefinitions(ctx context.Context, assetID string, defs []struct {
+	code string
+	role string
+	unit string
+}) {
+	if s.scadaPool == nil || assetID == "" || len(defs) == 0 {
+		return
+	}
+	batchDef := &pgx.Batch{}
+	added := make([]string, 0, len(defs))
+	for _, d := range defs {
+		if _, seen := s.knownTagDefs.Load(d.code); seen {
+			continue
+		}
+		role := d.role
+		if role == "" {
+			role = "PV"
+		}
+		batchDef.Queue(`
+			INSERT INTO tag_definition (tag_code, asset_id, signal_role, engineering_unit, source_status, active, created_at, stale_after_seconds, freshness_mode, display_name)
+			VALUES ($1, $2, $3, $4, 'LIVE', TRUE, NOW(), 60, 'TAG_TIMESTAMP', $1)
+			ON CONFLICT (tag_code) DO UPDATE SET asset_id = EXCLUDED.asset_id;
+		`, d.code, assetID, role, d.unit)
+		added = append(added, d.code)
+	}
+	if batchDef.Len() == 0 {
+		return
+	}
+	br := s.scadaPool.SendBatch(ctx, batchDef)
+	if err := br.Close(); err == nil {
+		for _, code := range added {
+			s.knownTagDefs.Store(code, struct{}{})
+		}
+	}
+}
+
+// buildBatchCurveScadaSamples converts PR<batch>.LOG points into pt_smm_scada.telemetry_sample rows
+// using Option B: only metrics not already sent by da-setex-collector (skipping TEMPERATURE_PV and STEP_CODE).
+func buildBatchCurveScadaSamples(assetID string, points []CyclicPoint, afterTS time.Time) ([]scadaTelemetrySample, time.Time) {
+	aid := strings.TrimSpace(assetID)
+	if aid == "" || len(points) == 0 {
+		return nil, afterTS
+	}
+	maxTS := afterTS
+	samples := make([]scadaTelemetrySample, 0, len(points)*5)
+	for _, pt := range points {
+		if pt.LogTimestamp.IsZero() {
+			continue
+		}
+		if !afterTS.IsZero() && !pt.LogTimestamp.After(afterTS) {
+			continue
+		}
+		if pt.LogTimestamp.After(maxTS) {
+			maxTS = pt.LogTimestamp
+		}
+		samples = append(samples,
+			scadaTelemetrySample{aid, fmt.Sprintf("SMM.%s.MAIN_TANK.TEMPERATURE_SV", aid), pt.LogTimestamp, pt.TempSP},
+			scadaTelemetrySample{aid, fmt.Sprintf("SMM.%s.CIRCULATION_PUMP.SPEED_PV", aid), pt.LogTimestamp, pt.PumpSpeedPercent},
+			scadaTelemetrySample{aid, fmt.Sprintf("SMM.%s.REEL.SPEED_PV", aid), pt.LogTimestamp, pt.ReelSpeedMPM},
+			scadaTelemetrySample{aid, fmt.Sprintf("SMM.%s.VESSEL.PRESSURE_PV", aid), pt.LogTimestamp, pt.VesselPressureBar},
+		)
+		if pt.TempPT100T2 > 0 {
+			samples = append(samples, scadaTelemetrySample{
+				aid, fmt.Sprintf("SMM.%s.MAIN_TANK.TEMPERATURE_T2_PV", aid), pt.LogTimestamp, pt.TempPT100T2,
+			})
+		}
+	}
+	return samples, maxTS
+}
+
+// ensureDatalogBatchColumns adds batch_no to datalog_cyclic_records and batch_ref_no to datalog_iw_records if missing.
+func (s *Storage) ensureDatalogBatchColumns(ctx context.Context) {
+	if s.jetflowPool == nil {
+		return
+	}
+	stmts := []string{
+		`ALTER TABLE datalog_cyclic_records ADD COLUMN IF NOT EXISTS batch_no VARCHAR(50);`,
+		`CREATE INDEX IF NOT EXISTS idx_cyclic_batch_no_time ON datalog_cyclic_records (batch_no, log_timestamp);`,
+		`ALTER TABLE datalog_iw_records ADD COLUMN IF NOT EXISTS batch_ref_no VARCHAR(50);`,
+		`CREATE INDEX IF NOT EXISTS idx_iw_batch_ref_time ON datalog_iw_records (batch_ref_no, time);`,
+	}
+	for _, q := range stmts {
+		if _, err := s.jetflowPool.Exec(ctx, q); err != nil && s.logger != nil {
+			s.logger.Warn("Failed ensuring datalog batch column/index", "query", q, "error", err)
+		}
+	}
+}
+
+func cleanBatchIdentifier(val string) string {
+	v := strings.TrimSpace(val)
+	if v == "" || v == "000000" || strings.EqualFold(v, "UNKNOWN") {
+		return ""
+	}
+	return v
+}
+
+func (s *Storage) setActiveBatch(machineID, assetID, batchNo, batchRef string) {
+	bno := cleanBatchIdentifier(batchNo)
+	bref := cleanBatchIdentifier(batchRef)
+	if bno == "" && bref == "" {
+		return
+	}
+	if bno == "" {
+		bno = bref
+	}
+	if bref == "" {
+		bref = bno
+	}
+	info := activeBatchInfo{BatchNo: bno, BatchRef: bref}
+	if m := strings.TrimSpace(machineID); m != "" {
+		s.activeBatches.Store("m:"+m, info)
+	}
+	if a := strings.TrimSpace(assetID); a != "" {
+		s.activeBatches.Store("a:"+a, info)
+	}
+}
+
+func (s *Storage) clearActiveBatch(machineID, assetID string) {
+	if m := strings.TrimSpace(machineID); m != "" {
+		s.activeBatches.Delete("m:" + m)
+	}
+	if a := strings.TrimSpace(assetID); a != "" {
+		s.activeBatches.Delete("a:" + a)
+	}
+}
+
+func (s *Storage) getCachedActiveBatch(machineID, assetID string) (activeBatchInfo, bool) {
+	if m := strings.TrimSpace(machineID); m != "" {
+		if v, ok := s.activeBatches.Load("m:" + m); ok {
+			return v.(activeBatchInfo), true
+		}
+	}
+	if a := strings.TrimSpace(assetID); a != "" {
+		if v, ok := s.activeBatches.Load("a:" + a); ok {
+			return v.(activeBatchInfo), true
+		}
+	}
+	return activeBatchInfo{}, false
+}
+
+// resolveTelemetryBatch resolves (batch_no, batch_ref_no) for telemetry payloads using:
+// 1. Explicit payload fields
+// 2. In-memory activeBatches cache (populated by STATUS.ACT / batch_curve / batch_program)
+// 3. One-time DB fallback lookup in batch_headers / live_iw_telemetry
+func (s *Storage) resolveTelemetryBatch(ctx context.Context, machineID, assetID, rawBatchNo, rawBatchRef string) (string, string) {
+	bno := cleanBatchIdentifier(rawBatchNo)
+	bref := cleanBatchIdentifier(rawBatchRef)
+
+	if bno != "" && bref != "" {
+		s.setActiveBatch(machineID, assetID, bno, bref)
+		return bno, bref
+	}
+
+	if cached, ok := s.getCachedActiveBatch(machineID, assetID); ok {
+		if bno == "" {
+			bno = cached.BatchNo
+		}
+		if bref == "" && (bno == cached.BatchNo || bno == cached.BatchRef) {
+			bref = cached.BatchRef
+		}
+		if bno != "" && bref != "" {
+			return bno, bref
+		}
+	}
+
+	if s.jetflowPool != nil {
+		mKey := strings.TrimSpace(machineID)
+		if bno != "" || bref != "" {
+			key := bno
+			if key == "" {
+				key = bref
+			}
+			var dbBatchNo, dbBatchRef string
+			err := s.jetflowPool.QueryRow(ctx, `
+				SELECT COALESCE(batch_no, ''), COALESCE(batch_ref_no, '')
+				FROM batch_headers
+				WHERE batch_no = $1 OR batch_ref_no = $1
+				ORDER BY created_at DESC NULLS LAST
+				LIMIT 1;
+			`, key).Scan(&dbBatchNo, &dbBatchRef)
+			if err == nil {
+				if bno == "" {
+					bno = cleanBatchIdentifier(dbBatchNo)
+				}
+				if bref == "" {
+					bref = cleanBatchIdentifier(dbBatchRef)
+				}
+			}
+		} else if mKey != "" {
+			if _, done := s.batchLookupDone.LoadOrStore(mKey, struct{}{}); !done {
+				var liveBatch string
+				err := s.jetflowPool.QueryRow(ctx, `
+					SELECT COALESCE(batch_no, '')
+					FROM live_iw_telemetry
+					WHERE machine_id = $1;
+				`, mKey).Scan(&liveBatch)
+				if err == nil {
+					liveBatch = cleanBatchIdentifier(liveBatch)
+					if liveBatch != "" {
+						var dbBatchNo, dbBatchRef string
+						err2 := s.jetflowPool.QueryRow(ctx, `
+							SELECT COALESCE(batch_no, ''), COALESCE(batch_ref_no, '')
+							FROM batch_headers
+							WHERE batch_no = $1 OR batch_ref_no = $1
+							ORDER BY created_at DESC NULLS LAST
+							LIMIT 1;
+						`, liveBatch).Scan(&dbBatchNo, &dbBatchRef)
+						if err2 == nil {
+							bno = cleanBatchIdentifier(dbBatchNo)
+							bref = cleanBatchIdentifier(dbBatchRef)
+						}
+						if bno == "" {
+							bno = liveBatch
+						}
+					}
+				}
+			}
+		}
+	}
+
+	if bno != "" && bref == "" {
+		bref = bno
+	}
+	if bref != "" && bno == "" {
+		bno = bref
+	}
+	if bno != "" || bref != "" {
+		s.setActiveBatch(machineID, assetID, bno, bref)
+	}
+	return bno, bref
 }
 
 // ensureMachineConfigTable creates pt_smm_jetflow.machine_config if it does not exist.
@@ -362,6 +654,10 @@ func (s *Storage) IngestTelemetry(ctx context.Context, p TelemetryPayload) error
 	if now.IsZero() {
 		now = time.Now()
 	}
+
+	batchNo, batchRef := s.resolveTelemetryBatch(ctx, p.MachineID, p.AssetID, p.BatchNo, p.BatchRef)
+	p.BatchNo = batchNo
+	p.BatchRef = batchRef
 
 	// Extract primary temp if available
 	var currentTemp float64
@@ -467,19 +763,30 @@ func (s *Storage) IngestTelemetry(ctx context.Context, p TelemetryPayload) error
 			// Trigger Jetflow asset snapshot calculation once per telemetry cycle
 			_, _ = s.scadaPool.Exec(ctx, "SELECT sync_jetflow_asset_snapshot($1);", p.AssetID)
 		}
+
+		scadaSamples := make([]scadaTelemetrySample, 0, len(sortedTagNames))
+		for _, tagName := range sortedTagNames {
+			scadaSamples = append(scadaSamples, scadaTelemetrySample{
+				AssetID:  p.AssetID,
+				TagCode:  tagName,
+				SourceTS: now,
+				Value:    p.Tags[tagName].Value,
+			})
+		}
+		s.insertScadaTelemetrySamples(ctx, scadaSamples)
 	}
 
 	// 3.1.1 Update SCADA asset_snapshot & batch_process_run so :8788 Digital Automation dashboard shows live batch
 	if p.BatchNo != "" && p.AssetID != "" {
-		s.ensureScadaBatchAndSnapshot(ctx, p.AssetID, p.BatchNo, "", p.ProgramNo)
+		s.ensureScadaBatchAndSnapshot(ctx, p.AssetID, p.BatchNo, p.BatchRef, p.ProgramNo)
 	}
 
 	// 4. Historian insertion to datalog_iw_records for key process metrics
 	if len(p.Tags) > 0 {
 		batchJf := &pgx.Batch{}
 		queryDatalog := `
-			INSERT INTO datalog_iw_records (time, machine_id, asset_id, batch_no, step_no, tag_name, value, raw_value, quality)
-			VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9);
+			INSERT INTO datalog_iw_records (time, machine_id, asset_id, batch_no, batch_ref_no, step_no, tag_name, value, raw_value, quality)
+			VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10);
 		`
 		for tagName, metric := range p.Tags {
 			// Save key PV, SV, and Totalizers to historian
@@ -496,7 +803,7 @@ func (s *Storage) IngestTelemetry(ctx context.Context, p TelemetryPayload) error
 			default:
 				rawInt = int(metric.Value)
 			}
-			batchJf.Queue(queryDatalog, now, p.MachineID, p.AssetID, p.BatchNo, p.StepNo, tagName, metric.Value, rawInt, metric.Quality)
+			batchJf.Queue(queryDatalog, now, p.MachineID, p.AssetID, p.BatchNo, p.BatchRef, p.StepNo, tagName, metric.Value, rawInt, metric.Quality)
 		}
 		brJf := s.jetflowPool.SendBatch(ctx, batchJf)
 		_ = brJf.Close()
@@ -536,6 +843,7 @@ func (s *Storage) IngestTelemetryBatch(ctx context.Context, payloads []Telemetry
 	// 1. Collect all historian rows & keep latest payload per machine_id
 	latestByMachine := make(map[string]TelemetryPayload, len(payloads))
 	copyRows := make([][]interface{}, 0, len(payloads)*32)
+	scadaSamples := make([]scadaTelemetrySample, 0, len(payloads)*16)
 
 	for _, p := range payloads {
 		now := p.Timestamp
@@ -543,11 +851,13 @@ func (s *Storage) IngestTelemetryBatch(ctx context.Context, payloads []Telemetry
 			now = time.Now()
 		}
 		p.Timestamp = now
+		p.BatchNo, p.BatchRef = s.resolveTelemetryBatch(ctx, p.MachineID, p.AssetID, p.BatchNo, p.BatchRef)
 
 		if prev, ok := latestByMachine[p.MachineID]; !ok || !now.Before(prev.Timestamp) {
 			latestByMachine[p.MachineID] = p
 		}
 
+		knownScada := p.AssetID != "" && s.isKnownScadaAsset(ctx, p.AssetID)
 		for tagName, metric := range p.Tags {
 			var rawInt int
 			switch v := metric.Raw.(type) {
@@ -563,17 +873,27 @@ func (s *Storage) IngestTelemetryBatch(ctx context.Context, payloads []Telemetry
 				rawInt = int(metric.Value)
 			}
 			copyRows = append(copyRows, []interface{}{
-				now, p.MachineID, p.AssetID, p.BatchNo, p.StepNo, tagName, metric.Value, rawInt, metric.Quality,
+				now, p.MachineID, p.AssetID, p.BatchNo, p.BatchRef, p.StepNo, tagName, metric.Value, rawInt, metric.Quality,
 			})
+			if knownScada {
+				scadaSamples = append(scadaSamples, scadaTelemetrySample{
+					AssetID:  p.AssetID,
+					TagCode:  tagName,
+					SourceTS: now,
+					Value:    metric.Value,
+				})
+			}
 		}
 	}
+
+	s.insertScadaTelemetrySamples(ctx, scadaSamples)
 
 	// 2. Bulk COPY all historian rows into datalog_iw_records in 1 round-trip
 	if len(copyRows) > 0 {
 		_, err := s.jetflowPool.CopyFrom(
 			ctx,
 			pgx.Identifier{"datalog_iw_records"},
-			[]string{"time", "machine_id", "asset_id", "batch_no", "step_no", "tag_name", "value", "raw_value", "quality"},
+			[]string{"time", "machine_id", "asset_id", "batch_no", "batch_ref_no", "step_no", "tag_name", "value", "raw_value", "quality"},
 			pgx.CopyFromRows(copyRows),
 		)
 		if err != nil {
@@ -716,7 +1036,7 @@ func (s *Storage) IngestTelemetryBatch(ctx context.Context, payloads []Telemetry
 	for _, mID := range machineIDs {
 		p := latestByMachine[mID]
 		if p.BatchNo != "" && p.AssetID != "" {
-			s.ensureScadaBatchAndSnapshot(ctx, p.AssetID, p.BatchNo, "", p.ProgramNo)
+			s.ensureScadaBatchAndSnapshot(ctx, p.AssetID, p.BatchNo, p.BatchRef, p.ProgramNo)
 		}
 	}
 
@@ -881,12 +1201,12 @@ func (s *Storage) markScadaBatchCompleted(ctx context.Context, assetID, batchNo,
 	_, _ = s.scadaPool.Exec(ctx, `
 		UPDATE batch_process_run
 		SET run_status = 'COMPLETED',
-		    ended_at = COALESCE(ended_at, $3),
+		    ended_at = GREATEST(COALESCE(ended_at, $3), $3),
 		    progress_percent = 100.00,
 		    source_updated_at = NOW(),
 		    updated_at = NOW()
 		WHERE asset_id = $1 AND (batch_no = $2 OR (NULLIF($4, '') IS NOT NULL AND batch_ref = $4))
-		  AND (run_status <> 'COMPLETED' OR ended_at IS NULL);
+		  AND (run_status <> 'COMPLETED' OR ended_at IS NULL OR ended_at < $3);
 	`, aid, bno, endedAt, bref)
 
 	_, _ = s.scadaPool.Exec(ctx, `
@@ -998,11 +1318,13 @@ func (s *Storage) IngestStatus(ctx context.Context, p StatusPayload) error {
 
 	// Auto-register new batch in batch_headers (pt_smm_jetflow) and SCADA tables (pt_smm_scada)
 	if strings.TrimSpace(p.BatchNo) != "" {
+		s.setActiveBatch(p.MachineID, p.AssetID, p.BatchNo, p.BatchRef)
 		s.ensureBatchHeader(ctx, p.MachineID, p.BatchRef, p.BatchNo, p.ProgramNo)
 		if p.ConnectionStatus == "ONLINE" {
 			s.ensureScadaBatchAndSnapshot(ctx, p.AssetID, p.BatchNo, p.BatchRef, p.ProgramNo)
 		}
 	} else if scadaState == "idle" && p.AssetID != "" {
+		s.clearActiveBatch(p.MachineID, p.AssetID)
 		_, _ = s.scadaPool.Exec(ctx, `
 			UPDATE asset_snapshot
 			SET machine_state = 'idle',
@@ -1114,11 +1436,19 @@ func (s *Storage) upsertScadaRunStateTags(ctx context.Context, p StatusPayload, 
 			updated_at = NOW(),
 			message_id = gen_random_uuid();
 	`
+	runSamples := make([]scadaTelemetrySample, 0, len(specs))
 	for _, sp := range specs {
 		batchLatest.Queue(qLatest, sp.code, aid, sp.val, ts)
+		runSamples = append(runSamples, scadaTelemetrySample{
+			AssetID:  aid,
+			TagCode:  sp.code,
+			SourceTS: ts,
+			Value:    sp.val,
+		})
 	}
 	brLatest := s.scadaPool.SendBatch(ctx, batchLatest)
 	_ = brLatest.Close()
+	s.insertScadaTelemetrySamples(ctx, runSamples)
 
 	// Sync asset_snapshot.machine_state accurately from STATUS.ACT / FTP fallback state
 	if p.RunModeCode > 0 || p.BlockState > 0 || p.MachineState != "" {
@@ -1672,6 +2002,7 @@ func (s *Storage) upsertScadaStepTag(ctx context.Context, assetID string, stepNo
 		fmt.Sprintf("SMM.%s.MACHINE.PROCESS_STEP_CODE", aid),
 		fmt.Sprintf("SMM.%s.PROCESS.STEP_CODE", aid),
 	}
+	stepSamples := make([]scadaTelemetrySample, 0, len(stepTags))
 	for _, tc := range stepTags {
 		_, _ = s.scadaPool.Exec(ctx, `
 			INSERT INTO tag_definition (tag_code, asset_id, signal_role, engineering_unit, source_status, active, created_at, stale_after_seconds, freshness_mode, display_name)
@@ -1689,33 +2020,49 @@ func (s *Storage) upsertScadaStepTag(ctx context.Context, assetID string, stepNo
 				updated_at = NOW(),
 				message_id = gen_random_uuid();
 		`, tc, aid, float64(stepNo), ts)
+		stepSamples = append(stepSamples, scadaTelemetrySample{
+			AssetID:  aid,
+			TagCode:  tc,
+			SourceTS: ts,
+			Value:    float64(stepNo),
+		})
 	}
+	s.insertScadaTelemetrySamples(ctx, stepSamples)
 	_, _ = s.scadaPool.Exec(ctx, "SELECT sync_jetflow_asset_snapshot($1);", aid)
 }
 
-// IngestBatchCurve stores parsed PR<batch>.LOG curve points into datalog_cyclic_records.
+	// IngestBatchCurve stores parsed PR<batch>.LOG curve points into datalog_cyclic_records.
 func (s *Storage) IngestBatchCurve(ctx context.Context, p BatchCurvePayload) error {
 	if len(p.Points) == 0 {
 		return nil
 	}
 
-	machineNo := p.MachineID
+	machineNo := strings.TrimSpace(p.MachineID)
 	if machineNo == "" && len(p.Points) > 0 {
-		machineNo = p.Points[0].MachineNo
+		machineNo = strings.TrimSpace(p.Points[0].MachineNo)
 	}
-	batchRef := strings.TrimSpace(p.BatchRef)
+	batchRef := cleanBatchIdentifier(p.BatchRef)
 	if batchRef == "" && len(p.Points) > 0 {
-		batchRef = strings.TrimSpace(p.Points[0].BatchRefNo)
+		batchRef = cleanBatchIdentifier(p.Points[0].BatchRefNo)
 	}
-	s.ensureBatchHeader(ctx, machineNo, batchRef, p.BatchNo, "")
+	batchNo := cleanBatchIdentifier(p.BatchNo)
+	if batchNo == "" {
+		batchNo = batchRef
+	}
+	if batchRef == "" {
+		batchRef = batchNo
+	}
+	s.setActiveBatch(machineNo, p.AssetID, batchNo, batchRef)
+	s.ensureBatchHeader(ctx, machineNo, batchRef, batchNo, "")
 
 	// Chunk points in batches of 200 to prevent oversized SQL statements
 	chunkSize := 200
 	query := `
 		INSERT INTO datalog_cyclic_records 
-		(log_timestamp, machine_no, batch_ref_no, temp_pv, temp_sp, temp_pt100_t2, pump_speed_percent, reel_speed_mpm, vessel_pressure_bar, step_no, raw_digital_bits)
-		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)
+		(log_timestamp, machine_no, batch_ref_no, batch_no, temp_pv, temp_sp, temp_pt100_t2, pump_speed_percent, reel_speed_mpm, vessel_pressure_bar, step_no, raw_digital_bits)
+		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12)
 		ON CONFLICT (log_timestamp, machine_no, batch_ref_no) DO UPDATE SET
+			batch_no = COALESCE(NULLIF(EXCLUDED.batch_no, ''), datalog_cyclic_records.batch_no),
 			temp_pv = EXCLUDED.temp_pv,
 			temp_sp = EXCLUDED.temp_sp,
 			temp_pt100_t2 = EXCLUDED.temp_pt100_t2,
@@ -1735,8 +2082,12 @@ func (s *Storage) IngestBatchCurve(ctx context.Context, p BatchCurvePayload) err
 
 		batch := &pgx.Batch{}
 		for _, pt := range chunk {
+			ptRef := cleanBatchIdentifier(pt.BatchRefNo)
+			if ptRef == "" {
+				ptRef = batchRef
+			}
 			batch.Queue(query,
-				pt.LogTimestamp, pt.MachineNo, pt.BatchRefNo,
+				pt.LogTimestamp, pt.MachineNo, ptRef, batchNo,
 				pt.TempPV, pt.TempSP, pt.TempPT100T2,
 				pt.PumpSpeedPercent, pt.ReelSpeedMPM, pt.VesselPressureBar,
 				pt.StepNo, pt.RawDigitalBits,
@@ -1749,7 +2100,85 @@ func (s *Storage) IngestBatchCurve(ctx context.Context, p BatchCurvePayload) err
 		}
 	}
 
+	// Sync batch_curve metrics (Option B: non-overlapping tags) into pt_smm_scada.telemetry_sample & batch_process_run
+	aid := strings.TrimSpace(p.AssetID)
+	if aid != "" && s.isKnownScadaAsset(ctx, aid) {
+		if batchNo != "" {
+			s.ensureScadaBatchAndSnapshot(ctx, aid, batchNo, batchRef, "")
+		}
+		s.ensureScadaTagDefinitions(ctx, aid, []struct {
+			code string
+			role string
+			unit string
+		}{
+			{fmt.Sprintf("SMM.%s.MAIN_TANK.TEMPERATURE_SV", aid), "SV", "°C"},
+			{fmt.Sprintf("SMM.%s.MAIN_TANK.TEMPERATURE_T2_PV", aid), "PV", "°C"},
+			{fmt.Sprintf("SMM.%s.CIRCULATION_PUMP.SPEED_PV", aid), "PV", "%"},
+			{fmt.Sprintf("SMM.%s.REEL.SPEED_PV", aid), "PV", "m/min"},
+			{fmt.Sprintf("SMM.%s.VESSEL.PRESSURE_PV", aid), "PV", "bar"},
+		})
+		curveKey := aid + "|" + batchRef
+		var afterTS time.Time
+		if v, ok := s.lastCurveTS.Load(curveKey); ok {
+			afterTS = v.(time.Time)
+		}
+		samples, maxTS := buildBatchCurveScadaSamples(aid, p.Points, afterTS)
+		if len(samples) > 0 {
+			s.insertScadaTelemetrySamples(ctx, samples)
+			s.lastCurveTS.Store(curveKey, maxTS)
+		}
+	}
+
 	return nil
+}
+
+func parseWIBTimestamp(raw string) *time.Time {
+	s := strings.TrimSpace(raw)
+	if s == "" {
+		return nil
+	}
+	loc, locErr := time.LoadLocation("Asia/Jakarta")
+	if locErr != nil {
+		loc = time.FixedZone("WIB", 7*3600)
+	}
+	for _, layout := range []string{time.RFC3339, "2006-01-02T15:04:05", "2006-01-02 15:04:05"} {
+		var parsed time.Time
+		var parseErr error
+		if layout == time.RFC3339 {
+			parsed, parseErr = time.Parse(layout, s)
+		} else {
+			parsed, parseErr = time.ParseInLocation(layout, s, loc)
+		}
+		if parseErr == nil && !parsed.IsZero() && parsed.Before(time.Now().Add(24*time.Hour)) {
+			return &parsed
+		}
+	}
+	return nil
+}
+
+func extractMaxProgramStepTS(programRaw json.RawMessage) *time.Time {
+	if len(programRaw) == 0 {
+		return nil
+	}
+	var steps []struct {
+		StartedAt string `json:"started_at"`
+		EndedAt   string `json:"ended_at"`
+	}
+	if err := json.Unmarshal(programRaw, &steps); err != nil {
+		return nil
+	}
+	var maxTS *time.Time
+	for _, st := range steps {
+		for _, candidate := range []string{st.EndedAt, st.StartedAt} {
+			if ts := parseWIBTimestamp(candidate); ts != nil {
+				if maxTS == nil || ts.After(*maxTS) {
+					t := *ts
+					maxTS = &t
+				}
+			}
+		}
+	}
+	return maxTS
 }
 
 // IngestBatchProgram stores parsed PRG recipe steps into pt_smm_scada.batch_process_run.payload_json
@@ -1763,6 +2192,7 @@ func (s *Storage) IngestBatchProgram(ctx context.Context, p BatchProgramPayload)
 	}
 
 	// Ensure parent production_batch and batch_process_run rows exist
+	s.setActiveBatch("", aid, bno, bref)
 	s.ensureScadaBatchAndSnapshot(ctx, aid, bno, bref, p.ProgramNo)
 
 	// Persist BatchInfo metadata (customer, fabric, color, order_no, weight, liquor, parameters) into pt_smm_scada.production_batch & pt_smm_jetflow.batch_headers
@@ -1902,25 +2332,9 @@ func (s *Storage) IngestBatchProgram(ctx context.Context, p BatchProgramPayload)
 
 	var actualStartedAt *time.Time
 	if p.BatchInfo != nil && strings.TrimSpace(p.BatchInfo.StartedAt) != "" {
-		rawStart := strings.TrimSpace(p.BatchInfo.StartedAt)
-		loc, locErr := time.LoadLocation("Asia/Jakarta")
-		if locErr != nil {
-			loc = time.FixedZone("WIB", 7*3600)
-		}
-		for _, layout := range []string{time.RFC3339, "2006-01-02T15:04:05", "2006-01-02 15:04:05"} {
-			var parsed time.Time
-			var parseErr error
-			if layout == time.RFC3339 {
-				parsed, parseErr = time.Parse(layout, rawStart)
-			} else {
-				parsed, parseErr = time.ParseInLocation(layout, rawStart, loc)
-			}
-			if parseErr == nil && !parsed.IsZero() && parsed.Before(time.Now().Add(24*time.Hour)) {
-				actualStartedAt = &parsed
-				break
-			}
-		}
+		actualStartedAt = parseWIBTimestamp(p.BatchInfo.StartedAt)
 	}
+	maxStepTS := extractMaxProgramStepTS(p.Program)
 
 	_, err = s.scadaPool.Exec(ctx, `
 		UPDATE batch_process_run
@@ -1928,10 +2342,15 @@ func (s *Storage) IngestBatchProgram(ctx context.Context, p BatchProgramPayload)
 		    progress_percent = ROUND($4::numeric, 2),
 		    payload_json = COALESCE(payload_json, '{}'::jsonb) || $5::jsonb,
 		    started_at = COALESCE($7, started_at),
+		    ended_at = CASE
+		        WHEN run_status = 'COMPLETED' AND $8::timestamptz IS NOT NULL
+		        THEN GREATEST(COALESCE(ended_at, $8), $8)
+		        ELSE ended_at
+		    END,
 		    source_updated_at = NOW(),
 		    updated_at = NOW()
 		WHERE asset_id = $1 AND (batch_no = $2 OR (NULLIF($6, '') IS NOT NULL AND batch_ref = $6));
-	`, aid, bno, recipeCode, progress, payloadBytes, bref, actualStartedAt)
+	`, aid, bno, recipeCode, progress, payloadBytes, bref, actualStartedAt, maxStepTS)
 	if err != nil {
 		return err
 	}
@@ -1951,7 +2370,11 @@ func (s *Storage) IngestBatchProgram(ctx context.Context, p BatchProgramPayload)
 
 	// If PR<batch>.LOG indicates batch has ended, mark batch_process_run & production_batch COMPLETED
 	if p.BatchSummary != nil && p.BatchSummary.BatchEnded {
-		s.markScadaBatchCompleted(ctx, aid, bno, bref, time.Now())
+		endTS := time.Now()
+		if maxStepTS != nil {
+			endTS = *maxStepTS
+		}
+		s.markScadaBatchCompleted(ctx, aid, bno, bref, endTS)
 	}
 
 	if p.CurrentStep > 0 {
@@ -1994,6 +2417,12 @@ func (s *Storage) upsertScadaInterventTag(ctx context.Context, assetID string, i
 			updated_at = NOW(),
 			message_id = gen_random_uuid();
 	`, tagCode, aid, val, ts)
+	s.insertScadaTelemetrySamples(ctx, []scadaTelemetrySample{{
+		AssetID:  aid,
+		TagCode:  tagCode,
+		SourceTS: ts,
+		Value:    val,
+	}})
 }
 
 // persistBatchAuditToJetflow stores PR.LOG operator interventions, alarms, and batch consumption totals idempotently.
@@ -2081,9 +2510,90 @@ func (s *Storage) persistBatchAuditToJetflow(ctx context.Context, p BatchProgram
 			`, bNo, mNo, p.BatchSummary.WaterL, p.BatchSummary.PowerKwh, p.BatchSummary.SteamKg, string(rawSum))
 		}
 	}
+
+	// 4. Mirror PR.LOG audit data (summary, alarms, operator timeline) into pt_smm_scada
+	aid := strings.TrimSpace(p.AssetID)
+	bref := strings.TrimSpace(p.BatchRef)
+	if aid != "" && s.scadaPool != nil && s.isKnownScadaAsset(ctx, aid) {
+		if p.BatchSummary != nil {
+			sumPatch, _ := json.Marshal(map[string]interface{}{"batch_summary": p.BatchSummary})
+			_, _ = s.scadaPool.Exec(ctx, `
+				UPDATE batch_process_run
+				SET payload_json = COALESCE(payload_json, '{}'::jsonb) || $3::jsonb,
+				    source_updated_at = NOW(),
+				    updated_at = NOW()
+				WHERE asset_id = $1 AND (batch_no = $2 OR (NULLIF($4, '') IS NOT NULL AND batch_ref = $4));
+			`, aid, bNo, sumPatch, bref)
+		}
+
+		for _, al := range p.BatchAlarms {
+			alTS, err := time.Parse("2006-01-02T15:04:05", al.AlarmTimestamp)
+			if err != nil {
+				continue
+			}
+			sev := strings.ToUpper(strings.TrimSpace(al.Severity))
+			if sev == "" {
+				sev = "WARNING"
+			}
+			state := "ACTIVE"
+			var clearedPtr *time.Time
+			if al.ClearedAt != nil && *al.ClearedAt != "" {
+				if ct, err2 := time.Parse("2006-01-02T15:04:05", *al.ClearedAt); err2 == nil {
+					clearedPtr = &ct
+					state = "CLEARED"
+				}
+			}
+			_, _ = s.scadaPool.Exec(ctx, `
+				INSERT INTO alarm_event (
+					alarm_event_id, asset_id, batch_no, severity, event_state,
+					alarm_code, title, detail, occurred_at, cleared_at, source_ts,
+					event_class, alarm_source
+				)
+				VALUES (
+					gen_random_uuid(), $1, NULLIF($2, ''), $3, $4,
+					$5, $6, $7, $8, $9, $8,
+					'BATCH_ALARM', 'PR_LOG'
+				)
+				ON CONFLICT (asset_id, batch_no, alarm_code, occurred_at) WHERE (event_class = 'BATCH_ALARM')
+				DO UPDATE SET
+					cleared_at = COALESCE(alarm_event.cleared_at, EXCLUDED.cleared_at),
+					event_state = CASE WHEN COALESCE(alarm_event.cleared_at, EXCLUDED.cleared_at) IS NOT NULL THEN 'CLEARED' ELSE alarm_event.event_state END;
+			`, aid, bNo, sev, state, al.AlarmCode, fmt.Sprintf("Alarm #%s", al.AlarmCode), al.AlarmText, alTS, clearedPtr)
+		}
+
+		for _, ev := range p.OperatorTimeline {
+			if ev.Type == "ALARM_ACTIVE" {
+				continue
+			}
+			evTS, err := time.Parse("2006-01-02T15:04:05", ev.TS)
+			if err != nil {
+				continue
+			}
+			title := ev.ParameterName
+			if title == "" {
+				title = ev.Type
+			}
+			rawJSON, _ := json.Marshal(ev)
+			_, _ = s.scadaPool.Exec(ctx, `
+				INSERT INTO machine_activity_event (
+					event_id, asset_id, process_type, category, event_title,
+					reason_text, batch_no, start_time, end_time, duration_seconds,
+					status, source_channel, metadata
+				)
+				SELECT gen_random_uuid(), $1, 'JETFLOW', 'OPERATOR_INTERVENTION', $2,
+				       $3, NULLIF($4, ''), $5, $5, 0,
+				       'RESOLVED', 'PR_LOG', $6::jsonb
+				WHERE NOT EXISTS (
+					SELECT 1 FROM machine_activity_event
+					WHERE asset_id = $1 AND category = 'OPERATOR_INTERVENTION' AND event_title = $2
+					  AND start_time = $5 AND source_channel = 'PR_LOG'
+				);
+			`, aid, title, ev.Detail, bNo, evTS, string(rawJSON))
+		}
+	}
 }
 
-// IngestAlarms stores parsed alarm records into datalog_alarms and updates cleared_at when alarms clear.
+// IngestAlarms stores parsed alarm records into datalog_alarms and mirrors them into pt_smm_scada.alarm_event.
 func (s *Storage) IngestAlarms(ctx context.Context, p AlarmsPayload) error {
 	if len(p.Alarms) == 0 {
 		return nil
@@ -2113,7 +2623,48 @@ func (s *Storage) IngestAlarms(ctx context.Context, p AlarmsPayload) error {
 	}
 
 	br := s.jetflowPool.SendBatch(ctx, batch)
-	return br.Close()
+	if err := br.Close(); err != nil {
+		return err
+	}
+
+	aid := strings.TrimSpace(p.AssetID)
+	if aid != "" && s.scadaPool != nil && s.isKnownScadaAsset(ctx, aid) {
+		scadaBatch := &pgx.Batch{}
+		for _, a := range p.Alarms {
+			bno, _ := s.resolveTelemetryBatch(ctx, a.MachineNo, aid, "", a.BatchRefNo)
+			if bno == "" {
+				bno = cleanBatchIdentifier(a.BatchRefNo)
+			}
+			sev := strings.ToUpper(strings.TrimSpace(a.Severity))
+			if sev == "" {
+				sev = "WARNING"
+			}
+			state := "ACTIVE"
+			if a.ClearedAt != nil {
+				state = "CLEARED"
+			}
+			scadaBatch.Queue(`
+				INSERT INTO alarm_event (
+					alarm_event_id, asset_id, batch_no, severity, event_state,
+					alarm_code, title, detail, occurred_at, cleared_at, source_ts,
+					event_class, alarm_source
+				)
+				VALUES (
+					gen_random_uuid(), $1, NULLIF($2, ''), $3, $4,
+					$5, $6, $7, $8, $9, $8,
+					'BATCH_ALARM', 'SETEX_ALARMS_LOG'
+				)
+				ON CONFLICT (asset_id, batch_no, alarm_code, occurred_at) WHERE (event_class = 'BATCH_ALARM')
+				DO UPDATE SET
+					cleared_at = COALESCE(alarm_event.cleared_at, EXCLUDED.cleared_at),
+					event_state = CASE WHEN COALESCE(alarm_event.cleared_at, EXCLUDED.cleared_at) IS NOT NULL THEN 'CLEARED' ELSE alarm_event.event_state END;
+			`, aid, bno, sev, state, a.AlarmCode, fmt.Sprintf("Alarm #%s", a.AlarmCode), a.AlarmText, a.AlarmTimestamp, a.ClearedAt)
+		}
+		brScada := s.scadaPool.SendBatch(ctx, scadaBatch)
+		_ = brScada.Close()
+	}
+
+	return nil
 }
 
 // IngestHmiEvents persists parsed SETEX EVENTS.LOG entries into existing pt_smm_scada tables

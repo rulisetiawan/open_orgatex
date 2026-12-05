@@ -258,6 +258,7 @@ func runMachineCollector(ctx context.Context, mCfg config.PilotMachineConfig, gl
 	// Shared machine state
 	var stateMu sync.RWMutex
 	currentBatchNo := ""
+	currentBatchRef := ""
 	currentStepNo := 0
 	currentProgramNo := ""
 
@@ -275,6 +276,9 @@ func runMachineCollector(ctx context.Context, mCfg config.PilotMachineConfig, gl
 		if st.BatchNo != "" {
 			currentBatchNo = st.BatchNo
 		}
+		if st.BatchRef != "" {
+			currentBatchRef = st.BatchRef
+		}
 		if st.StepNo > 0 {
 			currentStepNo = st.StepNo
 		}
@@ -282,6 +286,7 @@ func runMachineCollector(ctx context.Context, mCfg config.PilotMachineConfig, gl
 			currentProgramNo = st.ProgramNo
 		}
 		bNo := currentBatchNo
+		bRef := currentBatchRef
 		sNo := currentStepNo
 		pNo := currentProgramNo
 		stateMu.Unlock()
@@ -294,6 +299,7 @@ func runMachineCollector(ctx context.Context, mCfg config.PilotMachineConfig, gl
 			MachineID:        mCfg.MachineID,
 			ConnectionStatus: "ONLINE",
 			BatchNo:          bNo,
+			BatchRef:         bRef,
 			StepNo:           sNo,
 			ProgramNo:        pNo,
 		})
@@ -346,6 +352,7 @@ func runMachineCollector(ctx context.Context, mCfg config.PilotMachineConfig, gl
 
 			stateMu.RLock()
 			bNo := currentBatchNo
+			bRef := currentBatchRef
 			sNo := currentStepNo
 			pNo := currentProgramNo
 			stateMu.RUnlock()
@@ -577,6 +584,7 @@ func runMachineCollector(ctx context.Context, mCfg config.PilotMachineConfig, gl
 				AssetID:   mCfg.AssetID,
 				MachineID: mCfg.MachineID,
 				BatchNo:   bNo,
+				BatchRef:  bRef,
 				StepNo:    sNo,
 				ProgramNo: pNo,
 				Tags:      tagsMap,

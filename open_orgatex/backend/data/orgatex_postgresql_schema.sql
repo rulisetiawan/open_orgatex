@@ -277,6 +277,7 @@ CREATE TABLE IF NOT EXISTS la_dosing_orders (
 CREATE TABLE IF NOT EXISTS datalog_cyclic_records (
     id BIGSERIAL PRIMARY KEY,
     batch_ref_no VARCHAR(50) NOT NULL,
+    batch_no VARCHAR(50),
     machine_no VARCHAR(50) NOT NULL,
     log_timestamp TIMESTAMPTZ NOT NULL,
     temp_pv NUMERIC(5, 2),                   -- Suhu Aktual Bejana (PV) °C
@@ -293,6 +294,9 @@ CREATE TABLE IF NOT EXISTS datalog_cyclic_records (
 -- Index khusus untuk query kurva suhu berkecepatan tinggi
 CREATE INDEX IF NOT EXISTS idx_cyclic_batch_time 
 ON datalog_cyclic_records(batch_ref_no, log_timestamp);
+
+CREATE INDEX IF NOT EXISTS idx_cyclic_batch_no_time 
+ON datalog_cyclic_records(batch_no, log_timestamp);
 
 CREATE INDEX IF NOT EXISTS idx_cyclic_machine_time 
 ON datalog_cyclic_records(machine_no, log_timestamp);
