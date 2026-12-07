@@ -28,10 +28,117 @@ struct OllamaChatResponse {
     message: OllamaMessage,
 }
 
+#[derive(Debug, Deserialize)]
+struct OllamaTagsResponse {
+    #[serde(default)]
+    models: Vec<OllamaTagModel>,
+}
+
+#[derive(Debug, Deserialize)]
+struct OllamaTagModel {
+    name: String,
+}
+
+#[derive(Debug, Clone)]
+pub struct OllamaSummaryResult {
+    pub content: String,
+    pub url: String,
+    pub model: String,
+}
+
+fn select_model(preferred: &str, available: &[String]) -> Option<String> {
+    if available.is_empty() {
+        return None;
+    }
+
+    let pref = preferred.trim();
+    if pref.is_empty() || pref.eq_ignore_ascii_case("auto") {
+        return Some(available[0].clone());
+    }
+
+    if let Some(exact) = available.iter().find(|m| m.as_str() == pref) {
+        return Some(exact.clone());
+    }
+
+    if !pref.contains(':') {
+        let with_latest = format!("{}:latest", pref);
+        if let Some(matched) = available.iter().find(|m| m.as_str() == with_latest) {
+            return Some(matched.clone());
+        }
+    }
+
+    Some(available[0].clone())
+}
+
+async fn resolve_ollama_endpoint(cfg: &OllamaConfig) -> Result<(String, String)> {
+    let candidates = cfg.candidate_urls();
+    let probe_timeout = Duration::from_secs(cfg.probe_timeout_sec.max(1));
+    let probe_client = reqwest::Client::builder()
+        .timeout(probe_timeout)
+        .build()
+        .context("Failed to build HTTP probe client for Ollama")?;
+
+    let mut errors = Vec::new();
+
+    for base_url in &candidates {
+        let tags_url = format!("{}/api/tags", base_url.trim_end_matches('/'));
+        match probe_client.get(&tags_url).send().await {
+            Ok(resp) if resp.status().is_success() => {
+                match resp.json::<OllamaTagsResponse>().await {
+                    Ok(tags) => {
+                        let available: Vec<String> =
+                            tags.models.into_iter().map(|m| m.name).collect();
+                        if let Some(chosen_model) = select_model(&cfg.model, &available) {
+                            if !cfg.model.trim().is_empty()
+                                && !cfg.model.trim().eq_ignore_ascii_case("auto")
+                                && chosen_model != cfg.model.trim()
+                            {
+                                eprintln!(
+                                    "[4/4] Model '{}' tidak ditemukan di {}, beralih ke '{}' (tersedia: {}).",
+                                    cfg.model.trim(),
+                                    base_url,
+                                    chosen_model,
+                                    available.join(", ")
+                                );
+                            }
+                            return Ok((base_url.clone(), chosen_model));
+                        } else {
+                            errors.push(format!(
+                                "{} (terhubung, tetapi daftar model /api/tags kosong)",
+                                base_url
+                            ));
+                        }
+                    }
+                    Err(e) => {
+                        errors.push(format!("{} (gagal parse /api/tags: {})", base_url, e));
+                    }
+                }
+            }
+            Ok(resp) => {
+                errors.push(format!("{} (HTTP {})", base_url, resp.status()));
+            }
+            Err(e) => {
+                errors.push(format!("{} ({})", base_url, e));
+            }
+        }
+    }
+
+    anyhow::bail!(
+        "Tidak ada server Ollama yang dapat dijangkau. Kandidat yang dicoba: {}",
+        errors.join("; ")
+    )
+}
+
 pub async fn summarize_with_ollama(
     cfg: &OllamaConfig,
     ctx: &BatchAnalysisContext,
-) -> Result<String> {
+) -> Result<OllamaSummaryResult> {
+    let (resolved_url, resolved_model) = resolve_ollama_endpoint(cfg).await?;
+    eprintln!(
+        "[4/4] Menggunakan Ollama di {} (model: {})...",
+        resolved_url, resolved_model
+    );
+
     let client = reqwest::Client::builder()
         .timeout(Duration::from_secs(cfg.timeout_sec))
         .build()
@@ -62,7 +169,7 @@ ATURAN KETAT:
     );
 
     let req_body = OllamaChatRequest {
-        model: cfg.model.clone(),
+        model: resolved_model.clone(),
         messages: vec![
             OllamaMessage {
                 role: "system".to_string(),
@@ -77,7 +184,7 @@ ATURAN KETAT:
         options: OllamaOptions { temperature: 0.1 },
     };
 
-    let endpoint = format!("{}/api/chat", cfg.url.trim_end_matches('/'));
+    let endpoint = format!("{}/api/chat", resolved_url.trim_end_matches('/'));
     let resp = client
         .post(&endpoint)
         .json(&req_body)
@@ -101,5 +208,41 @@ ATURAN KETAT:
         .await
         .context("Failed to parse Ollama JSON response")?;
 
-    Ok(parsed.message.content)
+    Ok(OllamaSummaryResult {
+        content: parsed.message.content,
+        url: resolved_url,
+        model: resolved_model,
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::select_model;
+
+    #[test]
+    fn select_model_prefers_exact_match() {
+        let available = vec!["qwen2.5:7b".to_string(), "llama3.2:3b".to_string()];
+        assert_eq!(
+            select_model("llama3.2:3b", &available).as_deref(),
+            Some("llama3.2:3b")
+        );
+    }
+
+    #[test]
+    fn select_model_falls_back_to_first_available() {
+        let available = vec!["qwen2.5:7b".to_string(), "llama3.1:8b".to_string()];
+        assert_eq!(
+            select_model("llama3.2:3b", &available).as_deref(),
+            Some("qwen2.5:7b")
+        );
+        assert_eq!(
+            select_model("auto", &available).as_deref(),
+            Some("qwen2.5:7b")
+        );
+    }
+
+    #[test]
+    fn select_model_returns_none_when_empty() {
+        assert_eq!(select_model("llama3.2:3b", &[]), None);
+    }
 }

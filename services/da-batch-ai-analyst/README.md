@@ -9,10 +9,23 @@ Service CLI **read-only** berbasis Rust + AI Lokal (`Ollama`) untuk menganalisis
 4. **Konsumsi Air**: membandingkan `water_liters` aktual (`batch_consumptions` & `batch_summary.WaterL`) dengan target (`batch_headers.total_water_l` / `fabric_weight_kg * liquor_ratio`).
 5. **Perbandingan Data Bermasalah**: mendeteksi deviasi suhu tinggi, selisih sensor, alarm, intervensi, dan ketidaksesuaian antar tabel.
 
-## Cara Menjalankan (Docker + Ollama Lokal)
+## Cara Menjalankan (Docker Compose: Lokal vs Server)
 
-1. Pastikan **Docker Desktop** dan **Ollama** (`llama3.2:3b`) sedang berjalan di Windows.
-   *(Agar container Docker dapat mengakses Ollama di host Windows, pastikan Ollama mendengarkan `0.0.0.0:11434`, misalnya dengan env `OLLAMA_HOST=0.0.0.0:11434`).*
+- **Mode Server (Ollama `http://192.168.100.82:11434`)**:
+  ```powershell
+  cd services\da-batch-ai-analyst
+  docker compose -f docker-compose.server.yml run --rm da-batch-ai-analyst --batch <NOMOR_BATCH> --save
+  ```
+
+- **Mode Lokal (Ollama di host Windows `http://host.docker.internal:11434`)**:
+  *(Pastikan Ollama lokal mendengarkan `0.0.0.0:11434`, misalnya dengan env `OLLAMA_HOST=0.0.0.0:11434`.)*
+  ```powershell
+  cd services\da-batch-ai-analyst
+  docker compose run --rm da-batch-ai-analyst --batch <NOMOR_BATCH> --save
+  ```
+
+- **Mode CLI / Override Dinamis**:
+  Tanpa `OLLAMA_URL`, aplikasi mengecek `/api/tags` sesuai urutan di `config.yaml` (`192.168.100.82:11434` -> `host.docker.internal:11434` -> `localhost:11434`) dan memilih model yang tersedia. Bisa juga dioverride lewat `--ollama-url` / `--ollama-model`.
 
 2. Build image Docker (sekaligus menjalankan `cargo test`):
    ```powershell

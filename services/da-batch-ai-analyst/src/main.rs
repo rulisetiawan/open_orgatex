@@ -37,6 +37,14 @@ struct Cli {
     /// Simpan laporan ke folder reports/ (atau path tertentu)
     #[arg(long)]
     save: Option<Option<PathBuf>>,
+
+    /// Override URL server Ollama (misal: http://192.168.100.82:11434)
+    #[arg(long)]
+    ollama_url: Option<String>,
+
+    /// Override model Ollama (atau "auto" untuk pilih otomatis dari /api/tags)
+    #[arg(long)]
+    ollama_model: Option<String>,
 }
 
 #[tokio::main]
@@ -48,7 +56,21 @@ async fn main() -> Result<()> {
         .or_else(|| std::env::var("CONFIG_PATH").ok().map(PathBuf::from))
         .unwrap_or_else(|| PathBuf::from("config.yaml"));
 
-    let cfg = config::AppConfig::load(&cfg_path)?;
+    let mut cfg = config::AppConfig::load(&cfg_path)?;
+
+    if let Some(url) = cli.ollama_url.as_deref() {
+        let trimmed = url.trim();
+        if !trimmed.is_empty() {
+            cfg.ollama.url = trimmed.to_string();
+            cfg.ollama.urls.clear();
+        }
+    }
+    if let Some(model) = cli.ollama_model.as_deref() {
+        let trimmed = model.trim();
+        if !trimmed.is_empty() {
+            cfg.ollama.model = trimmed.to_string();
+        }
+    }
 
     eprintln!(
         "[1/4] Menghubungkan read-only ke PostgreSQL (pt_smm_scada & pt_smm_jetflow)..."
@@ -91,24 +113,25 @@ async fn main() -> Result<()> {
 
     if !cli.no_ai {
         eprintln!(
-            "[4/4] Mengirim ringkasan ke AI Lokal ({})...",
-            cfg.ollama.model
+            "[4/4] Memilih server Ollama secara dinamis (kandidat: {})...",
+            cfg.ollama.candidate_urls().join(", ")
         );
-        let ai_summary = llm::summarize_with_ollama(&cfg.ollama, &analysis).await?;
+        let ai_res = llm::summarize_with_ollama(&cfg.ollama, &analysis).await?;
         if !cli.json {
             report_output.push_str("\n\n============================================================\n");
             report_output.push_str(&format!(
-                "KESIMPULAN AI LOKAL (Model: {})\n",
-                cfg.ollama.model
+                "KESIMPULAN AI LOKAL (Model: {} @ {})\n",
+                ai_res.model, ai_res.url
             ));
             report_output.push_str("============================================================\n\n");
-            report_output.push_str(&ai_summary);
+            report_output.push_str(&ai_res.content);
             report_output.push('\n');
         } else {
             let combined = serde_json::json!({
                 "facts": analysis,
-                "ai_summary": ai_summary,
-                "model": cfg.ollama.model,
+                "ai_summary": ai_res.content,
+                "model": ai_res.model,
+                "ollama_url": ai_res.url,
             });
             report_output = serde_json::to_string_pretty(&combined)?;
         }

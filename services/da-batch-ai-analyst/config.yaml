@@ -3,6 +3,11 @@ database:
   jetflow_url: "postgresql://postgres:sensorSMM!@192.168.100.30:5433/pt_smm_jetflow?sslmode=disable"
 
 ollama:
-  url: "http://host.docker.internal:11434"
+  url: "http://192.168.100.82:11434"
+  urls:
+    - "http://192.168.100.82:11434"
+    - "http://host.docker.internal:11434"
+    - "http://localhost:11434"
   model: "llama3.2:3b"
   timeout_sec: 300
+  probe_timeout_sec: 2

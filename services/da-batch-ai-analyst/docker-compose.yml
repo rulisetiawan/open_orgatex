@@ -10,6 +10,8 @@ services:
     environment:
       - TZ=Asia/Jakarta
       - CONFIG_PATH=/app/config.yaml
+      - OLLAMA_URL=${OLLAMA_URL:-http://host.docker.internal:11434}
+      - OLLAMA_MODEL=${OLLAMA_MODEL:-}
     volumes:
       - ./config.yaml:/app/config.yaml:ro
       - ./reports:/app/reports

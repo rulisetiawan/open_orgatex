@@ -1340,14 +1340,34 @@ func (s *Storage) IngestStatus(ctx context.Context, p StatusPayload) error {
 	} else if strings.EqualFold(p.BatchCompletionStatus, "INCOMPLETE") && p.AssetID != "" && p.BatchNo != "" {
 		s.markScadaBatchIncomplete(ctx, p.AssetID, p.BatchNo, p.BatchRef, p.ErrorDetail)
 	} else if p.ConnectionStatus == "ONLINE" && (machineStatus == "RUNNING" || machineStatus == "PAUSED") && p.AssetID != "" && p.BatchNo != "" {
-		// Recover INCOMPLETE -> RUNNING if FTP connection returns and STATUS.ACT is readable again
+		// Recover INCOMPLETE or premature COMPLETED -> RUNNING when FTP/STATUS.ACT confirms the batch is actively running/paused
+		aid := strings.TrimSpace(p.AssetID)
+		bno := strings.TrimSpace(p.BatchNo)
+		bref := strings.TrimSpace(p.BatchRef)
 		_, _ = s.scadaPool.Exec(ctx, `
 			UPDATE batch_process_run
 			SET run_status = 'RUNNING',
+			    ended_at = NULL,
 			    updated_at = NOW()
 			WHERE asset_id = $1 AND (batch_no = $2 OR (NULLIF($3, '') IS NOT NULL AND batch_ref = $3))
-			  AND run_status = 'INCOMPLETE';
-		`, strings.TrimSpace(p.AssetID), strings.TrimSpace(p.BatchNo), strings.TrimSpace(p.BatchRef))
+			  AND run_status IN ('INCOMPLETE', 'COMPLETED');
+		`, aid, bno, bref)
+		_, _ = s.scadaPool.Exec(ctx, `
+			UPDATE production_batch
+			SET batch_status = 'RUNNING',
+			    updated_at = NOW()
+			WHERE batch_no = $1 AND batch_status = 'COMPLETED';
+		`, bno)
+		if scadaState != "" {
+			_, _ = s.scadaPool.Exec(ctx, `
+				UPDATE asset_snapshot
+				SET batch_no = $2,
+				    machine_state = $3,
+				    connected = TRUE,
+				    updated_at = NOW()
+				WHERE asset_id = $1;
+			`, aid, bno, scadaState)
+		}
 	}
 
 	// Update lightweight SCADA step & machine run-state tags from STATUS.ACT
