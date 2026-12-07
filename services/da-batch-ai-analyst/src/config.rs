@@ -41,27 +41,27 @@ fn default_probe_timeout_sec() -> u64 {
     2
 }
 
+fn push_unique_url(candidates: &mut Vec<String>, raw: &str) {
+    let trimmed = raw.trim().trim_end_matches('/');
+    if !trimmed.is_empty() && !candidates.iter().any(|existing| existing == trimmed) {
+        candidates.push(trimmed.to_string());
+    }
+}
+
 impl OllamaConfig {
     /// Mengembalikan daftar URL kandidat Ollama secara berurutan tanpa duplikat.
     pub fn candidate_urls(&self) -> Vec<String> {
         let mut candidates = Vec::new();
-        let mut push_unique = |raw: &str| {
-            let trimmed = raw.trim().trim_end_matches('/');
-            if !trimmed.is_empty() && !candidates.iter().any(|existing: &String| existing == trimmed)
-            {
-                candidates.push(trimmed.to_string());
-            }
-        };
 
-        push_unique(&self.url);
+        push_unique_url(&mut candidates, &self.url);
         for u in &self.urls {
-            push_unique(u);
+            push_unique_url(&mut candidates, u);
         }
 
         if candidates.is_empty() {
-            push_unique("http://192.168.100.82:11434");
-            push_unique("http://host.docker.internal:11434");
-            push_unique("http://localhost:11434");
+            push_unique_url(&mut candidates, "http://192.168.100.82:11434");
+            push_unique_url(&mut candidates, "http://host.docker.internal:11434");
+            push_unique_url(&mut candidates, "http://localhost:11434");
         }
 
         candidates
