@@ -1,0 +1,24 @@
+server:
+  host: "0.0.0.0"
+  port: 8095
+
+rag:
+  knowledge_dir: "./knowledge"
+  top_k: 4
+
+database:
+  scada_url: "postgresql://postgres:sensorSMM!@192.168.100.30:5433/pt_smm_scada?sslmode=disable"
+  jetflow_url: "postgresql://postgres:sensorSMM!@192.168.100.30:5433/pt_smm_jetflow?sslmode=disable"
+
+ollama:
+  url: "http://192.168.100.82:11434"
+  urls:
+    - "http://192.168.100.82:11434"
+    - "http://host.docker.internal:11434"
+    - "http://localhost:11434"
+  model: "qwen2.5:1.5b"
+  timeout_sec: 180
+  probe_timeout_sec: 2
+  keep_alive: "30m"
+  num_ctx: 3072
+  num_predict: 600

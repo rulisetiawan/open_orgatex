@@ -1,0 +1,7 @@
+[workspace]
+resolver = "2"
+members = [
+    "da-batch-core",
+    "da-batch-ai-analyst",
+    "da-ai-assistant",
+]

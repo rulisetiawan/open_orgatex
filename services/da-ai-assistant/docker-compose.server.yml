@@ -1,0 +1,19 @@
+services:
+  da-ai-assistant:
+    build:
+      context: ..
+      dockerfile: da-ai-assistant/Dockerfile
+    image: da-ai-assistant:0.1.0
+    container_name: da_ai_assistant
+    restart: unless-stopped
+    ports:
+      - "8095:8095"
+    environment:
+      - TZ=Asia/Jakarta
+      - CONFIG_PATH=/app/config.yaml
+      - KNOWLEDGE_DIR=/app/knowledge
+      - OLLAMA_URL=${OLLAMA_URL:-http://192.168.100.82:11434}
+      - OLLAMA_MODEL=${OLLAMA_MODEL:-qwen2.5:1.5b}
+    volumes:
+      - ./config.yaml:/app/config.yaml:ro
+      - ./knowledge:/app/knowledge:ro

@@ -1,20 +1,21 @@
-# Stage 1: Build & Test
+# Build context MUST be services/ (docker build -f da-batch-ai-analyst/Dockerfile .)
 FROM rust:1.88-slim-bookworm AS builder
 
-WORKDIR /app
+WORKDIR /workspace
 COPY Cargo.toml ./
-# Create dummy main to cache dependencies
-RUN mkdir -p src && echo "fn main() {}" > src/main.rs && cargo build --release && rm -rf src
+COPY da-batch-core ./da-batch-core
+COPY da-batch-ai-analyst ./da-batch-ai-analyst
+COPY da-ai-assistant/Cargo.toml ./da-ai-assistant/Cargo.toml
+RUN mkdir -p da-ai-assistant/src && echo "fn main() {}" > da-ai-assistant/src/main.rs
 
-COPY src ./src
-RUN touch src/main.rs && cargo test --release && cargo build --release
+RUN cargo test --release -p da-batch-core -p da-batch-ai-analyst && \
+    cargo build --release -p da-batch-ai-analyst
 
-# Stage 2: Minimal Runtime
 FROM debian:bookworm-slim
 
 ENV TZ=Asia/Jakarta
 WORKDIR /app
 
-COPY --from=builder /app/target/release/da-batch-ai-analyst /usr/local/bin/da-batch-ai-analyst
+COPY --from=builder /workspace/target/release/da-batch-ai-analyst /usr/local/bin/da-batch-ai-analyst
 
 ENTRYPOINT ["da-batch-ai-analyst"]

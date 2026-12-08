@@ -1,8 +1,8 @@
 services:
   da-batch-ai-analyst:
     build:
-      context: .
-      dockerfile: Dockerfile
+      context: ..
+      dockerfile: da-batch-ai-analyst/Dockerfile
     image: da-batch-ai-analyst:0.1.0
     container_name: da_batch_ai_analyst
     environment:
