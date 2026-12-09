@@ -128,50 +128,91 @@ func (w *PGWriter) WriteLiveTelemetry(
 		_, _ = w.jetflowPool.Exec(ctx, queryMachine, currentTemp, batchNo, stepNo, now, machineID)
 	}
 
-	// 3. Batch upsert into pt_smm_scada.tag_latest
+	// 3. Bulk COPY + upsert into pt_smm_scada.tag_latest
 	if len(tagRecords) > 0 {
-		batch := &pgx.Batch{}
-		queryScada := `
-			INSERT INTO tag_latest (tag_code, asset_id, value_number, quality, source_ts, ingested_at, updated_at, message_id)
-			VALUES ($1, $2, $3, 'GOOD', $4, NOW(), NOW(), gen_random_uuid())
-			ON CONFLICT (tag_code) DO UPDATE SET
-				value_number = EXCLUDED.value_number,
-				quality = 'GOOD',
-				source_ts = EXCLUDED.source_ts,
-				ingested_at = NOW(),
-				updated_at = NOW(),
-				message_id = gen_random_uuid();
-		`
-		for _, tr := range tagRecords {
-			batch.Queue(queryScada, tr.TagName, assetID, tr.Value, tr.Timestamp)
-		}
-
-		br := w.scadaPool.SendBatch(ctx, batch)
-		if err := br.Close(); err != nil {
-			w.logger.Warn("Error batch updating tag_latest in pt_smm_scada", "error", err)
+		if err := w.copyUpsertTagLatest(ctx, assetID, tagRecords); err != nil {
+			w.logger.Warn("Error bulk updating tag_latest in pt_smm_scada", "error", err)
 		} else {
 			// Trigger Jetflow asset_snapshot calculation
 			_, _ = w.scadaPool.Exec(ctx, "SELECT sync_jetflow_asset_snapshot($1);", assetID)
 		}
 	}
 
-	// 4. Batch insert into pt_smm_jetflow.datalog_iw_records (Historical Hypertable)
+	// 4. Bulk COPY into pt_smm_jetflow.datalog_iw_records (Historical Hypertable)
 	if len(tagRecords) > 0 {
-		batchJf := &pgx.Batch{}
-		queryDatalog := `
-			INSERT INTO datalog_iw_records (time, machine_id, asset_id, batch_no, step_no, tag_name, value, raw_value, quality)
-			VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9);
-		`
+		copyRows := make([][]interface{}, 0, len(tagRecords))
 		for _, tr := range tagRecords {
-			batchJf.Queue(queryDatalog, tr.Timestamp, machineID, assetID, batchNo, stepNo, tr.TagName, tr.Value, int(tr.Raw), tr.Quality)
+			copyRows = append(copyRows, []interface{}{
+				tr.Timestamp, machineID, assetID, batchNo, stepNo, tr.TagName, tr.Value, int(tr.Raw), tr.Quality,
+			})
 		}
-		brJf := w.jetflowPool.SendBatch(ctx, batchJf)
-		if err := brJf.Close(); err != nil {
-			w.logger.Debug("Error inserting datalog_iw_records", "error", err)
+		if _, err := w.jetflowPool.CopyFrom(
+			ctx,
+			pgx.Identifier{"datalog_iw_records"},
+			[]string{"time", "machine_id", "asset_id", "batch_no", "step_no", "tag_name", "value", "raw_value", "quality"},
+			pgx.CopyFromRows(copyRows),
+		); err != nil {
+			w.logger.Debug("Error bulk copying datalog_iw_records", "rows", len(copyRows), "error", err)
 		}
 	}
 
 	return nil
+}
+
+func (w *PGWriter) copyUpsertTagLatest(ctx context.Context, assetID string, tagRecords []TagValueRecord) error {
+	dedup := make(map[string]TagValueRecord, len(tagRecords))
+	for _, tr := range tagRecords {
+		if prev, ok := dedup[tr.TagName]; !ok || !tr.Timestamp.Before(prev.Timestamp) {
+			dedup[tr.TagName] = tr
+		}
+	}
+	copyRows := make([][]interface{}, 0, len(dedup))
+	for _, tr := range dedup {
+		copyRows = append(copyRows, []interface{}{tr.TagName, assetID, tr.Value, tr.Timestamp})
+	}
+	if len(copyRows) == 0 {
+		return nil
+	}
+
+	tx, err := w.scadaPool.Begin(ctx)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = tx.Rollback(ctx) }()
+
+	if _, err := tx.Exec(ctx, `
+		CREATE TEMP TABLE tmp_tag_latest ON COMMIT DROP AS
+		SELECT tag_code, asset_id, value_number, source_ts FROM tag_latest LIMIT 0;
+	`); err != nil {
+		return err
+	}
+
+	if _, err := tx.CopyFrom(
+		ctx,
+		pgx.Identifier{"tmp_tag_latest"},
+		[]string{"tag_code", "asset_id", "value_number", "source_ts"},
+		pgx.CopyFromRows(copyRows),
+	); err != nil {
+		return err
+	}
+
+	if _, err := tx.Exec(ctx, `
+		INSERT INTO tag_latest (tag_code, asset_id, value_number, quality, source_ts, ingested_at, updated_at, message_id)
+		SELECT tag_code, asset_id, value_number, 'GOOD', source_ts, NOW(), NOW(), gen_random_uuid()
+		FROM tmp_tag_latest
+		ON CONFLICT (tag_code) DO UPDATE SET
+			value_number = EXCLUDED.value_number,
+			quality = 'GOOD',
+			source_ts = EXCLUDED.source_ts,
+			ingested_at = NOW(),
+			updated_at = NOW(),
+			message_id = gen_random_uuid()
+		WHERE EXCLUDED.source_ts >= tag_latest.source_ts;
+	`); err != nil {
+		return err
+	}
+
+	return tx.Commit(ctx)
 }
 
 // LoadMachineTagMappings loads active register tag mappings from public.cfg_machine_iw_tag_mapping.

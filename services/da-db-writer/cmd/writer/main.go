@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"da-db-writer/internal/config"
+	"da-db-writer/internal/kafka"
 	"da-db-writer/internal/mqtt"
 	"da-db-writer/internal/storage"
 )
@@ -61,6 +62,14 @@ func main() {
 	}
 	defer store.Close()
 	logger.Info("Connected to PostgreSQL databases (pt_smm_jetflow & pt_smm_scada)")
+
+	if cfg.Kafka.Enabled {
+		kafkaProd := kafka.NewProducer(cfg.Kafka.Brokers, cfg.Kafka.Topic, logger)
+		if kafkaProd != nil {
+			defer kafkaProd.Close()
+			store.SetKafkaProducer(kafkaProd)
+		}
+	}
 
 	// 3. Initialize EMQX Consumer with Shared Subscription (unique client_id per replica)
 	clientID := strings.TrimSpace(os.Getenv("CLIENT_ID"))

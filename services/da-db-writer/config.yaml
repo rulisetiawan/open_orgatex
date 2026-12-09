@@ -19,3 +19,9 @@ database:
   scada_url: "postgresql://postgres:sensorSMM!@192.168.100.30:5433/pt_smm_scada?sslmode=disable"
   max_conns: 25
   min_conns: 5
+
+kafka:
+  enabled: true
+  brokers:
+    - "192.168.100.30:9092"
+  topic: "scada.tag_latest.changed"

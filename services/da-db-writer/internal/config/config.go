@@ -11,6 +11,13 @@ type Config struct {
 	Writer   WriterConfig   `yaml:"writer"`
 	EMQX     EMQXConfig     `yaml:"emqx"`
 	Database DatabaseConfig `yaml:"database"`
+	Kafka    KafkaConfig    `yaml:"kafka"`
+}
+
+type KafkaConfig struct {
+	Enabled bool     `yaml:"enabled"`
+	Brokers []string `yaml:"brokers"`
+	Topic   string   `yaml:"topic"`
 }
 
 type WriterConfig struct {
@@ -66,6 +73,9 @@ func LoadConfig(path string) (*Config, error) {
 	}
 	if cfg.EMQX.TopicFilter == "" {
 		cfg.EMQX.TopicFilter = "smm/jetflow/#"
+	}
+	if cfg.Kafka.Topic == "" {
+		cfg.Kafka.Topic = "scada.tag_latest.changed"
 	}
 
 	return &cfg, nil
