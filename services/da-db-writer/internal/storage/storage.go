@@ -2808,12 +2808,12 @@ func (s *Storage) persistBatchAuditToJetflow(ctx context.Context, p BatchProgram
 				INSERT INTO alarm_event (
 					alarm_event_id, asset_id, batch_no, severity, event_state,
 					alarm_code, title, detail, occurred_at, cleared_at, source_ts,
-					event_class, alarm_source
+					created_at, event_class, alarm_source
 				)
 				VALUES (
 					gen_random_uuid(), $1, NULLIF($2, ''), $3, $4,
 					$5, $6, $7, $8, $9, $8,
-					'BATCH_ALARM', 'PR_LOG'
+					NOW(), 'BATCH_ALARM', 'PR_LOG'
 				)
 				ON CONFLICT (asset_id, batch_no, alarm_code, occurred_at) WHERE (event_class = 'BATCH_ALARM')
 				DO UPDATE SET
@@ -2841,12 +2841,12 @@ func (s *Storage) persistBatchAuditToJetflow(ctx context.Context, p BatchProgram
 					reason_text, batch_no, start_time, end_time, duration_seconds,
 					status, source_channel, metadata
 				)
-				SELECT gen_random_uuid(), $1, 'JETFLOW', 'OPERATOR_INTERVENTION', $2,
+				SELECT gen_random_uuid(), $1, 'JETFLOW', 'PRODUCTION', $2,
 				       $3, NULLIF($4, ''), $5, $5, 0,
 				       'RESOLVED', 'PR_LOG', $6::jsonb
 				WHERE NOT EXISTS (
 					SELECT 1 FROM machine_activity_event
-					WHERE asset_id = $1 AND category = 'OPERATOR_INTERVENTION' AND event_title = $2
+					WHERE asset_id = $1 AND category = 'PRODUCTION' AND event_title = $2
 					  AND start_time = $5 AND source_channel = 'PR_LOG'
 				);
 			`, aid, title, ev.Detail, bNo, evTS, string(rawJSON))
@@ -2995,11 +2995,11 @@ func (s *Storage) IngestAlarms(ctx context.Context, p AlarmsPayload) error {
 							INSERT INTO alarm_event (
 								alarm_event_id, asset_id, batch_no, severity, event_state,
 								alarm_code, title, detail, occurred_at, cleared_at, source_ts,
-								event_class, alarm_source
+								created_at, event_class, alarm_source
 							)
 							SELECT gen_random_uuid(), asset_id, batch_no, severity, event_state,
 							       alarm_code, title, detail, occurred_at, cleared_at, source_ts,
-							       'BATCH_ALARM', 'SETEX_ALARMS_LOG'
+							       NOW(), 'BATCH_ALARM', 'SETEX_ALARMS_LOG'
 							FROM tmp_alarm_event
 							ON CONFLICT (asset_id, batch_no, alarm_code, occurred_at) WHERE (event_class = 'BATCH_ALARM')
 							DO UPDATE SET
@@ -3082,12 +3082,12 @@ func (s *Storage) IngestHmiEvents(ctx context.Context, p HmiEventsPayload) error
 					INSERT INTO alarm_event (
 						alarm_event_id, asset_id, batch_no, severity, event_state,
 						alarm_code, title, detail, occurred_at, source_ts,
-						event_class, alarm_source
+						created_at, event_class, alarm_source
 					)
 					VALUES (
 						gen_random_uuid(), $1, NULLIF($2, ''), 'WARNING', 'ACTIVE',
 						$3, $4, $5, $6, $6,
-						'BATCH_ALARM', 'SETEX_EVENTS_LOG'
+						NOW(), 'BATCH_ALARM', 'SETEX_EVENTS_LOG'
 					)
 					ON CONFLICT (asset_id, batch_no, alarm_code, occurred_at) WHERE (event_class = 'BATCH_ALARM')
 					DO NOTHING;
@@ -3112,10 +3112,11 @@ func (s *Storage) IngestHmiEvents(ctx context.Context, p HmiEventsPayload) error
 		}
 
 		// Non-alarm HMI events: INTERVENT / OPERATOR_CALL -> machine_activity_event
-		cat := "OPERATOR_INTERVENTION"
+		// DB check constraint allows: MAINTENANCE, DOWNTIME, STOP, PRODUCTION
+		cat := "PRODUCTION"
 		title := "Intervent"
 		if ev.Category == "OPERATOR_CALL" {
-			cat = "OPERATOR_CALL"
+			cat = "STOP"
 			title = fmt.Sprintf("Operator Call Function %d", ev.Code)
 		}
 
