@@ -23,11 +23,9 @@ import { FABRIC_TYPE_OPTIONS, COLOR_SHADE_OPTIONS, DYE_TYPE_OPTIONS } from '../.
 const API_BASE = '/api/planning';
 
 const STATUS_CONFIG = {
-  PLANNING: { label: 'PLAN', color: 'bg-purple-500/10 text-purple-600 dark:text-purple-400 border-purple-500/30' },
-  QUEUED: { label: 'Q', color: 'bg-amber-500/10 text-amber-600 dark:text-amber-400 border-amber-500/30' },
-  WAITING_LA: { label: 'LA', color: 'bg-blue-500/10 text-blue-600 dark:text-blue-400 border-blue-500/30' },
-  RUNNING: { label: 'RUN', color: 'bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 border-emerald-500/30' },
-  COMPLETED: { label: 'DONE', color: 'bg-slate-500/10 text-slate-600 dark:text-slate-400 border-slate-500/30' },
+  PLANNING: { label: 'PLAN', color: 'bg-purple-500/15 text-purple-600 dark:text-purple-400 border-purple-500/40' },
+  QUEUED: { label: 'ANTRIAN', color: 'bg-amber-500/15 text-amber-600 dark:text-amber-400 border-amber-500/40' },
+  RUNNING: { label: 'PROSES', color: 'bg-emerald-500/15 text-emerald-600 dark:text-emerald-400 border-emerald-500/40' },
 };
 
 const KanbanView = () => {
@@ -101,7 +99,7 @@ const KanbanView = () => {
   // Bulk Send Antrean to Any HMI Controller (dengan 2x Popup Konfirmasi)
   const handleBulkSendToHmi = async (machNo = 'DA01') => {
     const queuedBatches = batches.filter(
-      b => b.machine_no === machNo && (b.status === 'QUEUED' || b.status === 'WAITING_LA' || b.status === 'RUNNING')
+      b => b.machine_no === machNo && (b.status === 'QUEUED' || b.status === 'RUNNING')
     );
 
     if (queuedBatches.length === 0) {
@@ -139,15 +137,15 @@ const KanbanView = () => {
     }
   };
 
-  const fetchBatches = async () => {
-    setLoading(true);
+  const fetchBatches = async (silent = false) => {
+    if (!silent) setLoading(true);
     try {
       const res = await axios.get(`${API_BASE}/`);
       setBatches(res.data || []);
     } catch (err) {
       console.error('Gagal mengambil data batch:', err);
     } finally {
-      setLoading(false);
+      if (!silent) setLoading(false);
     }
   };
 
@@ -196,6 +194,10 @@ const KanbanView = () => {
     fetchBatches();
     fetchPrograms();
     fetchMachines();
+    const timer = setInterval(() => {
+      fetchBatches(true);
+    }, 15000);
+    return () => clearInterval(timer);
   }, []);
 
   const handleSyncDB = async () => {
@@ -232,7 +234,7 @@ const KanbanView = () => {
     const map = {};
     batches.forEach(b => {
       const st = (b.status || '').toUpperCase();
-      if (st !== 'PLANNING') {
+      if (st === 'QUEUED' || st === 'RUNNING') {
         const m = (b.machine_no || 'DA01').toUpperCase();
         if (!map[m]) map[m] = [];
         map[m].push(b);
@@ -313,6 +315,13 @@ const KanbanView = () => {
     const { source, destination, draggableId } = result;
 
     if (source.droppableId === destination.droppableId && source.index === destination.index) {
+      return;
+    }
+
+    const draggedItem = batches.find(b => b.id === draggableId);
+    const draggedStatus = (draggedItem?.status || '').toUpperCase();
+    if (draggedStatus === 'QUEUED' || draggedStatus === 'RUNNING') {
+      toast.info('Batch berstatus Antrian / Proses tidak dapat diedit atau dipindahkan.');
       return;
     }
 
@@ -510,7 +519,7 @@ const KanbanView = () => {
             Planning Board
           </span>
           <span className="text-[11px] text-body dark:text-bodydark font-mono hidden md:inline">
-            · {batches.length} Batch ({totalQueuedBatches} Antrean)
+            · {planningBatches.length + totalQueuedBatches} Batch Aktif ({totalQueuedBatches} Antrian / Proses)
           </span>
         </div>
 
@@ -883,22 +892,27 @@ const KanbanView = () => {
                             )}
 
                             {displayItems.map((item, index) => {
-                              const statusMeta = STATUS_CONFIG[item.status] || STATUS_CONFIG.QUEUED;
+                              const itemStatus = (item.status || 'QUEUED').toUpperCase();
+                              const statusMeta = STATUS_CONFIG[itemStatus] || STATUS_CONFIG.QUEUED;
+                              const isRunning = itemStatus === 'RUNNING';
+                              const isLocked = itemStatus === 'QUEUED' || itemStatus === 'RUNNING';
                               // The rightmost item (index === displayItems.length - 1) is #1
                               const queuePos = displayItems.length - index;
                               const isFirstInQueue = queuePos === 1;
 
                               return (
-                                <Draggable key={item.id} draggableId={item.id} index={index}>
+                                <Draggable key={item.id} draggableId={item.id} index={index} isDragDisabled={isLocked}>
                                   {(provided, snapshot) => (
                                     <div
                                       ref={provided.innerRef}
                                       {...provided.draggableProps}
                                       {...provided.dragHandleProps}
                                       className={`${compactDensity ? 'w-[155px] p-1.5' : 'w-[185px] p-2.5'} shrink-0 rounded-lg border shadow-xs dark:bg-boxdark flex flex-col justify-between select-none transition-all ${
-                                        isFirstInQueue 
-                                          ? 'border-primary ring-1 ring-primary/40 bg-primary/5 dark:bg-primary/10' 
-                                          : 'border-stroke bg-white dark:border-strokedark'
+                                        isRunning
+                                          ? 'border-emerald-500 ring-1 ring-emerald-500/40 bg-emerald-500/5 dark:bg-emerald-500/10'
+                                          : isFirstInQueue
+                                            ? 'border-amber-500 ring-1 ring-amber-400/50 bg-amber-500/5 dark:bg-amber-500/10'
+                                            : 'border-amber-300/70 bg-amber-50/40 dark:border-amber-500/30 dark:bg-amber-950/10'
                                       } ${
                                         snapshot.isDragging 
                                           ? 'shadow-xl ring-2 ring-primary scale-102 z-9999' 
@@ -910,7 +924,11 @@ const KanbanView = () => {
                                         <div className="flex items-center justify-between gap-1 leading-snug mb-1">
                                           <div className="flex items-center gap-1 truncate">
                                             <span className={`text-[10px] font-black px-1.5 py-0.5 rounded shrink-0 ${
-                                              isFirstInQueue ? 'bg-primary text-white shadow-xs' : 'bg-gray-200 dark:bg-meta-4 text-gray-700 dark:text-gray-300'
+                                              isRunning
+                                                ? 'bg-emerald-600 text-white shadow-xs'
+                                                : isFirstInQueue
+                                                  ? 'bg-amber-500 text-white shadow-xs'
+                                                  : 'bg-gray-200 dark:bg-meta-4 text-gray-700 dark:text-gray-300'
                                             }`}>
                                               #{queuePos}
                                             </span>
@@ -919,17 +937,13 @@ const KanbanView = () => {
                                             </span>
                                           </div>
 
-                                          <select
-                                            value={item.status || 'QUEUED'}
-                                            onChange={(e) => handleStatusChange(item.id, e.target.value)}
-                                            className={`text-[10px] font-bold px-1 py-0.5 rounded border focus:outline-none cursor-pointer ${statusMeta.color} shrink-0`}
+                                          <span
+                                            className={`inline-flex items-center gap-0.5 text-[10px] font-bold px-1.5 py-0.5 rounded border ${statusMeta.color} shrink-0`}
+                                            title="Status Antrian / Proses terkunci dan tidak dapat diedit"
                                           >
-                                            <option value="QUEUED">Q</option>
-                                            <option value="WAITING_LA">LA</option>
-                                            <option value="RUNNING">RUN</option>
-                                            <option value="COMPLETED">DONE</option>
-                                            <option value="PLANNING">PLAN</option>
-                                          </select>
+                                            <Lock className="h-2.5 w-2.5" />
+                                            {statusMeta.label}
+                                          </span>
                                         </div>
 
                                         {/* Row 2: Recipe Name / Program */}
@@ -945,19 +959,25 @@ const KanbanView = () => {
 
                                       {/* Action Row */}
                                       <div className="pt-1.5 border-t border-stroke/50 dark:border-strokedark/50 flex items-center justify-between gap-1 mt-1.5">
-                                        <button
-                                          type="button"
-                                          onClick={() => {
-                                            setBatchToDispatch(item);
-                                            setDispatchIp(m.ip_address || (isDA01 ? '192.168.1.95' : '172.16.110.100'));
-                                            setDispatchModel('network_ot');
-                                            setFtpDispatchModalOpen(true);
-                                          }}
-                                          className="px-2 py-0.5 rounded-md bg-emerald-500/10 hover:bg-emerald-500/20 text-emerald-600 dark:text-emerald-400 text-[10px] font-bold border border-emerald-500/20 transition"
-                                          title={`Kirim FTP ke HMI ${machNo} (2x Konfirmasi)`}
-                                        >
-                                          FTP
-                                        </button>
+                                        {!isRunning ? (
+                                          <button
+                                            type="button"
+                                            onClick={() => {
+                                              setBatchToDispatch(item);
+                                              setDispatchIp(m.ip_address || (isDA01 ? '192.168.1.95' : '172.16.110.100'));
+                                              setDispatchModel('network_ot');
+                                              setFtpDispatchModalOpen(true);
+                                            }}
+                                            className="px-2 py-0.5 rounded-md bg-emerald-500/10 hover:bg-emerald-500/20 text-emerald-600 dark:text-emerald-400 text-[10px] font-bold border border-emerald-500/20 transition"
+                                            title={`Kirim FTP ke HMI ${machNo} (2x Konfirmasi)`}
+                                          >
+                                            FTP
+                                          </button>
+                                        ) : (
+                                          <span className="text-[10px] font-semibold text-emerald-600 dark:text-emerald-400">
+                                            Berjalan
+                                          </span>
+                                        )}
 
                                         <div className="flex items-center gap-1">
                                           <button
@@ -969,14 +989,16 @@ const KanbanView = () => {
                                             <Download className="h-3.5 w-3.5" />
                                           </button>
 
-                                          <button
-                                            type="button"
-                                            onClick={() => handleDeleteBatch(item.id, item.batch_no)}
-                                            className="p-1 text-gray-400 hover:text-red-500 hover:bg-red-500/10 rounded-md transition"
-                                            title="Hapus Batch"
-                                          >
-                                            <Trash2 className="h-3.5 w-3.5" />
-                                          </button>
+                                          {!isLocked && (
+                                            <button
+                                              type="button"
+                                              onClick={() => handleDeleteBatch(item.id, item.batch_no)}
+                                              className="p-1 text-gray-400 hover:text-red-500 hover:bg-red-500/10 rounded-md transition"
+                                              title="Hapus Batch"
+                                            >
+                                              <Trash2 className="h-3.5 w-3.5" />
+                                            </button>
+                                          )}
                                         </div>
                                       </div>
                                     </div>

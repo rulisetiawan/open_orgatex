@@ -10,10 +10,7 @@ import { useToast } from '../../context/ToastContext';
 const STATUS_COLORS = {
   PLANNING: '#8b5cf6',
   QUEUED: '#f59e0b',
-  WAITING_LA: '#3b82f6',
   RUNNING: '#10b981',
-  COMPLETED: '#64748b',
-  HOLD: '#ef4444',
 };
 
 const CalendarView = () => {
@@ -44,7 +41,9 @@ const CalendarView = () => {
     todayBase.setHours(7, 0, 0, 0);
     const machineOffsets = {};
 
-    return batches.map((b, idx) => {
+    return batches
+      .filter((b) => ['PLANNING', 'QUEUED', 'RUNNING'].includes((b.status || 'PLANNING').toUpperCase()))
+      .map((b, idx) => {
       const mach = b.machine_no || 'UNASSIGNED';
       const offsetHours = machineOffsets[mach] || 0;
       machineOffsets[mach] = offsetHours + 2.5;

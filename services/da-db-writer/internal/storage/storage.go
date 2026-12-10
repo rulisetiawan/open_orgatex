@@ -484,7 +484,7 @@ func (s *Storage) insertScadaTelemetrySamples(ctx context.Context, samples []sca
 	tx, err := s.scadaPool.Begin(ctx)
 	if err != nil {
 		if s.logger != nil {
-			s.logger.Debug("Error starting tx for pt_smm_scada.telemetry_sample", "error", err)
+			s.logger.Warn("Error starting tx for pt_smm_scada.telemetry_sample", "error", err)
 		}
 		return
 	}
@@ -496,7 +496,7 @@ func (s *Storage) insertScadaTelemetrySamples(ctx context.Context, samples []sca
 		FROM telemetry_sample LIMIT 0;
 	`); err != nil {
 		if s.logger != nil {
-			s.logger.Debug("Error creating temp table for telemetry_sample", "error", err)
+			s.logger.Warn("Error creating temp table for telemetry_sample", "error", err)
 		}
 		return
 	}
@@ -508,25 +508,26 @@ func (s *Storage) insertScadaTelemetrySamples(ctx context.Context, samples []sca
 		pgx.CopyFromRows(copyRows),
 	); err != nil {
 		if s.logger != nil {
-			s.logger.Debug("Error bulk copying tmp_telemetry_sample", "rows", len(copyRows), "error", err)
+			s.logger.Warn("Error bulk copying tmp_telemetry_sample", "rows", len(copyRows), "error", err)
 		}
 		return
 	}
 
+	// Direct bulk insert without dedup/ON CONFLICT for maximum throughput until
+	// uq_telemetry_sample_asset_tag_ts is created on the hypertable.
 	if _, err := tx.Exec(ctx, `
-		INSERT INTO telemetry_sample (asset_id, tag_code, source_ts, value_number)
-		SELECT asset_id, tag_code, source_ts, value_number
-		FROM tmp_telemetry_sample
-		ON CONFLICT (asset_id, tag_code, source_ts) DO NOTHING;
+		INSERT INTO telemetry_sample (asset_id, tag_code, source_ts, value_number, quality, message_id)
+		SELECT asset_id, tag_code, source_ts, value_number, 'GOOD', gen_random_uuid()
+		FROM tmp_telemetry_sample;
 	`); err != nil {
 		if s.logger != nil {
-			s.logger.Debug("Error merging pt_smm_scada.telemetry_sample", "rows", len(copyRows), "error", err)
+			s.logger.Warn("Error merging pt_smm_scada.telemetry_sample", "rows", len(copyRows), "error", err)
 		}
 		return
 	}
 
 	if err := tx.Commit(ctx); err != nil && s.logger != nil {
-		s.logger.Debug("Error committing pt_smm_scada.telemetry_sample", "rows", len(copyRows), "error", err)
+		s.logger.Warn("Error committing pt_smm_scada.telemetry_sample", "rows", len(copyRows), "error", err)
 	}
 }
 
@@ -1108,8 +1109,6 @@ func (s *Storage) IngestTelemetryBatch(ctx context.Context, payloads []Telemetry
 		}
 	}
 
-	s.insertScadaTelemetrySamples(ctx, scadaSamples)
-
 	// 2. Bulk COPY all historian rows into datalog_iw_records in 1 round-trip
 	if len(copyRows) > 0 {
 		_, err := s.jetflowPool.CopyFrom(
@@ -1223,6 +1222,9 @@ func (s *Storage) IngestTelemetryBatch(ctx context.Context, payloads []Telemetry
 			s.logger.Warn("Error bulk upserting tag_definition", "count", len(newDefTags), "error", err)
 		}
 	}
+
+	// Insert telemetry_sample after tag_definition is registered so FK constraints are satisfied.
+	s.insertScadaTelemetrySamples(ctx, scadaSamples)
 
 	if len(latestInputs) > 0 {
 		if err := s.copyUpsertTagLatest(ctx, latestInputs); err != nil {

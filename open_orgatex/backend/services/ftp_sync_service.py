@@ -524,7 +524,7 @@ def sync_single_batch_to_ftp(
             for db in get_db():
                 active_da01 = db.query(BatchHeader).filter(
                     BatchHeader.machine_no == "DA01",
-                    BatchHeader.status.in_(["QUEUED", "WAITING_LA", "RUNNING"])
+                    BatchHeader.status.in_(["QUEUED", "RUNNING"])
                 ).order_by(BatchHeader.position.asc(), BatchHeader.id.asc()).all()
                 break
 

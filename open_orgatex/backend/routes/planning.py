@@ -191,8 +191,8 @@ def sync_local_queue_files(batches_list: List[Dict[str, Any]]):
         os.makedirs(base_batch_dir, exist_ok=True)
 
         for mach, b_list in machine_map.items():
-            # Hanya batch aktif dalam antrean produksi (QUEUED, WAITING_LA, RUNNING) yang masuk QUEUE.BTD
-            b_active = [b for b in b_list if str(b.get("status", "")).upper() in ("QUEUED", "WAITING_LA", "RUNNING")]
+            # Hanya batch aktif dalam antrean produksi (QUEUED, RUNNING) yang masuk QUEUE.BTD
+            b_active = [b for b in b_list if str(b.get("status", "")).upper() in ("QUEUED", "RUNNING")]
             # Sort by position, then created_at/id
             b_list_sorted = sorted(b_active, key=lambda x: (int(x.get("position", 1) or 1), str(x.get("id", ""))))
             q_records = []
@@ -511,7 +511,7 @@ def create_batch(req: CreateBatchRequest, db: Session = Depends(get_db)):
     threading.Thread(target=_sync_planning_json, args=(all_batches,), daemon=True).start()
 
     # Sinkronisasi ke FTP Controller OrgaTEX (192.168.1.95) di background thread khusus mesin DA01
-    if mach == "DA01" and effective_status.upper() in ("QUEUED", "WAITING_LA", "RUNNING"):
+    if mach == "DA01" and effective_status.upper() in ("QUEUED", "RUNNING"):
         def _bg_ftp_sync():
             try:
                 from ..services.ftp_sync_service import sync_single_batch_to_ftp
@@ -533,6 +533,13 @@ def update_batch(batch_id: str, req: UpdateBatchStatusRequest, db: Session = Dep
     target = _find_batch(db, batch_id)
     if not target:
         raise HTTPException(status_code=404, detail=f"Batch '{batch_id}' tidak ditemukan di database.")
+
+    current_status = (target.status or "PLANNING").strip().upper()
+    if current_status in ("QUEUED", "RUNNING"):
+        raise HTTPException(
+            status_code=400,
+            detail=f"Batch '{target.batch_no}' berstatus {current_status} (Antrian/Proses) dan tidak dapat diedit lagi. Hanya status Planning yang dapat diubah."
+        )
 
     if req.status is not None:
         target.status = req.status
@@ -581,6 +588,13 @@ def delete_batch(batch_id: str, db: Session = Depends(get_db)):
     target = _find_batch(db, batch_id)
     if not target:
         raise HTTPException(status_code=404, detail=f"Batch '{batch_id}' tidak ditemukan di database.")
+
+    current_status = (target.status or "PLANNING").strip().upper()
+    if current_status in ("QUEUED", "RUNNING"):
+        raise HTTPException(
+            status_code=400,
+            detail=f"Batch '{target.batch_no}' berstatus {current_status} (Antrian/Proses) dan tidak dapat dihapus. Hanya status Planning yang dapat dihapus."
+        )
 
     b_info = f"{target.batch_no} (Ref: {target.batch_ref_no})"
     b_ref = target.batch_ref_no
@@ -705,10 +719,10 @@ def export_machine_queue_btd(machine_no: str, db: Session = Depends(get_db)):
     mach = machine_no.upper()
     batches = db.query(BatchHeader).filter(
         BatchHeader.machine_no == mach,
-        BatchHeader.status.in_(["QUEUED", "WAITING_LA", "RUNNING"])
+        BatchHeader.status.in_(["QUEUED", "RUNNING"])
     ).all()
     if not batches:
-        raise HTTPException(status_code=404, detail=f"Tidak ada batch antrean aktif (QUEUED/WAITING_LA/RUNNING) untuk mesin '{mach}'.")
+        raise HTTPException(status_code=404, detail=f"Tidak ada batch antrean aktif (QUEUED/RUNNING) untuk mesin '{mach}'.")
 
     batches_dicts = [_batch_to_dict(b) for b in batches]
     batches_dicts.sort(key=lambda x: (int(x.get("position", 1) or 1), str(x.get("id", ""))))
@@ -804,13 +818,16 @@ def export_multi_batches(req: Optional[MultiExportRequest] = None, db: Session =
 @router.post("/dispatch/")
 def dispatch_to_machine(batch_no: str, db: Session = Depends(get_db)):
     """
-    Dispatch status batch ke 'WAITING_LA' di database.
+    Dispatch status batch ke 'QUEUED' (Antrian) di database.
     """
     target = _find_batch(db, batch_no)
     if not target:
         raise HTTPException(status_code=404, detail=f"Batch '{batch_no}' tidak ditemukan di database.")
 
-    target.status = "WAITING_LA"
+    target.status = "QUEUED"
+    mq = db.query(MachineQueue).filter(MachineQueue.batch_ref_no == target.batch_ref_no).first()
+    if mq:
+        mq.status = "QUEUED"
     db.commit()
 
     import threading
@@ -833,6 +850,6 @@ def dispatch_to_machine(batch_no: str, db: Session = Depends(get_db)):
     return {
         "status": "dispatched_virtual",
         "write_mode": "DATABASE_MANAGED",
-        "message": f"Status Batch {b_dict['batch_no']} (Ref: {b_dict['reference_no']}) diubah ke 'WAITING_LA'.",
+        "message": f"Status Batch {b_dict['batch_no']} (Ref: {b_dict['reference_no']}) diubah ke 'QUEUED' (Antrian).",
         "batch": b_dict
     }

@@ -650,7 +650,7 @@ def dispatch_batch_via_ftp(req: FTPDispatchBatchRequest):
                         (BatchHeader.batch_no == clean_id)
                     ).first()
                     if b_rec:
-                        b_rec.status = "WAITING_LA"
+                        b_rec.status = "QUEUED"
                         b_rec.machine_no = mach_code
 
                     # Update atau insert ke MachineQueue
@@ -660,7 +660,7 @@ def dispatch_batch_via_ftp(req: FTPDispatchBatchRequest):
                     ).first()
 
                     if mq_item:
-                        mq_item.status = "WAITING_LA"
+                        mq_item.status = "QUEUED"
                         mq_item.position = len(final_records_759) if not found_in_remote else mq_item.position
                         mq_item.dispatched_at = datetime.now()
                         mq_item.dispatched_to_ip = req.ip
@@ -679,7 +679,7 @@ def dispatch_batch_via_ftp(req: FTPDispatchBatchRequest):
                             liquor_ratio=float(target_batch.get("liquor_ratio") or 8.0),
                             total_water_l=float(target_batch.get("total_water_l") or 2800.0),
                             position=len(final_records_759),
-                            status="WAITING_LA",
+                            status="QUEUED",
                             dispatched_at=datetime.now(),
                             dispatched_to_ip=req.ip
                         )
@@ -734,7 +734,7 @@ def dispatch_batch_via_ftp(req: FTPDispatchBatchRequest):
                         (BatchHeader.batch_no == clean_id)
                     ).first()
                     if b_rec:
-                        b_rec.status = "WAITING_LA"
+                        b_rec.status = "QUEUED"
                         b_rec.machine_no = mach_code
 
                     mq_item = db.query(MachineQueue).filter(
@@ -743,7 +743,7 @@ def dispatch_batch_via_ftp(req: FTPDispatchBatchRequest):
                     ).first()
 
                     if mq_item:
-                        mq_item.status = "WAITING_LA"
+                        mq_item.status = "QUEUED"
                         mq_item.dispatched_at = datetime.now()
                         mq_item.dispatched_to_ip = req.ip
                         if b_rec:
@@ -767,7 +767,7 @@ def dispatch_batch_via_ftp(req: FTPDispatchBatchRequest):
                             liquor_ratio=float(target_batch.get("liquor_ratio") or 8.0),
                             total_water_l=float(target_batch.get("total_water_l") or 2800.0),
                             position=new_pos,
-                            status="WAITING_LA",
+                            status="QUEUED",
                             dispatched_at=datetime.now(),
                             dispatched_to_ip=req.ip
                         )
@@ -779,7 +779,7 @@ def dispatch_batch_via_ftp(req: FTPDispatchBatchRequest):
 
                     queue_records_db = db.query(MachineQueue).filter(
                         MachineQueue.machine_no == mach_code,
-                        MachineQueue.status.in_(["QUEUED", "WAITING_LA", "RUNNING"])
+                        MachineQueue.status.in_(["QUEUED", "RUNNING"])
                     ).order_by(MachineQueue.position.asc(), MachineQueue.id.asc()).all()
                     break
             except Exception as q_err:
@@ -833,7 +833,7 @@ def dispatch_batch_via_ftp(req: FTPDispatchBatchRequest):
         _safe_ftp_close(ftp)
 
         # Update batch status in planning.json & sync local queue files
-        target_batch["status"] = "WAITING_LA"
+        target_batch["status"] = "QUEUED"
         target_batch["dispatched_at"] = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
         target_batch["dispatched_to_ip"] = req.ip
 
@@ -1388,7 +1388,7 @@ def sync_all_batch_folders():
 @router.post("/bulk-replace-queue")
 def bulk_replace_machine_queue(req: FTPBulkReplaceQueueRequest):
     """
-    Mengirim seluruh antrean aktif (QUEUED, WAITING_LA, RUNNING) untuk mesin ke HMI secara bulk.
+    Mengirim seluruh antrean aktif (QUEUED, RUNNING) untuk mesin ke HMI secara bulk.
     Mengunggah folder batch (BATCHREF.REF & M_xxxx.PRG) dan mereplace berkas QUEUE.BTD di kontroler.
     Berlaku untuk seluruh mesin HMI (dilindungi 2x konfirmasi di UI).
     """
@@ -1411,10 +1411,10 @@ def bulk_replace_machine_queue(req: FTPBulkReplaceQueueRequest):
 
     batches = []
     for db in get_db():
-        # Ambil seluruh batch aktif (QUEUED, WAITING_LA, RUNNING) untuk mesin ini dari BatchHeader
+        # Ambil seluruh batch aktif (QUEUED, RUNNING) untuk mesin ini dari BatchHeader
         bh_items = db.query(BatchHeader).filter(
             BatchHeader.machine_no == clean_mach,
-            BatchHeader.status.in_(["QUEUED", "WAITING_LA", "RUNNING"])
+            BatchHeader.status.in_(["QUEUED", "RUNNING"])
         ).order_by(BatchHeader.position.asc(), BatchHeader.id.asc()).all()
 
         if not bh_items:
@@ -1462,7 +1462,7 @@ def bulk_replace_machine_queue(req: FTPBulkReplaceQueueRequest):
     if not batches:
         raise HTTPException(
             status_code=400, 
-            detail=f"Tidak ada batch antrean aktif (QUEUED / WAITING_LA / RUNNING) untuk mesin {clean_mach} di database."
+            detail=f"Tidak ada batch antrean aktif (QUEUED / RUNNING) untuk mesin {clean_mach} di database."
         )
 
     # Buka koneksi FTP ke kontroler
@@ -1581,9 +1581,9 @@ def bulk_replace_machine_queue(req: FTPBulkReplaceQueueRequest):
 
     # 4. Update status batch di database & sync planning backup
     for db in get_db():
-        for b_item in batches:
-            r_no = b_item["batch_ref_no"]
-            new_st = "WAITING_LA" if b_item["status"] == "QUEUED" else b_item["status"]
+        for b_dict in batches:
+            r_no = b_dict["batch_ref_no"]
+            new_st = b_dict["status"] if b_dict["status"] in ("QUEUED", "RUNNING") else "QUEUED"
             db.query(MachineQueue).filter(MachineQueue.machine_no == clean_mach, MachineQueue.batch_ref_no == r_no).update({
                 "status": new_st,
                 "dispatched_at": datetime.now(),

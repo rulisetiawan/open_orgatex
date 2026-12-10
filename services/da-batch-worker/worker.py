@@ -466,6 +466,9 @@ def save_prg_steps_to_db(
                         VALUES (%s, %s, 0, %s)
                     """, (sf_id, p_idx + 1, fv))
 
+        # Sinkronkan status batch (QUEUED -> RUNNING -> COMPLETED) berdasarkan STATUS.ACT & Program End
+        sync_batch_lifecycle_in_db(cur, results)
+
         conn.commit()
         logger.info(
             f"Auto-synced program #{p_no_str} ({p_name}, {len(raw_steps)} steps) for {clean_m} into PostgreSQL "
@@ -785,6 +788,9 @@ def save_prg_steps_to_db(
                         INSERT INTO step_function_parameters (step_function_id, function_parameter_number, attribute, value)
                         VALUES (%s, %s, 0, %s)
                     """, (sf_id, p_idx + 1, pv))
+
+        # Sinkronkan status batch (QUEUED -> RUNNING -> COMPLETED) berdasarkan STATUS.ACT & Program End
+        sync_batch_lifecycle_in_db(cur, results)
 
         conn.commit()
         logger.info(
@@ -1356,6 +1362,9 @@ def process_single_machine(m: Dict[str, Any]) -> Dict[str, Any]:
     prog_no = "1"
     prog_name = ""
     m_state = "ONLINE"
+    is_running_flag = 0
+    is_paused_flag = 0
+    is_program_end_flag = 0
     act_alarm_parsed = None
     if bundle.get("alarm_bytes"):
         act_alarm_parsed = SetexFolderReader.read_alarm_act(raw_bytes=bundle["alarm_bytes"], machine_no=m_no)
@@ -1372,6 +1381,9 @@ def process_single_machine(m: Dict[str, Any]) -> Dict[str, Any]:
         step_no = st.get("current_step") or 1
         prog_no = st.get("prog_no") or "1"
         prog_name = st.get("program_name") or st.get("program_code") or ""
+        is_running_flag = int(st.get("is_running") or 0)
+        is_paused_flag = int(st.get("is_paused") or 0)
+        is_program_end_flag = int(st.get("is_program_end") or 0)
         intervention_events = detect_act_interventions(m_no, st, act_alarm=act_alarm_parsed)
 
         # Publish lean Status + Machine Run-State indicators from STATUS.ACT to EMQX
@@ -1659,12 +1671,119 @@ def process_single_machine(m: Dict[str, Any]) -> Dict[str, Any]:
         "error_detail": err_detail,
         "status_act_readable": has_status_act,
         "batch": batch_no,
+        "batch_ref": batch_ref,
+        "batch_no": batch_no,
+        "m_state": m_state,
+        "is_running": is_running_flag,
+        "is_paused": is_paused_flag,
+        "is_program_end": is_program_end_flag,
         "step": step_no,
         "points": points_count,
         "alarms": len(alarms_list),
         "duration_sec": round(dur, 2),
         "latency_ms": round(dur * 1000, 1),
     }
+
+
+def sync_batch_lifecycle_in_db(cur, results: List[Dict[str, Any]]) -> None:
+    """
+    Sinkronisasi otomatis status batch_headers & machine_queues berdasarkan STATUS.ACT:
+    - Batch aktif diproses (is_running / is_paused, bukan Program End) -> status menjadi 'RUNNING'
+      dan batch lain pada mesin yang sama yang sebelumnya 'RUNNING' menjadi 'COMPLETED'.
+    - Program End (is_program_end == 1) atau mesin IDLE -> batch 'RUNNING' pada mesin tsb menjadi 'COMPLETED'.
+    """
+    for r in results:
+        m_no = str(r.get("machine_no") or "").strip().upper()
+        if not m_no:
+            continue
+
+        ftp_status = str(r.get("ftp_status") or "").strip().upper()
+        has_status_act = bool(r.get("status_act_readable", False))
+        is_idle = ftp_status == "IDLE"
+        is_program_end = bool(r.get("is_program_end"))
+        is_running = bool(r.get("is_running"))
+        is_paused = bool(r.get("is_paused"))
+        m_state = str(r.get("m_state") or "").strip().upper()
+
+        b_ref = str(r.get("batch_ref") or "").strip()
+        if b_ref.upper() in ("", "000000", "UNKNOWN", "-"):
+            b_ref = ""
+        b_no = str(r.get("batch_no") or "").strip()
+        if b_no.upper().startswith("LOT-"):
+            b_no = b_no[4:].strip()
+        if b_no.upper() in ("", "000000", "UNKNOWN", "-"):
+            b_no = ""
+
+        if is_idle or (has_status_act and (is_program_end or (not b_ref and not b_no))):
+            cur.execute(
+                "UPDATE batch_headers SET status = 'COMPLETED' WHERE UPPER(machine_no) = %s AND UPPER(status) = 'RUNNING';",
+                (m_no,),
+            )
+            cur.execute(
+                "UPDATE machine_queues SET status = 'COMPLETED' WHERE UPPER(machine_no) = %s AND UPPER(status) = 'RUNNING';",
+                (m_no,),
+            )
+            if is_program_end and (b_ref or b_no):
+                if b_ref:
+                    cur.execute(
+                        "UPDATE batch_headers SET status = 'COMPLETED' WHERE batch_ref_no = %s AND UPPER(status) IN ('QUEUED', 'RUNNING', 'WAITING_LA');",
+                        (b_ref,),
+                    )
+                    cur.execute(
+                        "UPDATE machine_queues SET status = 'COMPLETED' WHERE batch_ref_no = %s AND UPPER(status) IN ('QUEUED', 'RUNNING', 'WAITING_LA');",
+                        (b_ref,),
+                    )
+                if b_no:
+                    cur.execute(
+                        "UPDATE batch_headers SET status = 'COMPLETED' WHERE UPPER(machine_no) = %s AND UPPER(REPLACE(batch_no, 'LOT-', '')) = %s AND UPPER(status) IN ('QUEUED', 'RUNNING', 'WAITING_LA');",
+                        (m_no, b_no.upper()),
+                    )
+                    cur.execute(
+                        "UPDATE machine_queues SET status = 'COMPLETED' WHERE UPPER(machine_no) = %s AND UPPER(REPLACE(batch_no, 'LOT-', '')) = %s AND UPPER(status) IN ('QUEUED', 'RUNNING', 'WAITING_LA');",
+                        (m_no, b_no.upper()),
+                    )
+            continue
+
+        if has_status_act and (b_ref or b_no) and not is_program_end and (is_running or is_paused or m_state in ("RUNNING", "PAUSED")):
+            active_id = None
+            active_ref = None
+            if b_ref:
+                cur.execute(
+                    "SELECT id, batch_ref_no FROM batch_headers WHERE batch_ref_no = %s LIMIT 1;",
+                    (b_ref,),
+                )
+                row = cur.fetchone()
+                if row:
+                    active_id, active_ref = row[0], row[1]
+            if active_id is None and b_no:
+                cur.execute(
+                    "SELECT id, batch_ref_no FROM batch_headers WHERE UPPER(machine_no) = %s AND UPPER(REPLACE(batch_no, 'LOT-', '')) = %s ORDER BY id DESC LIMIT 1;",
+                    (m_no, b_no.upper()),
+                )
+                row = cur.fetchone()
+                if row:
+                    active_id, active_ref = row[0], row[1]
+
+            if active_id is not None:
+                cur.execute(
+                    "UPDATE batch_headers SET status = 'RUNNING' WHERE id = %s AND UPPER(status) IN ('PLANNING', 'QUEUED', 'WAITING_LA');",
+                    (active_id,),
+                )
+                if active_ref:
+                    cur.execute(
+                        "UPDATE machine_queues SET status = 'RUNNING' WHERE batch_ref_no = %s AND UPPER(status) IN ('PLANNING', 'QUEUED', 'WAITING_LA');",
+                        (active_ref,),
+                    )
+                # Ganti batch: batch lain di mesin yang sama yang sebelumnya RUNNING otomatis jadi COMPLETED
+                cur.execute(
+                    "UPDATE batch_headers SET status = 'COMPLETED' WHERE UPPER(machine_no) = %s AND UPPER(status) = 'RUNNING' AND id <> %s;",
+                    (m_no, active_id),
+                )
+                if active_ref:
+                    cur.execute(
+                        "UPDATE machine_queues SET status = 'COMPLETED' WHERE UPPER(machine_no) = %s AND UPPER(status) = 'RUNNING' AND batch_ref_no <> %s;",
+                        (m_no, active_ref),
+                    )
 
 
 def save_ftp_cycle_status_to_db(results: List[Dict[str, Any]]) -> None:
@@ -1786,6 +1905,9 @@ def save_ftp_cycle_status_to_db(results: List[Dict[str, Any]]) -> None:
                     f"Auto-disabled FTP scan (scan_ftp=FALSE) for {len(disabled_machines)} machine(s) "
                     f"after >= {AUTO_DISABLE_FTP_FAILURES} consecutive failures: {', '.join(disabled_machines)}"
                 )
+
+        # Sinkronkan status batch (QUEUED -> RUNNING -> COMPLETED) berdasarkan STATUS.ACT & Program End
+        sync_batch_lifecycle_in_db(cur, results)
 
         conn.commit()
     except Exception as e:

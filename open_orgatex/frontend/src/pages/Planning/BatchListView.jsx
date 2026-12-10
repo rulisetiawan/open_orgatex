@@ -30,13 +30,12 @@ import { FABRIC_TYPE_OPTIONS, COLOR_SHADE_OPTIONS, DYE_TYPE_OPTIONS } from '../.
 const API_BASE = '/api/planning';
 
 const STATUS_CONFIG = {
-  PLANNING: { label: 'Perencanaan (Planning)', badge: 'bg-purple-100 text-purple-800 border-purple-300 dark:bg-purple-950/40 dark:text-purple-300 dark:border-purple-600/40' },
-  QUEUED: { label: 'Antrean (Queued)', badge: 'bg-amber-100 text-amber-800 border-amber-300 dark:bg-amber-950/40 dark:text-amber-300 dark:border-amber-600/40' },
-  WAITING_LA: { label: 'Menunggu LA', badge: 'bg-blue-100 text-blue-800 border-blue-300 dark:bg-blue-950/40 dark:text-blue-300 dark:border-blue-600/40' },
-  RUNNING: { label: 'Sedang Proses (Running)', badge: 'bg-emerald-100 text-emerald-800 border-emerald-300 dark:bg-emerald-950/40 dark:text-emerald-300 dark:border-emerald-600/40' },
-  COMPLETED: { label: 'Selesai (Completed)', badge: 'bg-slate-100 text-slate-800 border-slate-300 dark:bg-slate-800 dark:text-slate-300 dark:border-slate-600/40' },
-  HOLD: { label: 'Ditahan (Hold)', badge: 'bg-rose-100 text-rose-800 border-rose-300 dark:bg-rose-950/40 dark:text-rose-300 dark:border-rose-600/40' }
+  PLANNING: { label: 'Planning', badge: 'bg-purple-100 text-purple-800 border-purple-300 dark:bg-purple-950/50 dark:text-purple-300 dark:border-purple-600/50' },
+  QUEUED: { label: 'Antrian', badge: 'bg-amber-100 text-amber-800 border-amber-300 dark:bg-amber-950/50 dark:text-amber-300 dark:border-amber-600/50' },
+  RUNNING: { label: 'Proses', badge: 'bg-emerald-100 text-emerald-800 border-emerald-300 dark:bg-emerald-950/50 dark:text-emerald-300 dark:border-emerald-600/50' },
 };
+
+const ACTIVE_PLANNING_STATUSES = new Set(['PLANNING', 'QUEUED', 'RUNNING']);
 
 const BatchListView = () => {
   const navigate = useNavigate();
@@ -156,15 +155,15 @@ const BatchListView = () => {
   };
 
   // Fetch batches from database
-  const fetchBatches = async () => {
-    setLoading(true);
+  const fetchBatches = async (silent = false) => {
+    if (!silent) setLoading(true);
     try {
       const res = await axios.get(`${API_BASE}/`);
       setBatches(res.data || []);
     } catch (err) {
       console.error('Gagal mengambil data batch dari database:', err);
     } finally {
-      setLoading(false);
+      if (!silent) setLoading(false);
     }
   };
 
@@ -187,6 +186,10 @@ const BatchListView = () => {
     fetchBatches();
     fetchMachines();
     fetchPrograms();
+    const timer = setInterval(() => {
+      fetchBatches(true);
+    }, 15000);
+    return () => clearInterval(timer);
   }, []);
 
   // Filter programs strictly for the given machine (handles DA01 / M_95 alias)
@@ -249,11 +252,15 @@ const BatchListView = () => {
     }
   };
 
-  // Filter batches
-  const filteredBatches = batches.filter(b => {
+  // Filter batches (hanya PLANNING, QUEUED, RUNNING yang tampil)
+  const activeBatches = React.useMemo(() => {
+    return batches.filter(b => ACTIVE_PLANNING_STATUSES.has((b.status || 'PLANNING').toUpperCase()));
+  }, [batches]);
+
+  const filteredBatches = activeBatches.filter(b => {
     const matchGroup = selectedGroup === 'SEMUA' || machineGroupMap[b.machine_no] === selectedGroup;
     const matchMach = selectedMachine === 'SEMUA' || b.machine_no === selectedMachine;
-    const matchStatus = selectedStatus === 'SEMUA' || b.status === selectedStatus;
+    const matchStatus = selectedStatus === 'SEMUA' || (b.status || '').toUpperCase() === selectedStatus;
     const term = searchTerm.toLowerCase();
     const matchSearch = !searchTerm ||
       (b.batch_no && b.batch_no.toLowerCase().includes(term)) ||
@@ -267,16 +274,16 @@ const BatchListView = () => {
 
   const statusCounts = React.useMemo(() => {
     const counts = { SEMUA: 0 };
-    batches.forEach(b => {
+    activeBatches.forEach(b => {
       const matchGroup = selectedGroup === 'SEMUA' || machineGroupMap[b.machine_no] === selectedGroup;
       const matchMach = selectedMachine === 'SEMUA' || b.machine_no === selectedMachine;
       if (!matchGroup || !matchMach) return;
       counts.SEMUA += 1;
-      const st = b.status || 'PLANNING';
+      const st = (b.status || 'PLANNING').toUpperCase();
       counts[st] = (counts[st] || 0) + 1;
     });
     return counts;
-  }, [batches, selectedGroup, selectedMachine, machineGroupMap]);
+  }, [activeBatches, selectedGroup, selectedMachine, machineGroupMap]);
 
   const hasActiveFilters = searchTerm.trim() !== '' || selectedGroup !== 'SEMUA' || selectedMachine !== 'SEMUA' || selectedStatus !== 'SEMUA';
   const resetFilters = () => {
@@ -547,11 +554,8 @@ const BatchListView = () => {
             {[
               { key: 'SEMUA', label: 'Semua' },
               { key: 'PLANNING', label: 'Planning' },
-              { key: 'QUEUED', label: 'Queued' },
-              { key: 'WAITING_LA', label: 'Waiting LA' },
-              { key: 'RUNNING', label: 'Running' },
-              { key: 'COMPLETED', label: 'Completed' },
-              { key: 'HOLD', label: 'Hold' },
+              { key: 'QUEUED', label: 'Antrian' },
+              { key: 'RUNNING', label: 'Proses' },
             ].map((st) => {
               const active = selectedStatus === st.key;
               const cnt = statusCounts[st.key] || 0;
@@ -574,7 +578,7 @@ const BatchListView = () => {
 
           <div className="flex items-center gap-2 text-[11px] text-gray-500 dark:text-gray-400">
             <span>
-              Menampilkan <strong className="text-black dark:text-white">{filteredBatches.length}</strong> dari {batches.length} batch
+              Menampilkan <strong className="text-black dark:text-white">{filteredBatches.length}</strong> dari {activeBatches.length} batch aktif
             </span>
             {hasActiveFilters && (
               <button
@@ -730,68 +734,79 @@ const BatchListView = () => {
 
                       {/* Status */}
                       <td className="py-2.5 px-3 text-center">
-                        <select
-                          value={b.status}
-                          onChange={(e) => handleStatusChange(b.id, e.target.value)}
-                          className={`text-[10px] font-mono font-semibold px-2 py-1 rounded border outline-none cursor-pointer ${statusInfo.badge}`}
-                        >
-                          <option value="PLANNING" className="bg-white dark:bg-boxdark text-purple-600 dark:text-purple-300">PLANNING</option>
-                          <option value="QUEUED" className="bg-white dark:bg-boxdark text-amber-600 dark:text-amber-300">QUEUED</option>
-                          <option value="WAITING_LA" className="bg-white dark:bg-boxdark text-blue-600 dark:text-blue-300">WAITING LA</option>
-                          <option value="RUNNING" className="bg-white dark:bg-boxdark text-emerald-600 dark:text-emerald-300">RUNNING</option>
-                          <option value="COMPLETED" className="bg-white dark:bg-boxdark text-slate-600 dark:text-slate-300">COMPLETED</option>
-                          <option value="HOLD" className="bg-white dark:bg-boxdark text-rose-600 dark:text-rose-300">HOLD</option>
-                        </select>
+                        {(b.status || '').toUpperCase() === 'PLANNING' ? (
+                          <select
+                            value={b.status}
+                            onChange={(e) => handleStatusChange(b.id, e.target.value)}
+                            className={`text-[10px] font-mono font-semibold px-2 py-1 rounded border outline-none cursor-pointer ${statusInfo.badge}`}
+                          >
+                            <option value="PLANNING" className="bg-white dark:bg-boxdark text-purple-600 dark:text-purple-300">PLANNING</option>
+                            <option value="QUEUED" className="bg-white dark:bg-boxdark text-amber-600 dark:text-amber-300">ANTRIAN</option>
+                            <option value="RUNNING" className="bg-white dark:bg-boxdark text-emerald-600 dark:text-emerald-300">PROSES</option>
+                          </select>
+                        ) : (
+                          <span
+                            className={`inline-flex items-center gap-1 text-[10px] font-mono font-semibold px-2.5 py-1 rounded border ${statusInfo.badge}`}
+                            title="Status Antrian / Proses terkunci dan tidak dapat diedit"
+                          >
+                            <Lock className="h-3 w-3 opacity-80" />
+                            {statusInfo.label}
+                          </span>
+                        )}
                       </td>
 
                       {/* Aksi */}
                       <td className="py-2.5 px-3 text-center">
                         <div className="flex items-center justify-center gap-1">
                           {/* Send via FTP (Semua Mesin HMI — dengan 2x Konfirmasi) */}
-                          <button
-                            onClick={() => {
-                              const mObj = machineList.find(m => m.machine_no === b.machine_no);
-                              setBatchToDispatch(b);
-                              setDispatchIp(mObj?.ip_address || (b.machine_no === 'DA01' || b.machine_no === 'M_95' ? '192.168.1.95' : '172.16.110.100'));
-                              setDispatchModel(
-                                b.machine_no === 'DA01' || b.machine_no === 'M_95' || (mObj?.controller_type || '').includes('797')
-                                  ? 'network_ot'
-                                  : 'network_ot'
-                              );
-                              setFtpDispatchModalOpen(true);
-                            }}
-                            className="p-1.5 text-gray-500 hover:text-emerald-600 hover:bg-gray-100 dark:text-gray-300 dark:hover:text-emerald-400 dark:hover:bg-meta-4 rounded transition"
-                            title={`Kirim Batch ke HMI Mesin ${b.machine_no} via FTP (2x Konfirmasi)`}
-                          >
-                            <Send className="h-4 w-4" />
-                          </button>
+                          {(b.status || '').toUpperCase() !== 'RUNNING' && (
+                            <button
+                              onClick={() => {
+                                const mObj = machineList.find(m => m.machine_no === b.machine_no);
+                                setBatchToDispatch(b);
+                                setDispatchIp(mObj?.ip_address || (b.machine_no === 'DA01' || b.machine_no === 'M_95' ? '192.168.1.95' : '172.16.110.100'));
+                                setDispatchModel(
+                                  b.machine_no === 'DA01' || b.machine_no === 'M_95' || (mObj?.controller_type || '').includes('797')
+                                    ? 'network_ot'
+                                    : 'network_ot'
+                                );
+                                setFtpDispatchModalOpen(true);
+                              }}
+                              className="p-1.5 text-gray-500 hover:text-emerald-600 hover:bg-gray-100 dark:text-gray-300 dark:hover:text-emerald-400 dark:hover:bg-meta-4 rounded transition"
+                              title={`Kirim Batch ke HMI Mesin ${b.machine_no} via FTP (2x Konfirmasi)`}
+                            >
+                              <Send className="h-4 w-4" />
+                            </button>
+                          )}
 
                           {/* Download ZIP */}
                           <button
                             onClick={() => handleDownloadZip(b.id, b.reference_no, b.batch_no)}
-                            className="p-1.5 text-gray-500 hover:text-primary hover:bg-gray-100 dark:text-gray-300 dark:hover:bg-meta-4 rounded transition"
+                            className="p-1.5 text-gray-500 hover:text-primary hover:bg-gray-100 dark:text-gray-300 dark:hover:text-primary dark:hover:bg-meta-4 rounded transition"
                             title="Unduh Paket ZIP OrgaTEX"
                           >
                             <Download className="h-4 w-4" />
                           </button>
 
-                          {/* Transfer Machine */}
+                          {/* Transfer Machine (Hanya Planning) */}
                           <button
                             onClick={() => {
                               setTransferBatch(b);
                               setTransferModalOpen(true);
                             }}
-                            className="p-1.5 text-gray-500 hover:text-amber-600 hover:bg-gray-100 dark:text-gray-300 dark:hover:text-amber-400 dark:hover:bg-meta-4 rounded transition"
-                            title="Pindah Mesin (Transfer)"
+                            disabled={(b.status || '').toUpperCase() !== 'PLANNING'}
+                            className="p-1.5 text-gray-500 hover:text-amber-600 hover:bg-gray-100 dark:text-gray-300 dark:hover:text-amber-400 dark:hover:bg-meta-4 rounded transition disabled:opacity-30 disabled:cursor-not-allowed"
+                            title={(b.status || '').toUpperCase() === 'PLANNING' ? 'Pindah Mesin (Transfer)' : 'Batch Antrian/Proses tidak dapat diedit'}
                           >
                             <Cpu className="h-4 w-4" />
                           </button>
 
-                          {/* Delete */}
+                          {/* Delete (Hanya Planning) */}
                           <button
                             onClick={() => handleDeleteBatch(b.id)}
-                            className="p-1.5 text-gray-500 hover:text-rose-600 hover:bg-gray-100 dark:text-gray-300 dark:hover:text-rose-400 dark:hover:bg-meta-4 rounded transition"
-                            title="Hapus Batch"
+                            disabled={(b.status || '').toUpperCase() !== 'PLANNING'}
+                            className="p-1.5 text-gray-500 hover:text-rose-600 hover:bg-gray-100 dark:text-gray-300 dark:hover:text-rose-400 dark:hover:bg-meta-4 rounded transition disabled:opacity-30 disabled:cursor-not-allowed"
+                            title={(b.status || '').toUpperCase() === 'PLANNING' ? 'Hapus Batch' : 'Batch Antrian/Proses tidak dapat dihapus'}
                           >
                             <Trash2 className="h-4 w-4" />
                           </button>

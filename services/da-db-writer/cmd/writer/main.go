@@ -16,9 +16,24 @@ import (
 	"da-db-writer/internal/storage"
 )
 
+func parseLogLevel(raw string) slog.Level {
+	switch strings.ToLower(strings.TrimSpace(raw)) {
+	case "debug":
+		return slog.LevelDebug
+	case "warn", "warning":
+		return slog.LevelWarn
+	case "error":
+		return slog.LevelError
+	default:
+		return slog.LevelInfo
+	}
+}
+
 func main() {
+	var logLevel slog.LevelVar
+	logLevel.Set(slog.LevelInfo)
 	logger := slog.New(slog.NewTextHandler(os.Stdout, &slog.HandlerOptions{
-		Level: slog.LevelInfo,
+		Level: &logLevel,
 	}))
 	slog.SetDefault(logger)
 
@@ -37,6 +52,7 @@ func main() {
 		logger.Error("Failed to load config file", "path", cfgPath, "error", err)
 		os.Exit(1)
 	}
+	logLevel.Set(parseLogLevel(cfg.Writer.LogLevel))
 
 	logger.Info("Config loaded successfully",
 		"emqx", cfg.EMQX.BrokerURL,

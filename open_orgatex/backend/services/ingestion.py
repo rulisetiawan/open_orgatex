@@ -289,6 +289,26 @@ class LogIngestionService:
                 db.commit()
             else:
                 needs_update = False
+                is_prog_end = bool(status_info.get("is_program_end"))
+                is_active_proc = not is_prog_end and (
+                    bool(status_info.get("is_running"))
+                    or bool(status_info.get("is_paused"))
+                    or status_info.get("status") in ("RUNNING", "PAUSED")
+                )
+                if is_prog_end:
+                    if (existing_batch.status or "").upper() in ("QUEUED", "RUNNING", "WAITING_LA"):
+                        existing_batch.status = "COMPLETED"
+                        needs_update = True
+                elif is_active_proc:
+                    if (existing_batch.status or "").upper() in ("PLANNING", "QUEUED", "WAITING_LA"):
+                        existing_batch.status = "RUNNING"
+                        needs_update = True
+                    # Ganti batch: tandai batch lain di mesin yang sama yang sebelumnya RUNNING jadi COMPLETED
+                    db.query(BatchHeader).filter(
+                        BatchHeader.machine_no == machine.machine_no,
+                        BatchHeader.status == "RUNNING",
+                        BatchHeader.id != existing_batch.id,
+                    ).update({"status": "COMPLETED"}, synchronize_session=False)
                 if real_batch_no and (not existing_batch.batch_no or existing_batch.batch_no.startswith("LOT-") or existing_batch.batch_no == existing_batch.batch_ref_no) and real_batch_no != existing_batch.batch_no:
                     existing_batch.batch_no = real_batch_no
                     needs_update = True
