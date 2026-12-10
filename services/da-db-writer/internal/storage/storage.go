@@ -2483,11 +2483,37 @@ func parseWIBTimestamp(raw string) *time.Time {
 		} else {
 			parsed, parseErr = time.ParseInLocation(layout, s, loc)
 		}
-		if parseErr == nil && !parsed.IsZero() && parsed.Before(time.Now().Add(24*time.Hour)) {
+		if parseErr == nil && !parsed.IsZero() && parsed.Year() >= 2000 && parsed.Before(time.Now().Add(24*time.Hour)) {
 			return &parsed
 		}
 	}
 	return nil
+}
+
+func isValidAlarmCode(code string) bool {
+	c := strings.TrimSpace(code)
+	return c != "" && c != "0" && c != "65535"
+}
+
+func isValidAlarmTS(t time.Time) bool {
+	return !t.IsZero() && t.Year() >= 2000 && t.Year() <= 2100
+}
+
+func filterValidBatchAlarms(alarms []BatchAlarmMeta) []BatchAlarmMeta {
+	if len(alarms) == 0 {
+		return nil
+	}
+	out := make([]BatchAlarmMeta, 0, len(alarms))
+	for _, al := range alarms {
+		if !isValidAlarmCode(al.AlarmCode) {
+			continue
+		}
+		if parseWIBTimestamp(al.AlarmTimestamp) == nil {
+			continue
+		}
+		out = append(out, al)
+	}
+	return out
 }
 
 func extractMaxProgramStepTS(programRaw json.RawMessage) *time.Time {
@@ -2639,8 +2665,9 @@ func (s *Storage) IngestBatchProgram(ctx context.Context, p BatchProgramPayload)
 		} else {
 			payloadObj["setpoint_overrides"] = []OperatorEventItem{}
 		}
-		if p.BatchAlarms != nil {
-			payloadObj["batch_alarms"] = p.BatchAlarms
+		validBatchAlarms := filterValidBatchAlarms(p.BatchAlarms)
+		if validBatchAlarms != nil {
+			payloadObj["batch_alarms"] = validBatchAlarms
 		} else {
 			payloadObj["batch_alarms"] = []BatchAlarmMeta{}
 		}
@@ -2651,8 +2678,8 @@ func (s *Storage) IngestBatchProgram(ctx context.Context, p BatchProgramPayload)
 		if len(p.SetpointOverrides) > 0 {
 			payloadObj["setpoint_overrides"] = p.SetpointOverrides
 		}
-		if len(p.BatchAlarms) > 0 {
-			payloadObj["batch_alarms"] = p.BatchAlarms
+		if validBatchAlarms := filterValidBatchAlarms(p.BatchAlarms); len(validBatchAlarms) > 0 {
+			payloadObj["batch_alarms"] = validBatchAlarms
 		}
 	}
 	if p.BatchSummary != nil {
@@ -2808,16 +2835,14 @@ func (s *Storage) persistBatchAuditToJetflow(ctx context.Context, p BatchProgram
 	}
 
 	// 2. Alarms from PR.LOG evt=4
-	for _, al := range p.BatchAlarms {
-		alTS, err := time.Parse("2006-01-02T15:04:05", al.AlarmTimestamp)
-		if err != nil {
+	for _, al := range filterValidBatchAlarms(p.BatchAlarms) {
+		alTS := parseWIBTimestamp(al.AlarmTimestamp)
+		if alTS == nil {
 			continue
 		}
 		var clearedPtr *time.Time
 		if al.ClearedAt != nil && *al.ClearedAt != "" {
-			if ct, err2 := time.Parse("2006-01-02T15:04:05", *al.ClearedAt); err2 == nil {
-				clearedPtr = &ct
-			}
+			clearedPtr = parseWIBTimestamp(*al.ClearedAt)
 		}
 		_, _ = s.jetflowPool.Exec(ctx, `
 			INSERT INTO datalog_alarms
@@ -2827,7 +2852,14 @@ func (s *Storage) persistBatchAuditToJetflow(ctx context.Context, p BatchProgram
 				SELECT 1 FROM datalog_alarms
 				WHERE batch_ref_no = $1 AND machine_no = $2 AND alarm_timestamp = $3 AND alarm_code = $4
 			);
-		`, bNo, mNo, alTS, al.AlarmCode, al.AlarmText, al.StepNo, al.Severity, clearedPtr)
+		`, bNo, mNo, *alTS, al.AlarmCode, al.AlarmText, al.StepNo, al.Severity, clearedPtr)
+		if clearedPtr != nil {
+			_, _ = s.jetflowPool.Exec(ctx, `
+				UPDATE datalog_alarms
+				SET cleared_at = COALESCE(cleared_at, $5)
+				WHERE batch_ref_no = $1 AND machine_no = $2 AND alarm_timestamp = $3 AND alarm_code = $4 AND cleared_at IS NULL;
+			`, bNo, mNo, *alTS, al.AlarmCode, *clearedPtr)
+		}
 	}
 
 	// 3. Batch consumption summary from PR.LOG evt=10 (when water/steam/power totals are present)
@@ -2861,9 +2893,9 @@ func (s *Storage) persistBatchAuditToJetflow(ctx context.Context, p BatchProgram
 			`, aid, bNo, sumPatch, bref)
 		}
 
-		for _, al := range p.BatchAlarms {
-			alTS, err := time.Parse("2006-01-02T15:04:05", al.AlarmTimestamp)
-			if err != nil {
+		for _, al := range filterValidBatchAlarms(p.BatchAlarms) {
+			alTS := parseWIBTimestamp(al.AlarmTimestamp)
+			if alTS == nil {
 				continue
 			}
 			sev := strings.ToUpper(strings.TrimSpace(al.Severity))
@@ -2873,8 +2905,8 @@ func (s *Storage) persistBatchAuditToJetflow(ctx context.Context, p BatchProgram
 			state := "ACTIVE"
 			var clearedPtr *time.Time
 			if al.ClearedAt != nil && *al.ClearedAt != "" {
-				if ct, err2 := time.Parse("2006-01-02T15:04:05", *al.ClearedAt); err2 == nil {
-					clearedPtr = &ct
+				if ct := parseWIBTimestamp(*al.ClearedAt); ct != nil {
+					clearedPtr = ct
 					state = "CLEARED"
 				}
 			}
@@ -2893,7 +2925,19 @@ func (s *Storage) persistBatchAuditToJetflow(ctx context.Context, p BatchProgram
 				DO UPDATE SET
 					cleared_at = COALESCE(alarm_event.cleared_at, EXCLUDED.cleared_at),
 					event_state = CASE WHEN COALESCE(alarm_event.cleared_at, EXCLUDED.cleared_at) IS NOT NULL THEN 'CLEARED' ELSE alarm_event.event_state END;
-			`, aid, bNo, sev, state, al.AlarmCode, fmt.Sprintf("Alarm #%s", al.AlarmCode), al.AlarmText, alTS, clearedPtr)
+			`, aid, bNo, sev, state, al.AlarmCode, fmt.Sprintf("Alarm #%s", al.AlarmCode), al.AlarmText, *alTS, clearedPtr)
+		}
+
+		// Auto-close any lingering ACTIVE batch alarms when the batch has ended
+		if p.BatchSummary != nil && p.BatchSummary.BatchEnded && bNo != "" {
+			_, _ = s.scadaPool.Exec(ctx, `
+				UPDATE alarm_event
+				SET cleared_at = COALESCE(cleared_at, NOW()),
+				    event_state = 'CLEARED'
+				WHERE asset_id = $1 AND batch_no = $2
+				  AND event_class = 'BATCH_ALARM'
+				  AND COALESCE(event_state, 'ACTIVE') <> 'CLEARED';
+			`, aid, bNo)
 		}
 
 		for _, ev := range p.OperatorTimeline {
@@ -2930,12 +2974,19 @@ func (s *Storage) persistBatchAuditToJetflow(ctx context.Context, p BatchProgram
 
 // IngestAlarms stores parsed alarm records into datalog_alarms and mirrors them into pt_smm_scada.alarm_event.
 func (s *Storage) IngestAlarms(ctx context.Context, p AlarmsPayload) error {
-	if len(p.Alarms) == 0 {
+	validAlarms := make([]AlarmItem, 0, len(p.Alarms))
+	for _, a := range p.Alarms {
+		if !isValidAlarmCode(a.AlarmCode) || !isValidAlarmTS(a.AlarmTimestamp) {
+			continue
+		}
+		validAlarms = append(validAlarms, a)
+	}
+	if len(validAlarms) == 0 {
 		return nil
 	}
 
-	alarmRows := make([][]interface{}, 0, len(p.Alarms))
-	for _, a := range p.Alarms {
+	alarmRows := make([][]interface{}, 0, len(validAlarms))
+	for _, a := range validAlarms {
 		alarmRows = append(alarmRows, []interface{}{
 			a.BatchRefNo, a.MachineNo, a.AlarmTimestamp,
 			a.AlarmCode, a.AlarmText, a.StepNo, a.OperatorID, a.Severity, a.ClearedAt,
@@ -3012,8 +3063,8 @@ func (s *Storage) IngestAlarms(ctx context.Context, p AlarmsPayload) error {
 			occurred  time.Time
 			clearedAt *time.Time
 		}
-		dedupScada := make(map[scadaAlarmKey]scadaAlarmRow, len(p.Alarms))
-		for _, a := range p.Alarms {
+		dedupScada := make(map[scadaAlarmKey]scadaAlarmRow, len(validAlarms))
+		for _, a := range validAlarms {
 			bno, _ := s.resolveTelemetryBatch(ctx, a.MachineNo, aid, "", a.BatchRefNo)
 			if bno == "" {
 				bno = cleanBatchIdentifier(a.BatchRefNo)
@@ -3023,8 +3074,14 @@ func (s *Storage) IngestAlarms(ctx context.Context, p AlarmsPayload) error {
 				sev = "WARNING"
 			}
 			state := "ACTIVE"
-			if a.ClearedAt != nil {
+			clearedAt := a.ClearedAt
+			if clearedAt != nil {
 				state = "CLEARED"
+			} else if time.Since(a.AlarmTimestamp) > 15*time.Minute {
+				// Historical ALARMS.LOG entries do not carry cleared_at; do not leave old entries permanently ACTIVE.
+				state = "CLEARED"
+				ct := a.AlarmTimestamp
+				clearedAt = &ct
 			}
 			k := scadaAlarmKey{batchNo: bno, alarmCode: a.AlarmCode, occurred: a.AlarmTimestamp.UnixNano()}
 			dedupScada[k] = scadaAlarmRow{
@@ -3035,7 +3092,7 @@ func (s *Storage) IngestAlarms(ctx context.Context, p AlarmsPayload) error {
 				title:     fmt.Sprintf("Alarm #%s", a.AlarmCode),
 				detail:    a.AlarmText,
 				occurred:  a.AlarmTimestamp,
-				clearedAt: a.ClearedAt,
+				clearedAt: clearedAt,
 			}
 		}
 
@@ -3149,6 +3206,9 @@ func (s *Storage) IngestHmiEvents(ctx context.Context, p HmiEventsPayload) error
 		})
 
 		if ev.Category == "ALARM" {
+			if ev.Code == 0 || ev.Code == 65535 || !isValidAlarmTS(ts) {
+				continue
+			}
 			alarmCode := strconv.Itoa(ev.Code)
 			switch ev.State {
 			case "activated":

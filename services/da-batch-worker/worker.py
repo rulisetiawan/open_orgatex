@@ -72,6 +72,8 @@ _running = True
 _mqtt_client: Optional[mqtt.Client] = None
 _mqtt_connected = False
 _LAST_EVENT_SIG_BY_MACHINE: Dict[str, str] = {}
+_LAST_ALARM_SIG_BY_MACHINE: Dict[str, str] = {}
+_LAST_ACT_ALARM_BY_MACHINE: Dict[str, Tuple[str, str]] = {}
 
 
 def init_mqtt() -> Optional[mqtt.Client]:
@@ -1570,23 +1572,74 @@ def process_single_machine(m: Dict[str, Any]) -> Dict[str, Any]:
             }
             _mqtt_client.publish(topic_curve, json.dumps(payload_curve), qos=1)
 
-    # 3. Parse ALARM.ACT & ALARMS.LOG
+    # 3. Parse ALARM.ACT & ALARMS.LOG (only latest/new alarms, never re-send old history every poll)
     alarms_list = []
+    from_alarms_log = False
     if bundle.get("alarms_log_bytes"):
+        from_alarms_log = True
         alarms_list = SetexFolderReader.read_alarms_log(raw_bytes=bundle["alarms_log_bytes"], limit=30, machine_no=m_no)
     elif bundle.get("alarm_bytes"):
         act_alarm = SetexFolderReader.read_alarm_act(raw_bytes=bundle["alarm_bytes"], machine_no=m_no)
         if act_alarm.get("is_alarm_active") and act_alarm.get("active_alarms"):
             alarms_list = act_alarm["active_alarms"]
+        else:
+            _LAST_ACT_ALARM_BY_MACHINE.pop(m_no, None)
 
     if alarms_list:
-        topic_alarm = f"smm/jetflow/{asset_id}/alarms"
-        payload_alarms = {
-            "asset_id": asset_id,
-            "machine_id": m_no,
-            "alarms": alarms_list
-        }
-        _mqtt_client.publish(topic_alarm, json.dumps(payload_alarms), qos=1)
+        now_dt = datetime.now()
+        cutoff_dt = now_dt - timedelta(hours=24)
+        enriched_alarms = []
+        for al in alarms_list:
+            code_str = str(al.get("alarm_code") or "").strip()
+            if code_str in ("", "0", "65535"):
+                continue
+            ts_raw = str(al.get("alarm_timestamp") or al.get("timestamp") or "").strip()
+            if not ts_raw:
+                continue
+            if not from_alarms_log:
+                prev_act = _LAST_ACT_ALARM_BY_MACHINE.get(m_no)
+                if prev_act and prev_act[0] == code_str:
+                    ts_raw = prev_act[1]
+                else:
+                    _LAST_ACT_ALARM_BY_MACHINE[m_no] = (code_str, ts_raw)
+            if "T" not in ts_raw and " " in ts_raw:
+                ts_raw = ts_raw.replace(" ", "T")
+            ts_naive_str = ts_raw.split("+", 1)[0].replace("Z", "")
+            try:
+                al_dt = datetime.strptime(ts_naive_str, "%Y-%m-%dT%H:%M:%S")
+            except Exception:
+                continue
+            if al_dt < cutoff_dt or al_dt > now_dt + timedelta(hours=1):
+                continue
+            if "+" not in ts_raw and "Z" not in ts_raw:
+                ts_raw = f"{ts_raw}+07:00"
+            item = dict(al)
+            item.setdefault("batch_ref_no", batch_ref or batch_no or "")
+            item.setdefault("machine_no", m_no)
+            item["alarm_timestamp"] = ts_raw
+            if not item.get("alarm_text") and item.get("description"):
+                item["alarm_text"] = item["description"]
+            enriched_alarms.append(item)
+
+        if enriched_alarms:
+            top_al = enriched_alarms[0]
+            top_alarm_sig = f"{top_al['alarm_timestamp']}|{top_al['alarm_code']}"
+            prev_alarm_sig = _LAST_ALARM_SIG_BY_MACHINE.get(m_no)
+            if top_alarm_sig != prev_alarm_sig:
+                _LAST_ALARM_SIG_BY_MACHINE[m_no] = top_alarm_sig
+                to_send = enriched_alarms
+                if prev_alarm_sig:
+                    prev_ts = prev_alarm_sig.split("|", 1)[0]
+                    newer = [a for a in enriched_alarms if a["alarm_timestamp"] > prev_ts]
+                    if newer:
+                        to_send = newer
+                topic_alarm = f"smm/jetflow/{asset_id}/alarms"
+                payload_alarms = {
+                    "asset_id": asset_id,
+                    "machine_id": m_no,
+                    "alarms": to_send,
+                }
+                _mqtt_client.publish(topic_alarm, json.dumps(payload_alarms), qos=1)
 
     # 4. Parse EVENTS.LOG (latest 100 records: Intervent, Operator Call, Alarm lifecycle)
     if bundle.get("events_log_bytes"):
@@ -1599,12 +1652,16 @@ def process_single_machine(m: Dict[str, Any]) -> Dict[str, Any]:
             prev_sig = _LAST_EVENT_SIG_BY_MACHINE.get(m_no)
             if top_sig != prev_sig:
                 _LAST_EVENT_SIG_BY_MACHINE[m_no] = top_sig
+                events_to_send = events_list
+                if prev_sig:
+                    prev_ev_ts = prev_sig.split("|", 1)[0]
+                    events_to_send = [ev for ev in events_list if str(ev.get("timestamp") or "") >= prev_ev_ts] or events_list[:5]
                 topic_events = f"smm/jetflow/{asset_id}/events"
                 payload_events = {
                     "asset_id": asset_id,
                     "machine_id": m_no,
                     "batch_no": batch_no or (top_ev.get("batch_no") or ""),
-                    "events": events_list,
+                    "events": events_to_send,
                 }
                 _mqtt_client.publish(topic_events, json.dumps(payload_events), qos=1)
 

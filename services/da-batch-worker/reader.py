@@ -829,11 +829,13 @@ class SetexFolderReader:
             active_alarms = []
             if has_alarm and len(data) >= 4:
                 code = data[0] + (data[1] << 8)
-                active_alarms.append({
-                    "alarm_code": str(code),
-                    "description": SetexFolderReader.resolve_alarm_text(code, machine_no),
-                    "severity": "CRITICAL" if code in [1, 2, 5] else "WARNING"
-                })
+                if code not in (0, 65535):
+                    active_alarms.append({
+                        "alarm_timestamp": datetime.now().strftime("%Y-%m-%dT%H:%M:%S"),
+                        "alarm_code": str(code),
+                        "description": SetexFolderReader.resolve_alarm_text(code, machine_no),
+                        "severity": "CRITICAL" if code in [1, 2, 5] else "WARNING"
+                    })
 
             return {
                 "is_alarm_active": has_alarm,
@@ -903,14 +905,15 @@ class SetexFolderReader:
                         alarm_code = 0
                         if idx >= 4:
                             alarm_code = data[idx - 4] + (data[idx - 3] << 8)
-                        
-                        desc = SetexFolderReader.resolve_alarm_text(alarm_code, machine_no)
-                        results.append({
-                            "timestamp": dt_str,
-                            "alarm_code": str(alarm_code),
-                            "alarm_text": desc,
-                            "severity": "CRITICAL" if alarm_code in [1, 2, 5] else "WARNING"
-                        })
+                        if alarm_code not in (0, 65535):
+                            desc = SetexFolderReader.resolve_alarm_text(alarm_code, machine_no)
+                            results.append({
+                                "timestamp": dt_str,
+                                "alarm_timestamp": f"{year:04d}-{month:02d}-{day:02d}T{hour:02d}:{minute:02d}:{second:02d}",
+                                "alarm_code": str(alarm_code),
+                                "alarm_text": desc,
+                                "severity": "CRITICAL" if alarm_code in [1, 2, 5] else "WARNING"
+                            })
                         idx += 6
                         continue
                 idx += 1
@@ -1053,6 +1056,8 @@ class SetexFolderReader:
                     ev_state_byte = tail[13]
 
                     if ev_group == 9:
+                        if ev_code in (0, 65535):
+                            continue
                         category = "ALARM"
                         state = alarm_states.get(ev_state_byte, f"state_{ev_state_byte}")
                         alarm_text = SetexFolderReader.resolve_alarm_text(ev_code, machine_no)
@@ -1465,6 +1470,8 @@ class SetexFolderReader:
                     })
             elif evt == 4 and dt and len(raw) >= 24:
                 state_a, code_a, _, w3 = struct.unpack_from("<4H", raw, 10)
+                if code_a in (0, 65535):
+                    continue
                 step_evt = (w3 >> 8) or curr_step
                 desc = SetexFolderReader.resolve_alarm_text(code_a, machine_no)
                 if state_a == 1:
@@ -1519,6 +1526,14 @@ class SetexFolderReader:
                     steam_kg = float(w_steam)
                 if 0 < w_power < 1_000_000:
                     power_kwh = float(w_power)
+
+        # Auto-close any alarms still open when the batch has already ended
+        if batch_ended and open_alarms and last_log_ts is not None:
+            close_iso = last_log_ts.isoformat()
+            for rec_a in open_alarms.values():
+                if not rec_a.get("cleared_at"):
+                    rec_a["cleared_at"] = close_iso
+            open_alarms.clear()
 
         # Compare each step's final stable temperature plateau (w10) against planned recipe SV
         for s_no_p, (dt_p, final_sp) in sorted(step_final_sp_plateau.items()):
