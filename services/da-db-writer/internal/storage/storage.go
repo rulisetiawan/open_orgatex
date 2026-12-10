@@ -1467,6 +1467,75 @@ func (s *Storage) markScadaBatchIncomplete(ctx context.Context, assetID, batchNo
 	`, aid)
 }
 
+// completeActiveScadaBatches closes any still-active (RUNNING or INCOMPLETE) batch_process_run
+// rows for an asset when STATUS.ACT confirms the machine is IDLE with no active batch.
+func (s *Storage) completeActiveScadaBatches(ctx context.Context, assetID, machineID string, endedAt time.Time) {
+	aid := strings.TrimSpace(assetID)
+	if aid == "" {
+		return
+	}
+	if endedAt.IsZero() {
+		endedAt = time.Now()
+	}
+
+	if s.scadaPool != nil {
+		rows, err := s.scadaPool.Query(ctx, `
+			UPDATE batch_process_run
+			SET run_status = 'COMPLETED',
+			    ended_at = COALESCE(ended_at, $2),
+			    source_updated_at = NOW(),
+			    updated_at = NOW()
+			WHERE asset_id = $1
+			  AND run_status IN ('RUNNING', 'INCOMPLETE')
+			RETURNING batch_no;
+		`, aid, endedAt)
+		if err == nil {
+			var closedBatches []string
+			for rows.Next() {
+				var bno string
+				if scanErr := rows.Scan(&bno); scanErr == nil && strings.TrimSpace(bno) != "" {
+					closedBatches = append(closedBatches, strings.TrimSpace(bno))
+				}
+			}
+			rows.Close()
+
+			for _, bno := range closedBatches {
+				_, _ = s.scadaPool.Exec(ctx, `
+					UPDATE production_batch pb
+					SET batch_status = 'COMPLETED',
+					    updated_at = NOW()
+					WHERE pb.batch_no = $1
+					  AND pb.batch_status <> 'COMPLETED'
+					  AND NOT EXISTS (
+						  SELECT 1 FROM batch_process_run bpr
+						  WHERE bpr.batch_no = pb.batch_no
+						    AND bpr.run_status IN ('RUNNING', 'INCOMPLETE')
+					  );
+				`, bno)
+			}
+		}
+	}
+
+	mach := strings.TrimSpace(machineID)
+	if s.jetflowPool != nil && mach != "" {
+		_, _ = s.jetflowPool.Exec(ctx, `
+			UPDATE batch_headers
+			SET status = 'COMPLETED'
+			WHERE UPPER(machine_no) = UPPER($1) AND UPPER(status) = 'RUNNING';
+		`, mach)
+	}
+}
+
+func normalizeStatusBatchNo(raw string) string {
+	b := strings.TrimSpace(raw)
+	switch strings.ToUpper(b) {
+	case "", "000000", "UNKNOWN", "-":
+		return ""
+	default:
+		return b
+	}
+}
+
 func resolveStatusPair(p StatusPayload) (string, string) {
 	ms := strings.ToUpper(strings.TrimSpace(p.MachineState))
 	switch ms {
@@ -1483,7 +1552,7 @@ func resolveStatusPair(p StatusPayload) (string, string) {
 	if p.IsPaused > 0 {
 		return "PAUSED", "paused"
 	}
-	if strings.TrimSpace(p.BatchNo) == "" && p.IsRunning == 0 {
+	if normalizeStatusBatchNo(p.BatchNo) == "" && p.IsRunning == 0 {
 		return "IDLE", "idle"
 	}
 	if p.ConnectionStatus == "ONLINE" {
@@ -1513,6 +1582,8 @@ func (s *Storage) IngestStatus(ctx context.Context, p StatusPayload) error {
 	`
 	_, _ = s.jetflowPool.Exec(ctx, queryLive, p.MachineID, p.AssetID, now, p.ConnectionStatus, p.BatchNo, p.StepNo, p.ProgramNo)
 
+	cleanBatch := normalizeStatusBatchNo(p.BatchNo)
+
 	// Update machine current_batch, step & live status in machines table
 	machineStatus, scadaState := resolveStatusPair(p)
 	queryMachine := `
@@ -1523,17 +1594,18 @@ func (s *Storage) IngestStatus(ctx context.Context, p StatusPayload) error {
 		    status = COALESCE(NULLIF($4, ''), status)
 		WHERE machine_no = $5;
 	`
-	_, _ = s.jetflowPool.Exec(ctx, queryMachine, p.BatchNo, p.StepNo, now, machineStatus, p.MachineID)
+	_, _ = s.jetflowPool.Exec(ctx, queryMachine, cleanBatch, p.StepNo, now, machineStatus, p.MachineID)
 
 	// Auto-register new batch in batch_headers (pt_smm_jetflow) and SCADA tables (pt_smm_scada)
-	if strings.TrimSpace(p.BatchNo) != "" {
-		s.setActiveBatch(p.MachineID, p.AssetID, p.BatchNo, p.BatchRef)
-		s.ensureBatchHeader(ctx, p.MachineID, p.BatchRef, p.BatchNo, p.ProgramNo)
+	if cleanBatch != "" {
+		s.setActiveBatch(p.MachineID, p.AssetID, cleanBatch, p.BatchRef)
+		s.ensureBatchHeader(ctx, p.MachineID, p.BatchRef, cleanBatch, p.ProgramNo)
 		if p.ConnectionStatus == "ONLINE" {
-			s.ensureScadaBatchAndSnapshot(ctx, p.AssetID, p.BatchNo, p.BatchRef, p.ProgramNo)
+			s.ensureScadaBatchAndSnapshot(ctx, p.AssetID, cleanBatch, p.BatchRef, p.ProgramNo)
 		}
 	} else if scadaState == "idle" && p.AssetID != "" {
 		s.clearActiveBatch(p.MachineID, p.AssetID)
+		s.completeActiveScadaBatches(ctx, p.AssetID, p.MachineID, now)
 		_, _ = s.scadaPool.Exec(ctx, `
 			UPDATE asset_snapshot
 			SET machine_state = 'idle',
@@ -1544,14 +1616,14 @@ func (s *Storage) IngestStatus(ctx context.Context, p StatusPayload) error {
 	}
 
 	// Mark batch COMPLETED immediately when STATUS.ACT reports Program End or FTP failed at Program End
-	if (p.IsProgramEnd > 0 || strings.EqualFold(p.BatchCompletionStatus, "COMPLETED")) && p.AssetID != "" && p.BatchNo != "" {
-		s.markScadaBatchCompleted(ctx, p.AssetID, p.BatchNo, p.BatchRef, now)
-	} else if strings.EqualFold(p.BatchCompletionStatus, "INCOMPLETE") && p.AssetID != "" && p.BatchNo != "" {
-		s.markScadaBatchIncomplete(ctx, p.AssetID, p.BatchNo, p.BatchRef, p.ErrorDetail)
-	} else if p.ConnectionStatus == "ONLINE" && (machineStatus == "RUNNING" || machineStatus == "PAUSED") && p.AssetID != "" && p.BatchNo != "" {
+	if (p.IsProgramEnd > 0 || strings.EqualFold(p.BatchCompletionStatus, "COMPLETED")) && p.AssetID != "" && cleanBatch != "" {
+		s.markScadaBatchCompleted(ctx, p.AssetID, cleanBatch, p.BatchRef, now)
+	} else if strings.EqualFold(p.BatchCompletionStatus, "INCOMPLETE") && p.AssetID != "" && cleanBatch != "" {
+		s.markScadaBatchIncomplete(ctx, p.AssetID, cleanBatch, p.BatchRef, p.ErrorDetail)
+	} else if p.ConnectionStatus == "ONLINE" && (machineStatus == "RUNNING" || machineStatus == "PAUSED") && p.AssetID != "" && cleanBatch != "" {
 		// Recover INCOMPLETE or premature COMPLETED -> RUNNING when FTP/STATUS.ACT confirms the batch is actively running/paused
 		aid := strings.TrimSpace(p.AssetID)
-		bno := strings.TrimSpace(p.BatchNo)
+		bno := cleanBatch
 		bref := strings.TrimSpace(p.BatchRef)
 		_, _ = s.scadaPool.Exec(ctx, `
 			UPDATE batch_process_run

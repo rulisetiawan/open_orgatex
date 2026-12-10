@@ -186,6 +186,9 @@ def ensure_queue_tables(target_engine, is_postgres: bool = True):
                     FROM public.batch_headers
                     ON CONFLICT (machine_no, batch_ref_no) DO NOTHING;
                 """))
+            # Normalisasi status legacy WAITING_LA -> COMPLETED
+            conn.execute(text("UPDATE public.batch_headers SET status = 'COMPLETED' WHERE UPPER(status) = 'WAITING_LA';"))
+            conn.execute(text("UPDATE public.machine_queues SET status = 'COMPLETED' WHERE UPPER(status) = 'WAITING_LA';"))
             conn.commit()
     except Exception as e:
         logger.warning(f"ensure_queue_tables notice: {e}")

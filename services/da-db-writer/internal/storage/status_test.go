@@ -52,6 +52,15 @@ func TestResolveStatusPair(t *testing.T) {
 			wantScada: "idle",
 		},
 		{
+			name: "online with placeholder batch 000000 and not running becomes idle",
+			payload: StatusPayload{
+				ConnectionStatus: "ONLINE",
+				BatchNo:          "000000",
+			},
+			wantMach:  "IDLE",
+			wantScada: "idle",
+		},
+		{
 			name: "running with active batch",
 			payload: StatusPayload{
 				ConnectionStatus: "ONLINE",
