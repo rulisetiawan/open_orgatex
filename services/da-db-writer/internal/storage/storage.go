@@ -24,10 +24,11 @@ type activeBatchInfo struct {
 }
 
 type scadaTelemetrySample struct {
-	AssetID  string
-	TagCode  string
-	SourceTS time.Time
-	Value    float64
+	AssetID   string
+	TagCode   string
+	SourceTS  time.Time
+	Value     float64
+	GatewayID string
 }
 
 type Storage struct {
@@ -56,6 +57,7 @@ type TagMetric struct {
 
 type TelemetryPayload struct {
 	Timestamp time.Time            `json:"timestamp"`
+	GatewayID string               `json:"gateway_id,omitempty"`
 	AssetID   string               `json:"asset_id"`
 	MachineID string               `json:"machine_id"`
 	BatchNo   string               `json:"batch_no,omitempty"`
@@ -85,6 +87,7 @@ type ActInterventionEvent struct {
 
 type StatusPayload struct {
 	Timestamp          time.Time              `json:"timestamp"`
+	GatewayID          string                 `json:"gateway_id,omitempty"`
 	AssetID            string                 `json:"asset_id"`
 	MachineID          string                 `json:"machine_id"`
 	ConnectionStatus   string                 `json:"connection_status"`
@@ -122,6 +125,7 @@ type CyclicPoint struct {
 }
 
 type BatchCurvePayload struct {
+	GatewayID string        `json:"gateway_id,omitempty"`
 	AssetID   string        `json:"asset_id"`
 	MachineID string        `json:"machine_id"`
 	BatchNo   string        `json:"batch_no"`
@@ -192,6 +196,7 @@ type BatchAlarmMeta struct {
 }
 
 type BatchProgramPayload struct {
+	GatewayID         string              `json:"gateway_id,omitempty"`
 	AssetID           string              `json:"asset_id"`
 	MachineNo         string              `json:"machine_no"`
 	BatchNo           string              `json:"batch_no"`
@@ -472,13 +477,24 @@ func (s *Storage) copyUpsertTagLatest(ctx context.Context, rows []scadaTagLatest
 	return tx.Commit(ctx)
 }
 
+func resolveGatewayID(raw, fallback string) string {
+	if g := strings.TrimSpace(raw); g != "" {
+		return g
+	}
+	return fallback
+}
+
 func (s *Storage) insertScadaTelemetrySamples(ctx context.Context, samples []scadaTelemetrySample) {
 	if s.scadaPool == nil || len(samples) == 0 {
 		return
 	}
 	copyRows := make([][]interface{}, 0, len(samples))
 	for _, sm := range samples {
-		copyRows = append(copyRows, []interface{}{sm.AssetID, sm.TagCode, sm.SourceTS, sm.Value})
+		var gw interface{}
+		if g := strings.TrimSpace(sm.GatewayID); g != "" {
+			gw = g
+		}
+		copyRows = append(copyRows, []interface{}{sm.AssetID, sm.TagCode, sm.SourceTS, sm.Value, gw})
 	}
 
 	tx, err := s.scadaPool.Begin(ctx)
@@ -492,7 +508,7 @@ func (s *Storage) insertScadaTelemetrySamples(ctx context.Context, samples []sca
 
 	if _, err := tx.Exec(ctx, `
 		CREATE TEMP TABLE tmp_telemetry_sample ON COMMIT DROP AS
-		SELECT asset_id, tag_code, source_ts, value_number
+		SELECT asset_id, tag_code, source_ts, value_number, gateway_id
 		FROM telemetry_sample LIMIT 0;
 	`); err != nil {
 		if s.logger != nil {
@@ -504,7 +520,7 @@ func (s *Storage) insertScadaTelemetrySamples(ctx context.Context, samples []sca
 	if _, err := tx.CopyFrom(
 		ctx,
 		pgx.Identifier{"tmp_telemetry_sample"},
-		[]string{"asset_id", "tag_code", "source_ts", "value_number"},
+		[]string{"asset_id", "tag_code", "source_ts", "value_number", "gateway_id"},
 		pgx.CopyFromRows(copyRows),
 	); err != nil {
 		if s.logger != nil {
@@ -516,8 +532,8 @@ func (s *Storage) insertScadaTelemetrySamples(ctx context.Context, samples []sca
 	// Direct bulk insert without dedup/ON CONFLICT for maximum throughput until
 	// uq_telemetry_sample_asset_tag_ts is created on the hypertable.
 	if _, err := tx.Exec(ctx, `
-		INSERT INTO telemetry_sample (asset_id, tag_code, source_ts, value_number, quality, message_id)
-		SELECT asset_id, tag_code, source_ts, value_number, 'GOOD', gen_random_uuid()
+		INSERT INTO telemetry_sample (asset_id, tag_code, source_ts, value_number, gateway_id, quality, message_id)
+		SELECT asset_id, tag_code, source_ts, value_number, gateway_id, 'GOOD', gen_random_uuid()
 		FROM tmp_telemetry_sample;
 	`); err != nil {
 		if s.logger != nil {
@@ -590,14 +606,14 @@ func buildBatchCurveScadaSamples(assetID string, points []CyclicPoint, afterTS t
 			maxTS = pt.LogTimestamp
 		}
 		samples = append(samples,
-			scadaTelemetrySample{aid, fmt.Sprintf("SMM.%s.MAIN_TANK.TEMPERATURE_SV", aid), pt.LogTimestamp, pt.TempSP},
-			scadaTelemetrySample{aid, fmt.Sprintf("SMM.%s.CIRCULATION_PUMP.SPEED_PV", aid), pt.LogTimestamp, pt.PumpSpeedPercent},
-			scadaTelemetrySample{aid, fmt.Sprintf("SMM.%s.REEL.SPEED_PV", aid), pt.LogTimestamp, pt.ReelSpeedMPM},
-			scadaTelemetrySample{aid, fmt.Sprintf("SMM.%s.VESSEL.PRESSURE_PV", aid), pt.LogTimestamp, pt.VesselPressureBar},
+			scadaTelemetrySample{aid, fmt.Sprintf("SMM.%s.MAIN_TANK.TEMPERATURE_SV", aid), pt.LogTimestamp, pt.TempSP, "da-batch-worker"},
+			scadaTelemetrySample{aid, fmt.Sprintf("SMM.%s.CIRCULATION_PUMP.SPEED_PV", aid), pt.LogTimestamp, pt.PumpSpeedPercent, "da-batch-worker"},
+			scadaTelemetrySample{aid, fmt.Sprintf("SMM.%s.REEL.SPEED_PV", aid), pt.LogTimestamp, pt.ReelSpeedMPM, "da-batch-worker"},
+			scadaTelemetrySample{aid, fmt.Sprintf("SMM.%s.VESSEL.PRESSURE_PV", aid), pt.LogTimestamp, pt.VesselPressureBar, "da-batch-worker"},
 		)
 		if pt.TempPT100T2 > 0 {
 			samples = append(samples, scadaTelemetrySample{
-				aid, fmt.Sprintf("SMM.%s.MAIN_TANK.TEMPERATURE_T2_PV", aid), pt.LogTimestamp, pt.TempPT100T2,
+				aid, fmt.Sprintf("SMM.%s.MAIN_TANK.TEMPERATURE_T2_PV", aid), pt.LogTimestamp, pt.TempPT100T2, "da-batch-worker",
 			})
 		}
 	}
@@ -844,6 +860,7 @@ func (s *Storage) IngestTelemetry(ctx context.Context, p TelemetryPayload) error
 		now = time.Now()
 	}
 
+	explicitBatch := cleanBatchIdentifier(p.BatchNo) != "" || cleanBatchIdentifier(p.BatchRef) != ""
 	batchNo, batchRef := s.resolveTelemetryBatch(ctx, p.MachineID, p.AssetID, p.BatchNo, p.BatchRef)
 	p.BatchNo = batchNo
 	p.BatchRef = batchRef
@@ -928,10 +945,11 @@ func (s *Storage) IngestTelemetry(ctx context.Context, p TelemetryPayload) error
 				SourceTS: now,
 			})
 			scadaSamples = append(scadaSamples, scadaTelemetrySample{
-				AssetID:  p.AssetID,
-				TagCode:  tagName,
-				SourceTS: now,
-				Value:    metric.Value,
+				AssetID:   p.AssetID,
+				TagCode:   tagName,
+				SourceTS:  now,
+				Value:     metric.Value,
+				GatewayID: resolveGatewayID(p.GatewayID, "da-setex-collector"),
 			})
 		}
 
@@ -949,8 +967,9 @@ func (s *Storage) IngestTelemetry(ctx context.Context, p TelemetryPayload) error
 		s.insertScadaTelemetrySamples(ctx, scadaSamples)
 	}
 
-	// 3.1.1 Update SCADA asset_snapshot & batch_process_run so :8788 Digital Automation dashboard shows live batch
-	if p.BatchNo != "" && p.AssetID != "" {
+	// 3.1.1 Update SCADA asset_snapshot & batch_process_run only when telemetry explicitly carried a batch
+	// (avoid creating/bumping batch_process_run from cached/fallback live_iw_telemetry when STATUS.ACT is off/stalled)
+	if explicitBatch && p.BatchNo != "" && p.AssetID != "" {
 		s.ensureScadaBatchAndSnapshot(ctx, p.AssetID, p.BatchNo, p.BatchRef, p.ProgramNo)
 	}
 
@@ -1065,6 +1084,7 @@ func (s *Storage) IngestTelemetryBatch(ctx context.Context, payloads []Telemetry
 
 	// 1. Collect all historian rows & keep latest payload per machine_id
 	latestByMachine := make(map[string]TelemetryPayload, len(payloads))
+	explicitBatchByMachine := make(map[string]bool, len(payloads))
 	copyRows := make([][]interface{}, 0, len(payloads)*32)
 	scadaSamples := make([]scadaTelemetrySample, 0, len(payloads)*16)
 
@@ -1074,10 +1094,12 @@ func (s *Storage) IngestTelemetryBatch(ctx context.Context, payloads []Telemetry
 			now = time.Now()
 		}
 		p.Timestamp = now
+		explicitBatch := cleanBatchIdentifier(p.BatchNo) != "" || cleanBatchIdentifier(p.BatchRef) != ""
 		p.BatchNo, p.BatchRef = s.resolveTelemetryBatch(ctx, p.MachineID, p.AssetID, p.BatchNo, p.BatchRef)
 
 		if prev, ok := latestByMachine[p.MachineID]; !ok || !now.Before(prev.Timestamp) {
 			latestByMachine[p.MachineID] = p
+			explicitBatchByMachine[p.MachineID] = explicitBatch
 		}
 
 		knownScada := p.AssetID != "" && s.isKnownScadaAsset(ctx, p.AssetID)
@@ -1100,10 +1122,11 @@ func (s *Storage) IngestTelemetryBatch(ctx context.Context, payloads []Telemetry
 			})
 			if knownScada {
 				scadaSamples = append(scadaSamples, scadaTelemetrySample{
-					AssetID:  p.AssetID,
-					TagCode:  tagName,
-					SourceTS: now,
-					Value:    metric.Value,
+					AssetID:   p.AssetID,
+					TagCode:   tagName,
+					SourceTS:  now,
+					Value:     metric.Value,
+					GatewayID: resolveGatewayID(p.GatewayID, "da-setex-collector"),
 				})
 			}
 		}
@@ -1241,10 +1264,10 @@ func (s *Storage) IngestTelemetryBatch(ctx context.Context, payloads []Telemetry
 		}
 	}
 
-	// 5. Sync SCADA batch_process_run & asset_snapshot for active batches in this flush
+	// 5. Sync SCADA batch_process_run & asset_snapshot only when telemetry explicitly carried a batch
 	for _, mID := range machineIDs {
 		p := latestByMachine[mID]
-		if p.BatchNo != "" && p.AssetID != "" {
+		if explicitBatchByMachine[mID] && p.BatchNo != "" && p.AssetID != "" {
 			s.ensureScadaBatchAndSnapshot(ctx, p.AssetID, p.BatchNo, p.BatchRef, p.ProgramNo)
 		}
 	}
@@ -1726,10 +1749,11 @@ func (s *Storage) upsertScadaRunStateTags(ctx context.Context, p StatusPayload, 
 			SourceTS: ts,
 		})
 		runSamples = append(runSamples, scadaTelemetrySample{
-			AssetID:  aid,
-			TagCode:  sp.code,
-			SourceTS: ts,
-			Value:    sp.val,
+			AssetID:   aid,
+			TagCode:   sp.code,
+			SourceTS:  ts,
+			Value:     sp.val,
+			GatewayID: resolveGatewayID(p.GatewayID, "da-batch-worker"),
 		})
 	}
 	_ = s.copyUpsertTagDefinitions(ctx, defInputs)
@@ -2307,10 +2331,11 @@ func (s *Storage) upsertScadaStepTag(ctx context.Context, assetID string, stepNo
 			SourceTS: ts,
 		})
 		stepSamples = append(stepSamples, scadaTelemetrySample{
-			AssetID:  aid,
-			TagCode:  tc,
-			SourceTS: ts,
-			Value:    float64(stepNo),
+			AssetID:   aid,
+			TagCode:   tc,
+			SourceTS:  ts,
+			Value:     float64(stepNo),
+			GatewayID: "da-batch-worker",
 		})
 	}
 	_ = s.copyUpsertTagDefinitions(ctx, stepDefs)
@@ -2458,6 +2483,11 @@ func (s *Storage) IngestBatchCurve(ctx context.Context, p BatchCurvePayload) err
 		}
 		samples, maxTS := buildBatchCurveScadaSamples(aid, p.Points, afterTS)
 		if len(samples) > 0 {
+			if gw := strings.TrimSpace(p.GatewayID); gw != "" {
+				for i := range samples {
+					samples[i].GatewayID = gw
+				}
+			}
 			s.insertScadaTelemetrySamples(ctx, samples)
 			s.lastCurveTS.Store(curveKey, maxTS)
 		}
@@ -2516,19 +2546,25 @@ func filterValidBatchAlarms(alarms []BatchAlarmMeta) []BatchAlarmMeta {
 	return out
 }
 
-func extractMaxProgramStepTS(programRaw json.RawMessage) *time.Time {
+func extractProgramStepBounds(programRaw json.RawMessage) (*time.Time, *time.Time) {
 	if len(programRaw) == 0 {
-		return nil
+		return nil, nil
 	}
 	var steps []struct {
 		StartedAt string `json:"started_at"`
 		EndedAt   string `json:"ended_at"`
 	}
 	if err := json.Unmarshal(programRaw, &steps); err != nil {
-		return nil
+		return nil, nil
 	}
-	var maxTS *time.Time
+	var minTS, maxTS *time.Time
 	for _, st := range steps {
+		if ts := parseWIBTimestamp(st.StartedAt); ts != nil {
+			if minTS == nil || ts.Before(*minTS) {
+				t := *ts
+				minTS = &t
+			}
+		}
 		for _, candidate := range []string{st.EndedAt, st.StartedAt} {
 			if ts := parseWIBTimestamp(candidate); ts != nil {
 				if maxTS == nil || ts.After(*maxTS) {
@@ -2538,6 +2574,11 @@ func extractMaxProgramStepTS(programRaw json.RawMessage) *time.Time {
 			}
 		}
 	}
+	return minTS, maxTS
+}
+
+func extractMaxProgramStepTS(programRaw json.RawMessage) *time.Time {
+	_, maxTS := extractProgramStepBounds(programRaw)
 	return maxTS
 }
 
@@ -2691,11 +2732,14 @@ func (s *Storage) IngestBatchProgram(ctx context.Context, p BatchProgramPayload)
 		return err
 	}
 
+	minStepTS, maxStepTS := extractProgramStepBounds(p.Program)
 	var actualStartedAt *time.Time
 	if p.BatchInfo != nil && strings.TrimSpace(p.BatchInfo.StartedAt) != "" {
 		actualStartedAt = parseWIBTimestamp(p.BatchInfo.StartedAt)
 	}
-	maxStepTS := extractMaxProgramStepTS(p.Program)
+	if actualStartedAt == nil {
+		actualStartedAt = minStepTS
+	}
 
 	_, err = s.scadaPool.Exec(ctx, `
 		UPDATE batch_process_run
@@ -2780,10 +2824,11 @@ func (s *Storage) upsertScadaInterventTag(ctx context.Context, assetID string, i
 		WHERE EXCLUDED.source_ts >= tag_latest.source_ts;
 	`, tagCode, aid, val, ts)
 	s.insertScadaTelemetrySamples(ctx, []scadaTelemetrySample{{
-		AssetID:  aid,
-		TagCode:  tagCode,
-		SourceTS: ts,
-		Value:    val,
+		AssetID:   aid,
+		TagCode:   tagCode,
+		SourceTS:  ts,
+		Value:     val,
+		GatewayID: "da-batch-worker",
 	}})
 }
 

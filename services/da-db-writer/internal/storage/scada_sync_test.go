@@ -45,6 +45,9 @@ func TestBuildBatchCurveScadaSamplesOptionB(t *testing.T) {
 		if sm.TagCode == "SMM.JF-LB-10.MAIN_TANK.TEMPERATURE_PV" || sm.TagCode == "SMM.JF-LB-10.PROCESS.STEP_CODE" {
 			t.Fatalf("unexpected overlapping tag %q in Option B", sm.TagCode)
 		}
+		if sm.GatewayID != "da-batch-worker" {
+			t.Fatalf("GatewayID = %q, want %q", sm.GatewayID, "da-batch-worker")
+		}
 	}
 
 	// Re-poll with afterTS = t1: only t2 points (5 tags) should be emitted

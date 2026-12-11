@@ -295,6 +295,7 @@ func runMachineCollector(ctx context.Context, mCfg config.PilotMachineConfig, gl
 		topicStatus := fmt.Sprintf("%s/%s/status", globalCfg.EMQX.TopicStatusPrefix, mCfg.AssetID)
 		_ = mqttPub.PublishStatus(topicStatus, mqtt.StatusPayload{
 			Timestamp:        time.Now(),
+			GatewayID:        "da-setex-collector",
 			AssetID:          mCfg.AssetID,
 			MachineID:        mCfg.MachineID,
 			ConnectionStatus: "ONLINE",
@@ -581,6 +582,7 @@ func runMachineCollector(ctx context.Context, mCfg config.PilotMachineConfig, gl
 
 			telPayload := mqtt.TelemetryPayload{
 				Timestamp: now,
+				GatewayID: "da-setex-collector",
 				AssetID:   mCfg.AssetID,
 				MachineID: mCfg.MachineID,
 				BatchNo:   bNo,

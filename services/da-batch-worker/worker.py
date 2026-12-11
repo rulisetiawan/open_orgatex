@@ -60,7 +60,7 @@ EMQX_PASS = os.getenv("EMQX_PASS", CFG["emqx"].get("password", "sensorSMM!"))
 POLL_INTERVAL = int(os.getenv("POLL_INTERVAL_SEC", CFG["worker"].get("poll_interval_sec", 60)))
 MAX_WORKERS = int(os.getenv("MAX_WORKERS", CFG["worker"].get("max_workers", 6)))
 SOCKET_TIMEOUT = float(os.getenv("SOCKET_TIMEOUT_SEC", CFG["worker"].get("socket_timeout_sec", 0.35)))
-AUTO_DISABLE_FTP_FAILURES = int(os.getenv("AUTO_DISABLE_FTP_FAILURES", CFG["worker"].get("auto_disable_ftp_failures", 20)))
+AUTO_DISABLE_FTP_FAILURES = int(os.getenv("AUTO_DISABLE_FTP_FAILURES", CFG["worker"].get("auto_disable_ftp_failures", 0)))
 DB_URL = os.getenv("DATABASE_URL", CFG["database"].get("url", ""))
 SCADA_DB_URL = os.getenv(
     "SCADA_DATABASE_URL",
@@ -74,6 +74,24 @@ _mqtt_connected = False
 _LAST_EVENT_SIG_BY_MACHINE: Dict[str, str] = {}
 _LAST_ALARM_SIG_BY_MACHINE: Dict[str, str] = {}
 _LAST_ACT_ALARM_BY_MACHINE: Dict[str, Tuple[str, str]] = {}
+
+
+def _db_connect(dsn: str, connect_timeout: int = 3, statement_timeout_ms: int = 8000):
+    """Connects to PostgreSQL with bounded connect and statement timeouts to prevent worker hangs."""
+    return psycopg2.connect(dsn, connect_timeout=connect_timeout, options=f"-c statement_timeout={statement_timeout_ms}")
+
+
+def _ensure_mqtt_client() -> Optional[mqtt.Client]:
+    """Returns active MQTT client, attempting reconnect if disconnected."""
+    global _mqtt_client, _mqtt_connected
+    if _mqtt_client is None:
+        return init_mqtt()
+    if not _mqtt_connected:
+        try:
+            _mqtt_client.reconnect()
+        except Exception as e:
+            logger.debug(f"EMQX reconnect attempt notice: {e}")
+    return _mqtt_client
 
 
 def init_mqtt() -> Optional[mqtt.Client]:
@@ -186,7 +204,7 @@ def load_program_from_db(
 
     conn = None
     try:
-        conn = psycopg2.connect(DB_URL, connect_timeout=3)
+        conn = _db_connect(DB_URL, connect_timeout=3)
         cur = conn.cursor()
 
         row = None
@@ -378,7 +396,7 @@ def save_prg_steps_to_db(
 
     conn = None
     try:
-        conn = psycopg2.connect(DB_URL, connect_timeout=4)
+        conn = _db_connect(DB_URL, connect_timeout=4)
         cur = conn.cursor()
 
         # Upsert ProgramComponent (Level 1) per machine_code + number
@@ -513,7 +531,7 @@ def load_program_from_db(
 
     conn = None
     try:
-        conn = psycopg2.connect(DB_URL, connect_timeout=3)
+        conn = _db_connect(DB_URL, connect_timeout=3)
         cur = conn.cursor()
 
         row = None
@@ -700,7 +718,7 @@ def save_prg_steps_to_db(
 
     conn = None
     try:
-        conn = psycopg2.connect(DB_URL, connect_timeout=4)
+        conn = _db_connect(DB_URL, connect_timeout=4)
         cur = conn.cursor()
 
         # Check existing ProgramComponent on this machine
@@ -832,7 +850,7 @@ def get_active_machines() -> List[Dict[str, Any]]:
     # 1. Try PostgreSQL machines table
     if DB_URL:
         try:
-            conn = psycopg2.connect(DB_URL, connect_timeout=3)
+            conn = _db_connect(DB_URL, connect_timeout=3)
             cur = conn.cursor()
             cur.execute("ALTER TABLE machines ADD COLUMN IF NOT EXISTS scan_ftp BOOLEAN DEFAULT TRUE;")
             conn.commit()
@@ -1074,7 +1092,7 @@ def _inspect_last_known_batch_state(machine_no: str, asset_id: str, fallback_bat
     if DB_URL:
         conn = None
         try:
-            conn = psycopg2.connect(DB_URL, connect_timeout=3)
+            conn = _db_connect(DB_URL, connect_timeout=3)
             with conn.cursor() as cur:
                 cur.execute(
                     "SELECT current_batch, current_step, status FROM machines WHERE UPPER(machine_no) = %s LIMIT 1;",
@@ -1102,7 +1120,7 @@ def _inspect_last_known_batch_state(machine_no: str, asset_id: str, fallback_bat
     if SCADA_DB_URL:
         conn_s = None
         try:
-            conn_s = psycopg2.connect(SCADA_DB_URL, connect_timeout=3)
+            conn_s = _db_connect(SCADA_DB_URL, connect_timeout=3)
             with conn_s.cursor() as cur:
                 cur.execute(
                     """
@@ -1183,8 +1201,7 @@ def _publish_ftp_fallback_status(
 ) -> None:
     """Publishes IDLE, COMPLETED, or FTP_UNREACHABLE status to EMQX when STATUS.ACT is unavailable."""
     global _mqtt_client
-    if not _mqtt_client:
-        _mqtt_client = init_mqtt()
+    _mqtt_client = _ensure_mqtt_client()
     if not _mqtt_client:
         return
 
@@ -1192,6 +1209,7 @@ def _publish_ftp_fallback_status(
     if not ftp_failed:
         payload = {
             "timestamp": datetime.now(timezone.utc).isoformat(),
+            "gateway_id": "da-batch-worker",
             "asset_id": asset_id,
             "machine_id": m_no,
             "connection_status": "ONLINE",
@@ -1211,6 +1229,7 @@ def _publish_ftp_fallback_status(
     if not state["has_active_batch"]:
         payload = {
             "timestamp": datetime.now(timezone.utc).isoformat(),
+            "gateway_id": "da-batch-worker",
             "asset_id": asset_id,
             "machine_id": m_no,
             "connection_status": "OFFLINE",
@@ -1227,6 +1246,7 @@ def _publish_ftp_fallback_status(
     elif state["is_program_end"]:
         payload = {
             "timestamp": datetime.now(timezone.utc).isoformat(),
+            "gateway_id": "da-batch-worker",
             "asset_id": asset_id,
             "machine_id": m_no,
             "connection_status": "OFFLINE",
@@ -1244,6 +1264,7 @@ def _publish_ftp_fallback_status(
     else:
         payload = {
             "timestamp": datetime.now(timezone.utc).isoformat(),
+            "gateway_id": "da-batch-worker",
             "asset_id": asset_id,
             "machine_id": m_no,
             "connection_status": "OFFLINE",
@@ -1338,8 +1359,7 @@ def process_single_machine(m: Dict[str, Any]) -> Dict[str, Any]:
         }
 
     global _mqtt_client
-    if not _mqtt_client:
-        _mqtt_client = init_mqtt()
+    _mqtt_client = _ensure_mqtt_client()
     if not _mqtt_client:
         return {
             "machine_no": m_no,
@@ -1392,6 +1412,7 @@ def process_single_machine(m: Dict[str, Any]) -> Dict[str, Any]:
         topic_status = f"smm/jetflow/{asset_id}/status"
         payload_status: Dict[str, Any] = {
             "timestamp": datetime.now(timezone.utc).isoformat(),
+            "gateway_id": "da-batch-worker",
             "asset_id": asset_id,
             "machine_id": m_no,
             "connection_status": "ONLINE" if m_state in ("RUNNING", "PAUSED", "IDLE", "ONLINE") else "OFFLINE",
@@ -1490,6 +1511,7 @@ def process_single_machine(m: Dict[str, Any]) -> Dict[str, Any]:
                 scada_steps = _enrich_steps_with_actuals(built_steps)
                 topic_prog = f"smm/jetflow/{asset_id}/batch_program"
                 payload_prog = {
+                    "gateway_id": "da-batch-worker",
                     "asset_id": asset_id,
                     "machine_no": m_no,
                     "batch_no": batch_no,
@@ -1520,6 +1542,7 @@ def process_single_machine(m: Dict[str, Any]) -> Dict[str, Any]:
             prog_int = int(db_pno_str) if db_pno_str.isdigit() else 0
             topic_prog = f"smm/jetflow/{asset_id}/batch_program"
             payload_prog = {
+                "gateway_id": "da-batch-worker",
                 "asset_id": asset_id,
                 "machine_no": m_no,
                 "batch_no": batch_no,
@@ -1549,6 +1572,7 @@ def process_single_machine(m: Dict[str, Any]) -> Dict[str, Any]:
             points_count = len(pts)
             topic_curve = f"smm/jetflow/{asset_id}/batch_curve"
             payload_curve = {
+                "gateway_id": "da-batch-worker",
                 "asset_id": asset_id,
                 "machine_no": m_no,
                 "batch_no": batch_no,
@@ -1855,7 +1879,7 @@ def save_ftp_cycle_status_to_db(results: List[Dict[str, Any]]) -> None:
     checked_at = datetime.now(timezone.utc)
     conn = None
     try:
-        conn = psycopg2.connect(DB_URL, connect_timeout=4)
+        conn = _db_connect(DB_URL, connect_timeout=4)
         cur = conn.cursor()
         cur.execute("""
             CREATE TABLE IF NOT EXISTS machine_ftp_status (
@@ -1945,23 +1969,7 @@ def save_ftp_cycle_status_to_db(results: List[Dict[str, Any]]) -> None:
                 worker_name,
             ))
 
-        if AUTO_DISABLE_FTP_FAILURES > 0:
-            cur.execute("""
-                UPDATE machines m
-                SET scan_ftp = FALSE
-                FROM machine_ftp_status s
-                WHERE m.machine_no = s.machine_no
-                  AND COALESCE(m.scan_ftp, TRUE) = TRUE
-                  AND s.can_read_ftp = FALSE
-                  AND COALESCE(s.consecutive_failures, 0) >= %s
-                RETURNING m.machine_no;
-            """, (AUTO_DISABLE_FTP_FAILURES,))
-            disabled_machines = [row[0] for row in cur.fetchall()]
-            if disabled_machines:
-                logger.info(
-                    f"Auto-disabled FTP scan (scan_ftp=FALSE) for {len(disabled_machines)} machine(s) "
-                    f"after >= {AUTO_DISABLE_FTP_FAILURES} consecutive failures: {', '.join(disabled_machines)}"
-                )
+        # Auto-disable scan_ftp = FALSE dinonaktifkan agar mesin yang offline sementara tetap dipantau FTP-nya.
 
         # Sinkronkan status batch (QUEUED -> RUNNING -> COMPLETED) berdasarkan STATUS.ACT & Program End
         sync_batch_lifecycle_in_db(cur, results)
@@ -1996,17 +2004,35 @@ def run_cycle():
     success_machines = []
     all_results: List[Dict[str, Any]] = []
 
-    with ThreadPoolExecutor(max_workers=MAX_WORKERS) as executor:
-        futures = {executor.submit(process_single_machine, m): m for m in machines}
-        for fut in as_completed(futures):
-            res = fut.result()
-            all_results.append(res)
-            if res.get("can_read_ftp"):
-                online_count += 1
-                total_points += res.get("points", 0)
-                success_machines.append(res["machine_no"])
-            else:
+    cycle_timeout = max(45.0, float(POLL_INTERVAL) - 15.0)
+    executor = ThreadPoolExecutor(max_workers=MAX_WORKERS)
+    futures = {executor.submit(process_single_machine, m): m for m in machines}
+    completed_machines = set()
+    try:
+        for fut in as_completed(futures, timeout=cycle_timeout):
+            m = futures[fut]
+            try:
+                res = fut.result(timeout=5.0)
+                all_results.append(res)
+                completed_machines.add(m["machine_no"])
+                if res.get("can_read_ftp"):
+                    online_count += 1
+                    total_points += res.get("points", 0)
+                    success_machines.append(res["machine_no"])
+                else:
+                    failed_count += 1
+            except Exception as exc:
+                logger.warning(f"Worker task error for machine {m['machine_no']}: {exc}")
                 failed_count += 1
+                completed_machines.add(m["machine_no"])
+    except TimeoutError:
+        stalled = [m["machine_no"] for fut, m in futures.items() if m["machine_no"] not in completed_machines]
+        logger.warning(f"Cycle timeout after {cycle_timeout:.0f}s; stalled machine(s): {', '.join(stalled)}")
+        for fut in futures:
+            fut.cancel()
+        failed_count += len(stalled)
+    finally:
+        executor.shutdown(wait=False, cancel_futures=True)
 
     # Simpan status baca FTP seluruh mesin ke DB (untuk menu Monitor FTP di OpenOrgaTEX)
     save_ftp_cycle_status_to_db(all_results)

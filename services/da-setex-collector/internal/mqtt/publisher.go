@@ -24,6 +24,7 @@ type TagMetric struct {
 
 type TelemetryPayload struct {
 	Timestamp time.Time            `json:"timestamp"`
+	GatewayID string               `json:"gateway_id,omitempty"`
 	AssetID   string               `json:"asset_id"`
 	MachineID string               `json:"machine_id"`
 	BatchNo   string               `json:"batch_no,omitempty"`
@@ -35,6 +36,7 @@ type TelemetryPayload struct {
 
 type StatusPayload struct {
 	Timestamp        time.Time `json:"timestamp"`
+	GatewayID        string    `json:"gateway_id,omitempty"`
 	AssetID          string    `json:"asset_id"`
 	MachineID        string    `json:"machine_id"`
 	ConnectionStatus string    `json:"connection_status"`

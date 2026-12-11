@@ -1642,6 +1642,9 @@ class SetexFolderReader:
             "batch_ended": batch_ended,
         }
 
+        if "started_at" not in batch_info and step_events:
+            batch_info["started_at"] = min(dt for dt, _ in step_events).isoformat()
+
         out_res["batch_info"] = batch_info
         out_res["step_actuals"] = step_actuals
         out_res["operator_timeline"] = dedup_timeline[-200:]
