@@ -3017,7 +3017,8 @@ func (s *Storage) persistBatchAuditToJetflow(ctx context.Context, p BatchProgram
 	}
 }
 
-// IngestAlarms stores parsed alarm records into datalog_alarms and mirrors them into pt_smm_scada.alarm_event.
+// IngestAlarms stores parsed alarm records into datalog_alarms.
+// Note: pt_smm_scada.alarm_event is populated from PR_LOG and SETEX_EVENTS_LOG, which carry accurate alarm codes and cleared_at lifecycle.
 func (s *Storage) IngestAlarms(ctx context.Context, p AlarmsPayload) error {
 	validAlarms := make([]AlarmItem, 0, len(p.Alarms))
 	for _, a := range p.Alarms {
@@ -3089,105 +3090,6 @@ func (s *Storage) IngestAlarms(ctx context.Context, p AlarmsPayload) error {
 
 	if err := tx.Commit(ctx); err != nil {
 		return err
-	}
-
-	aid := strings.TrimSpace(p.AssetID)
-	if aid != "" && s.scadaPool != nil && s.isKnownScadaAsset(ctx, aid) {
-		type scadaAlarmKey struct {
-			batchNo   string
-			alarmCode string
-			occurred  int64
-		}
-		type scadaAlarmRow struct {
-			batchNo   string
-			sev       string
-			state     string
-			alarmCode string
-			title     string
-			detail    string
-			occurred  time.Time
-			clearedAt *time.Time
-		}
-		dedupScada := make(map[scadaAlarmKey]scadaAlarmRow, len(validAlarms))
-		for _, a := range validAlarms {
-			bno, _ := s.resolveTelemetryBatch(ctx, a.MachineNo, aid, "", a.BatchRefNo)
-			if bno == "" {
-				bno = cleanBatchIdentifier(a.BatchRefNo)
-			}
-			sev := strings.ToUpper(strings.TrimSpace(a.Severity))
-			if sev == "" {
-				sev = "WARNING"
-			}
-			state := "ACTIVE"
-			clearedAt := a.ClearedAt
-			if clearedAt != nil {
-				state = "CLEARED"
-			} else if time.Since(a.AlarmTimestamp) > 15*time.Minute {
-				// Historical ALARMS.LOG entries do not carry cleared_at; do not leave old entries permanently ACTIVE.
-				state = "CLEARED"
-				ct := a.AlarmTimestamp
-				clearedAt = &ct
-			}
-			k := scadaAlarmKey{batchNo: bno, alarmCode: a.AlarmCode, occurred: a.AlarmTimestamp.UnixNano()}
-			dedupScada[k] = scadaAlarmRow{
-				batchNo:   bno,
-				sev:       sev,
-				state:     state,
-				alarmCode: a.AlarmCode,
-				title:     fmt.Sprintf("Alarm #%s", a.AlarmCode),
-				detail:    a.AlarmText,
-				occurred:  a.AlarmTimestamp,
-				clearedAt: clearedAt,
-			}
-		}
-
-		scadaRows := make([][]interface{}, 0, len(dedupScada))
-		for _, r := range dedupScada {
-			var bnoPtr *string
-			if r.batchNo != "" {
-				b := r.batchNo
-				bnoPtr = &b
-			}
-			scadaRows = append(scadaRows, []interface{}{
-				aid, bnoPtr, r.sev, r.state, r.alarmCode, r.title, r.detail, r.occurred, r.clearedAt, r.occurred,
-			})
-		}
-
-		if len(scadaRows) > 0 {
-			if txScada, err := s.scadaPool.Begin(ctx); err == nil {
-				defer func() { _ = txScada.Rollback(ctx) }()
-				if _, err := txScada.Exec(ctx, `
-					CREATE TEMP TABLE tmp_alarm_event ON COMMIT DROP AS
-					SELECT asset_id, batch_no, severity, event_state, alarm_code, title, detail, occurred_at, cleared_at, source_ts
-					FROM alarm_event LIMIT 0;
-				`); err == nil {
-					if _, err := txScada.CopyFrom(
-						ctx,
-						pgx.Identifier{"tmp_alarm_event"},
-						[]string{"asset_id", "batch_no", "severity", "event_state", "alarm_code", "title", "detail", "occurred_at", "cleared_at", "source_ts"},
-						pgx.CopyFromRows(scadaRows),
-					); err == nil {
-						if _, err := txScada.Exec(ctx, `
-							INSERT INTO alarm_event (
-								alarm_event_id, asset_id, batch_no, severity, event_state,
-								alarm_code, title, detail, occurred_at, cleared_at, source_ts,
-								created_at, event_class, alarm_source
-							)
-							SELECT gen_random_uuid(), asset_id, batch_no, severity, event_state,
-							       alarm_code, title, detail, occurred_at, cleared_at, source_ts,
-							       NOW(), 'BATCH_ALARM', 'SETEX_ALARMS_LOG'
-							FROM tmp_alarm_event
-							ON CONFLICT (asset_id, batch_no, alarm_code, occurred_at) WHERE (event_class = 'BATCH_ALARM')
-							DO UPDATE SET
-								cleared_at = COALESCE(alarm_event.cleared_at, EXCLUDED.cleared_at),
-								event_state = CASE WHEN COALESCE(alarm_event.cleared_at, EXCLUDED.cleared_at) IS NOT NULL THEN 'CLEARED' ELSE alarm_event.event_state END;
-						`); err == nil {
-							_ = txScada.Commit(ctx)
-						}
-					}
-				}
-			}
-		}
 	}
 
 	return nil
