@@ -22,7 +22,7 @@ import logging
 import threading
 from datetime import datetime, timezone, timedelta
 from concurrent.futures import ThreadPoolExecutor, as_completed
-from typing import Dict, Any, List, Optional
+from typing import Dict, Any, List, Optional, Tuple
 
 import psycopg2
 import paho.mqtt.client as mqtt
