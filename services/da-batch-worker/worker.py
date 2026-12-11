@@ -82,15 +82,10 @@ def _db_connect(dsn: str, connect_timeout: int = 3, statement_timeout_ms: int = 
 
 
 def _ensure_mqtt_client() -> Optional[mqtt.Client]:
-    """Returns active MQTT client, attempting reconnect if disconnected."""
-    global _mqtt_client, _mqtt_connected
+    """Returns active MQTT client (paho loop_start handles automatic reconnects)."""
+    global _mqtt_client
     if _mqtt_client is None:
         return init_mqtt()
-    if not _mqtt_connected:
-        try:
-            _mqtt_client.reconnect()
-        except Exception as e:
-            logger.debug(f"EMQX reconnect attempt notice: {e}")
     return _mqtt_client
 
 
@@ -852,8 +847,6 @@ def get_active_machines() -> List[Dict[str, Any]]:
         try:
             conn = _db_connect(DB_URL, connect_timeout=3)
             cur = conn.cursor()
-            cur.execute("ALTER TABLE machines ADD COLUMN IF NOT EXISTS scan_ftp BOOLEAN DEFAULT TRUE;")
-            conn.commit()
             cur.execute("""
                 SELECT machine_no, ip_address, ftp_port, controller_type, current_batch 
                 FROM machines 
