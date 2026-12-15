@@ -3,7 +3,7 @@ import asyncio
 from contextlib import asynccontextmanager
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
-from .database import init_db
+from .database import init_db, close_db, get_db_context
 from .routes import auth, machines, machine_groups, programs, recipes, planning, logs, third_party_api, orgatex_exact_api, ftp, setpoints, iw_telemetry, formulas, da_bridge
 from .services.event_broker import broker
 from .services.intervention_service import InterventionService
@@ -16,17 +16,15 @@ async def lifespan(app: FastAPI):
     # Startup: Initialize Database (PostgreSQL Only)
     try:
         init_db()
-        from .database import get_db
         from .models.schema_pg import Machine
         from .data.populate_pg import run as seed_machines
 
-        for db in get_db():
+        with get_db_context() as db:
             count = db.query(Machine).count()
             if count == 0:
                 print("Database machines table empty. Auto-populating factory machines...")
                 seed_machines(db)
                 print(f"Seeding completed. Total machines: {db.query(Machine).count()}")
-            break
     except Exception as e:
         print(f"Warning during DB initialization: {e}")
 
@@ -85,6 +83,11 @@ async def lifespan(app: FastAPI):
         await broker.stop()
     except Exception as e:
         print(f"Error stopping broker: {e}")
+
+    try:
+        close_db()
+    except Exception as e:
+        print(f"Error closing DB pools: {e}")
 
 app = FastAPI(
     title="OpenOrgaTEX - SETEX 777 Industrial MES Backend",

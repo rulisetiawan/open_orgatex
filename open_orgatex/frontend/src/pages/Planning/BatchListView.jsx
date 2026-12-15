@@ -663,7 +663,21 @@ const BatchListView = () => {
                       <td className="py-2.5 px-3">
                         <div className="font-semibold text-gray-800 dark:text-gray-100 flex items-center gap-1.5">
                           <FileCode className="h-3.5 w-3.5 text-emerald-600 dark:text-emerald-400 shrink-0" />
-                          <span>M_{String(b.program_no || 1).padStart(4, '0')}.PRG</span>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              const batchKey = b.id ?? b.reference_no ?? b.batch_no;
+                              if (batchKey != null) {
+                                navigate(`/planning/batch/${encodeURIComponent(String(batchKey))}/program`, {
+                                  state: { batch: b, from: '/planning' },
+                                });
+                              }
+                            }}
+                            title="Buka detail program & parameter batch (Grid / Step)"
+                            className="font-mono text-primary hover:underline"
+                          >
+                            M_{String(b.program_no || 1).padStart(4, '0')}.PRG
+                          </button>
                           <span className="text-gray-500 dark:text-gray-400 font-normal">| {b.recipe_name}</span>
                         </div>
                         <div className="text-[11px] text-gray-500 dark:text-gray-400 flex items-center gap-1.5 mt-0.5 flex-wrap">

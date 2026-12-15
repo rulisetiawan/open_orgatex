@@ -754,9 +754,9 @@ def decode_machconf_if_possible(
                 }
             return out
 
-        machine_params = _read_float_table(allrecords[(20, 0, 1)], 20, 100) if (20, 0, 1) in allrecords else {}
-        machine_timers = _read_float_table(allrecords[(19, 0, 1)], 19, 100) if (19, 0, 1) in allrecords else {}
-        system_params = _read_float_table(allrecords[(31, 0, 1)], 31, 120) if (31, 0, 1) in allrecords else {}
+        machine_params = _read_float_table(allrecords[(20, 0, 1)], 20, 200) if (20, 0, 1) in allrecords else {}
+        machine_timers = _read_float_table(allrecords[(19, 0, 1)], 19, 200) if (19, 0, 1) in allrecords else {}
+        system_params = _read_float_table(allrecords[(31, 0, 1)], 31, 200) if (31, 0, 1) in allrecords else {}
 
         # Cat 18: Controllers & sensor calibration
         controllers: Dict[str, Dict[str, Any]] = {}

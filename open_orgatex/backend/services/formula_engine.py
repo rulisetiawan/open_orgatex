@@ -707,8 +707,11 @@ def _eval_ast_node(node: ast.AST, numeric_vars: Dict[str, float], depth: int = 0
     if isinstance(node, ast.Name):
         if node.id in numeric_vars:
             return float(numeric_vars[node.id])
-        # Allow dynamic MACHCONF keys (mc_p<id>, mc_t<id>, mc_s<id>) to default to 0.0 during machine-agnostic validation
-        if len(node.id) >= 5 and node.id[:4] in ("mc_p", "mc_t", "mc_s") and node.id[4:].isdigit():
+        # Allow dynamic MACHCONF keys (mc_p<id>, mc_t<id>, mc_s<id>, mc_c<k>_<i>, mc_lvl<k>_max)
+        if (
+            (len(node.id) >= 5 and node.id[:4] in ("mc_p", "mc_t", "mc_s") and node.id[4:].isdigit())
+            or node.id.startswith(("mc_c", "mc_lvl"))
+        ):
             return 0.0
         raise FormulaEvaluationError(f"Variabel tidak dikenal dalam rumus: '{node.id}'")
 
@@ -874,6 +877,27 @@ def load_machine_config_vars(machine_no: Optional[str]) -> Dict[str, float]:
                                 out[f"{prefix}{pid_str}"] = float(meta["value"])
                             except (TypeError, ValueError):
                                 pass
+            ctrl_entries = mc_info.get("controllers_calibration") or {}
+            if isinstance(ctrl_entries, dict):
+                for ckey, cmeta in ctrl_entries.items():
+                    if not isinstance(cmeta, dict):
+                        continue
+                    for idx_v, val in enumerate(cmeta.get("values") or [], start=1):
+                        try:
+                            out[f"mc_c{ckey}_{idx_v}"] = float(val)
+                        except (TypeError, ValueError):
+                            pass
+            lvl_entries = mc_info.get("level_calibration_curves") or {}
+            if isinstance(lvl_entries, dict):
+                for lkey, lmeta in lvl_entries.items():
+                    if not isinstance(lmeta, dict):
+                        continue
+                    pts = lmeta.get("points") or []
+                    if pts:
+                        try:
+                            out[f"mc_lvl{lkey}_max"] = max(float(pt.get("volume_l", 0)) for pt in pts if isinstance(pt, dict))
+                        except (TypeError, ValueError):
+                            pass
         return out
     except Exception:
         return {}
@@ -925,6 +949,40 @@ def load_machine_config_catalog(machine_no: Optional[str]) -> List[Dict[str, Any
                     "value": val,
                     "group": group_label,
                 })
+        ctrl_entries = mc_info.get("controllers_calibration") or {}
+        if isinstance(ctrl_entries, dict):
+            for ckey in sorted(ctrl_entries.keys()):
+                cmeta = ctrl_entries[ckey]
+                if not isinstance(cmeta, dict):
+                    continue
+                cname = str(cmeta.get("name") or f"Controller {ckey}").strip()
+                if not cname or cname.lower() in ("reserved", "not used"):
+                    continue
+                for idx_v, val in enumerate(cmeta.get("values") or [], start=1):
+                    items.append({
+                        "key": f"mc_c{ckey}_{idx_v}",
+                        "id": f"{ckey}.{idx_v}",
+                        "label": f"{cname} [#{idx_v}]",
+                        "value": val,
+                        "group": "Controller & Sensor Calibration (Cat 18)",
+                    })
+        lvl_entries = mc_info.get("level_calibration_curves") or {}
+        if isinstance(lvl_entries, dict):
+            for lkey in sorted(lvl_entries.keys(), key=lambda x: int(x) if str(x).isdigit() else 9999):
+                lmeta = lvl_entries[lkey]
+                if not isinstance(lmeta, dict):
+                    continue
+                lname = str(lmeta.get("name") or f"Niveaumat {lkey}").strip()
+                pts = lmeta.get("points") or []
+                if pts:
+                    max_vol = max(float(pt.get("volume_l", 0)) for pt in pts if isinstance(pt, dict))
+                    items.append({
+                        "key": f"mc_lvl{lkey}_max",
+                        "id": lkey,
+                        "label": f"{lname} (Max Volume)",
+                        "value": round(max_vol, 2),
+                        "group": "Level Calibration (Cat 75)",
+                    })
         return items
     except Exception:
         return []
@@ -1078,12 +1136,12 @@ def build_batch_context(
         "process_type_2": _to_float(b.get("process_type_2"), 1.0),
         **param_slots,
     }
-    # Inject all dynamic MACHCONF parameters (mc_p*, mc_t*, mc_s*)
+    # Inject all dynamic MACHCONF parameters (mc_p*, mc_t*, mc_s*, mc_c*, mc_lvl*)
     for k, v in mc_vars.items():
-        if k.startswith(("mc_p", "mc_t", "mc_s")) and k not in ctx:
+        if k.startswith(("mc_p", "mc_t", "mc_s", "mc_c", "mc_lvl")) and k not in ctx:
             ctx[k] = v
     for k, v in b.items():
-        if isinstance(k, str) and k.startswith(("mc_p", "mc_t", "mc_s")) and v is not None and v != "":
+        if isinstance(k, str) and k.startswith(("mc_p", "mc_t", "mc_s", "mc_c", "mc_lvl")) and v is not None and v != "":
             ctx[k] = _to_float(v, 0.0)
     return ctx
 
@@ -1496,9 +1554,13 @@ def resolve_program_steps_for_batch(
         step_label = step.get("label") or ""
         for fn in step.get("functions") or []:
             pf_map = fn.get("param_formulas") or {}
-            if not pf_map:
+            tp_map = fn.get("treatment_params") or {}
+            if not pf_map and not tp_map:
                 continue
             params = list(fn.get("params") or [])
+            changed = False
+            handled_indices = set()
+
             for p_idx_str, binding in pf_map.items():
                 if binding is None:
                     continue
@@ -1552,6 +1614,8 @@ def resolve_program_steps_for_batch(
                     params.append(0.0)
                 old_val = params[p_idx]
                 params[p_idx] = float(computed_val)
+                handled_indices.add(p_idx)
+                changed = True
 
                 resolved_items.append({
                     "step_no": step_no,
@@ -1573,6 +1637,54 @@ def resolve_program_steps_for_batch(
                     "clamped": was_clamped,
                     "error": res.get("error")
                 })
+
+            for p_idx_str, slot_no in tp_map.items():
+                try:
+                    p_idx = int(p_idx_str)
+                    slot_int = int(slot_no)
+                except (TypeError, ValueError):
+                    continue
+                if p_idx in handled_indices:
+                    continue
+                ctx_key = f"parameter_{slot_int}"
+                raw_batch_params = (context or {}).get("parameters") or {}
+                has_explicit = str(slot_int) in raw_batch_params or (
+                    ctx_key in (context or {}) and float(context.get(ctx_key) or 0) != 0.0
+                )
+                if not has_explicit:
+                    continue
+                computed_val = float(
+                    raw_batch_params.get(str(slot_int), (context or {}).get(ctx_key, 0.0))
+                )
+                while len(params) <= p_idx:
+                    params.append(0.0)
+                old_val = params[p_idx]
+                params[p_idx] = computed_val
+                changed = True
+                resolved_items.append({
+                    "step_no": step_no,
+                    "step_label": step_label,
+                    "function_id": fn.get("function_id"),
+                    "function_name": fn.get("name") or f"F{fn.get('function_id')}",
+                    "column": fn.get("column", 1),
+                    "param_index": p_idx,
+                    "param_slot": p_idx + 1,
+                    "formula_id": None,
+                    "formula_code": f"P{slot_int}",
+                    "formula_name": f"Parameter Batch #{slot_int}",
+                    "output_key": None,
+                    "output_label": f"Parameter {slot_int}",
+                    "unit": "",
+                    "fallback_value": old_val,
+                    "computed_value": computed_val,
+                    "matched_label": f"Dari parameter batch #{slot_int}",
+                    "clamped": False,
+                    "error": None,
+                    "source": "batch_param",
+                })
+
+            if not changed:
+                continue
 
             fn["params"] = params
 

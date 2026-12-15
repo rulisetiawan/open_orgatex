@@ -119,7 +119,7 @@ const BATCH_NUMERIC_VARS = DEFAULT_BATCH_VARIABLES.filter(
 
 const isMachconfVarKey = (val) => {
   const s = String(val ?? '').trim();
-  return s.startsWith('machine_') || /^mc_[pts]\d+$/.test(s);
+  return s.startsWith('machine_') || /^mc_(?:[pts]\d+|c[\w]+|lvl\d+_max)$/.test(s);
 };
 
 function buildMachconfGroups(catalog = [], vars = {}, searchQuery = '') {
@@ -1090,11 +1090,11 @@ export default function FormulaEditorModal({
     }
     setLoadingSimMachine(true);
     try {
-      const res = await api.get(`/formulas/machine-config/${encodeURIComponent(machNo)}`);
-      const cv = res?.data?.config_vars || {};
-      const cat = res?.data?.machconf_catalog || [];
-      const tcFns = res?.data?.typeconf?.functions || {};
-      const tcParams = res?.data?.typeconf?.parameters || {};
+      const data = await fetchMachineConfigCached(machNo);
+      const cv = data?.config_vars || {};
+      const cat = data?.machconf_catalog || [];
+      const tcFns = data?.typeconf?.functions || {};
+      const tcParams = data?.typeconf?.parameters || {};
       setMachconfCatalog(cat);
       if (Object.keys(tcFns).length > 0) setMachineTcFunctions(tcFns);
       if (Object.keys(tcParams).length > 0) setMachineTcParameters(tcParams);
@@ -1142,9 +1142,10 @@ export default function FormulaEditorModal({
     }
   };
 
-  // Auto-load MACHCONF & TYPECONF catalog only when editing an existing formula that already targets a machine or group
+  // Auto-load MACHCONF & TYPECONF catalog (uses targeted machine/group, or defaults to last/first machine with MACHCONF)
   useEffect(() => {
     if (!isOpen) return;
+    let cancelled = false;
     const explicitMach = selectedMachines?.[0] || '';
     const explicitGroup = selectedGroups?.[0] || '';
     let targetMach = explicitMach;
@@ -1155,6 +1156,15 @@ export default function FormulaEditorModal({
       targetMach = rep?.machine_no || '';
       targetGroup = explicitGroup;
     }
+    if (!targetMach && simMachineOptions.length > 0) {
+      const savedMach = (localStorage.getItem('selected_dyeing_machine') || '').trim().toUpperCase();
+      const savedOpt = savedMach ? simMachineOptions.find((m) => m.no === savedMach && m.has_machconf) : null;
+      const fallbackOpt = savedOpt || simMachineOptions.find((m) => m.has_machconf) || simMachineOptions[0];
+      if (fallbackOpt) {
+        targetMach = fallbackOpt.no;
+        targetGroup = fallbackOpt.group_name || '';
+      }
+    }
     if (!targetMach) {
       setSimMachineNo('');
       setMachconfGroupName('');
@@ -1163,22 +1173,23 @@ export default function FormulaEditorModal({
     }
     setSimMachineNo(targetMach);
     setMachconfGroupName(targetGroup);
-    api
-      .get(`/formulas/machine-config/${encodeURIComponent(targetMach)}`)
-      .then((res) => {
-        const cat = res?.data?.machconf_catalog || [];
-        const cv = res?.data?.config_vars || {};
-        const tcFns = res?.data?.typeconf?.functions || {};
-        const tcParams = res?.data?.typeconf?.parameters || {};
-        setMachconfCatalog(cat);
-        setMachineTcFunctions(tcFns);
-        setMachineTcParameters(tcParams);
-        if (Object.keys(cv).length > 0) {
-          setSimCtx((prev) => ({ ...prev, ...cv }));
-        }
-      })
-      .catch(() => { });
-  }, [isOpen, selectedMachines, selectedGroups, machineGroups]);
+    fetchMachineConfigCached(targetMach).then((data) => {
+      if (cancelled || !data) return;
+      const cat = data.machconf_catalog || [];
+      const cv = data.config_vars || {};
+      const tcFns = data.typeconf?.functions || {};
+      const tcParams = data.typeconf?.parameters || {};
+      setMachconfCatalog(cat);
+      setMachineTcFunctions(tcFns);
+      setMachineTcParameters(tcParams);
+      if (Object.keys(cv).length > 0) {
+        setSimCtx((prev) => ({ ...prev, ...cv }));
+      }
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [isOpen, selectedMachines, selectedGroups, machineGroups, simMachineOptions]);
 
   const [saving, setSaving] = useState(false);
   const [showAdvanced, setShowAdvanced] = useState(false);

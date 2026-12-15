@@ -298,6 +298,58 @@ def _find_batch(db: Session, batch_id: str) -> Optional[BatchHeader]:
     target = db.query(BatchHeader).filter(BatchHeader.batch_no == clean_id).first()
     return target
 
+def _resolve_batch_formulas_json(
+    db: Session,
+    program_no: Optional[int],
+    machine_no: Optional[str],
+    batch_context: Dict[str, Any],
+) -> Optional[str]:
+    """Evaluates all `param_formulas` bindings on a program for the given batch inputs."""
+    if not program_no or not get_program:
+        return None
+    try:
+        from ..services.formula_engine import build_batch_context, resolve_program_steps_for_batch
+        from .formulas import load_formula_map
+
+        mach_clean = (machine_no or "").strip().upper().replace("MESIN_", "")
+        prog_mach = None if mach_clean in ("", "PLANNING", "UNASSIGNED") else mach_clean
+
+        prg_data = None
+        try:
+            prg_data = get_program(int(program_no), machine_code=prog_mach, db=db)
+        except HTTPException:
+            if prog_mach:
+                prg_data = get_program(int(program_no), machine_code=None, db=db)
+            else:
+                return None
+
+        steps = (prg_data or {}).get("steps") or []
+        needed_ids = set()
+        for st in steps:
+            for fn in st.get("functions") or []:
+                for binding in (fn.get("param_formulas") or {}).values():
+                    if isinstance(binding, dict) and binding.get("formula_id"):
+                        needed_ids.add(int(binding["formula_id"]))
+                    elif isinstance(binding, (int, str)) and str(binding).isdigit():
+                        needed_ids.add(int(binding))
+        if not needed_ids:
+            return None
+
+        mach_cap = 350.0
+        if prog_mach:
+            m_obj = db.query(Machine).filter(Machine.machine_no == prog_mach).first()
+            if m_obj and m_obj.capacity_kg is not None:
+                mach_cap = float(m_obj.capacity_kg)
+        ctx = build_batch_context(batch_context, machine_capacity_kg=mach_cap, machine_no=prog_mach)
+        f_map = load_formula_map(db, list(needed_ids))
+        _, resolved_items = resolve_program_steps_for_batch(steps, f_map, ctx)
+        if resolved_items:
+            return json.dumps(resolved_items, ensure_ascii=False)
+    except Exception:
+        pass
+    return None
+
+
 @router.get("", include_in_schema=False)
 @router.get("/")
 def get_batches(
@@ -331,6 +383,15 @@ def get_typeconf_functions():
         except Exception:
             pass
     return {"functions": {}, "parameters": {}}
+
+
+@router.get("/batch/{batch_id}")
+def get_batch_detail(batch_id: str, db: Session = Depends(get_db)):
+    """Mengambil detail satu batch berdasarkan id, batch_ref_no, atau batch_no."""
+    target = _find_batch(db, batch_id)
+    if not target:
+        raise HTTPException(status_code=404, detail=f"Batch '{batch_id}' tidak ditemukan.")
+    return _batch_to_dict(target)
 
 @router.post("", include_in_schema=False)
 @router.post("/")
@@ -422,30 +483,9 @@ def create_batch(req: CreateBatchRequest, db: Session = Depends(get_db)):
     procedure_no_val = (req.procedure_no or req.recipe_name or str(req.program_no)).strip()
 
     # Evaluasi formula parameter step (jika program menggunakan formula fx)
-    resolved_formula_json = None
-    try:
-        from ..services.formula_engine import build_batch_context, resolve_program_steps_for_batch
-        from .formulas import load_formula_map
-        if get_program:
-            prg_data = get_program(req.program_no, machine_code=mach, db=db)
-            steps = prg_data.get("steps") or []
-            needed_ids = set()
-            for st in steps:
-                for fn in st.get("functions") or []:
-                    for binding in (fn.get("param_formulas") or {}).values():
-                        if isinstance(binding, dict) and binding.get("formula_id"):
-                            needed_ids.add(int(binding["formula_id"]))
-                        elif isinstance(binding, int):
-                            needed_ids.add(binding)
-            if needed_ids:
-                mach_cap = float(machine_obj.capacity_kg) if machine_obj and machine_obj.capacity_kg is not None else 350.0
-                ctx = build_batch_context(req.dict(), machine_capacity_kg=mach_cap, machine_no=mach)
-                f_map = load_formula_map(db, list(needed_ids))
-                _, resolved_items = resolve_program_steps_for_batch(steps, f_map, ctx)
-                if resolved_items:
-                    resolved_formula_json = json.dumps(resolved_items, ensure_ascii=False)
-    except Exception:
-        pass
+    batch_ctx_in = req.dict()
+    batch_ctx_in["parameters"] = clean_params
+    resolved_formula_json = _resolve_batch_formulas_json(db, req.program_no, mach, batch_ctx_in)
 
     new_batch = BatchHeader(
         batch_ref_no=ref_no,
@@ -566,6 +606,11 @@ def update_batch(batch_id: str, req: UpdateBatchStatusRequest, db: Session = Dep
             db.add(m_obj)
             db.commit()
         target.machine_no = new_mach
+        # Re-evaluasi formula untuk mesin baru (kapasitas & MACHCONF.CNF mesin baru)
+        target_ctx = _batch_to_dict(target)
+        target.resolved_formula_params_json = _resolve_batch_formulas_json(
+            db, target.program_no, new_mach, target_ctx
+        )
 
     # Sinkronisasi ke MachineQueue di database
     mq = db.query(MachineQueue).filter(MachineQueue.batch_ref_no == target.batch_ref_no).first()

@@ -4,10 +4,13 @@ Provides `/api/formulas` for Formula Studio, Program Studio (`fx` picker), and B
 """
 
 import json
+import os
 import re
+import time
 from typing import Any, Dict, List, Optional
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, Field
+from sqlalchemy import func
 from sqlalchemy.orm import Session, selectinload
 
 from ..database import get_db
@@ -29,6 +32,17 @@ from ..services.formula_engine import (
 )
 
 router = APIRouter(prefix="/api/formulas", tags=["Parameter Formulas"])
+
+# In-memory caches to avoid re-decoding binary .CNF files on every request
+_HMI_IDENTITY_CACHE: Dict[str, Dict[str, Any]] = {}
+_MACHINE_GROUPS_CACHE: Dict[str, Any] = {"ts": 0.0, "data": None}
+_MACHINE_GROUPS_TTL_SEC = 30.0
+_MACHINE_CONFIG_CACHE: Dict[str, Dict[str, Any]] = {}
+
+
+def _invalidate_machine_groups_cache() -> None:
+    _MACHINE_GROUPS_CACHE["ts"] = 0.0
+    _MACHINE_GROUPS_CACHE["data"] = None
 
 
 # =============================================================================
@@ -189,8 +203,10 @@ def get_machine_groups(db: Session = Depends(get_db)):
     Mengembalikan daftar Grup Mesin unik dari tabel machines,
     beserta jumlah mesin, daftar kode mesin, tipe HMI dari TYPECONF.CNF, dan jumlah formula terpasang.
     """
-    import os
-    import struct
+    now = time.monotonic()
+    if _MACHINE_GROUPS_CACHE["data"] is not None and (now - _MACHINE_GROUPS_CACHE["ts"]) < _MACHINE_GROUPS_TTL_SEC:
+        return _MACHINE_GROUPS_CACHE["data"]
+
     from ..services.machine_config_service import (
         WORKSPACE_BASE,
         normalize_folder_name,
@@ -203,6 +219,10 @@ def get_machine_groups(db: Session = Depends(get_db)):
         if not os.path.exists(tc_path):
             return {"hmi_controller": "", "hmi_type": ""}
         try:
+            mtime = os.path.getmtime(tc_path)
+            cached = _HMI_IDENTITY_CACHE.get(machine_no)
+            if cached and cached.get("mtime") == mtime:
+                return cached["val"]
             recs = _decode_cnf_records(tc_path, expected_len=290)
             ctrl = ""
             t_name = ""
@@ -213,7 +233,9 @@ def get_machine_groups(db: Session = Depends(get_db)):
                 short_t = raw35[23:34].split(b"\x00", 1)[0].decode("cp437", errors="replace").strip()
                 long_t = raw35[35:65].split(b"\x00", 1)[0].decode("cp437", errors="replace").strip()
                 t_name = long_t or short_t
-            return {"hmi_controller": ctrl, "hmi_type": t_name}
+            val = {"hmi_controller": ctrl, "hmi_type": t_name}
+            _HMI_IDENTITY_CACHE[machine_no] = {"mtime": mtime, "val": val}
+            return val
         except Exception:
             return {"hmi_controller": "", "hmi_type": ""}
 
@@ -329,7 +351,10 @@ def get_machine_groups(db: Session = Depends(get_db)):
                 "group_name": grp["group_name"],
             }
 
-    return {"groups": sorted_groups, "machine_group_map": machine_group_map}
+    result = {"groups": sorted_groups, "machine_group_map": machine_group_map}
+    _MACHINE_GROUPS_CACHE["ts"] = time.monotonic()
+    _MACHINE_GROUPS_CACHE["data"] = result
+    return result
 
 
 # =============================================================================
@@ -374,14 +399,17 @@ def list_formulas(
 
     all_rows = q.order_by(ParameterFormula.updated_at.desc(), ParameterFormula.id.desc()).all()
 
-    # Hitung pemakaian di step_function_parameters
+    # Hitung pemakaian di step_function_parameters dengan GROUP BY di SQL
     usage_counts: Dict[int, int] = {}
     try:
-        used_rows = db.query(StepFunctionParameter.formula_id).filter(
-            StepFunctionParameter.formula_id.isnot(None)
-        ).all()
-        for (fid,) in used_rows:
-            usage_counts[fid] = usage_counts.get(fid, 0) + 1
+        used_rows = (
+            db.query(StepFunctionParameter.formula_id, func.count(StepFunctionParameter.id))
+            .filter(StepFunctionParameter.formula_id.isnot(None))
+            .group_by(StepFunctionParameter.formula_id)
+            .all()
+        )
+        for fid, cnt in used_rows:
+            usage_counts[fid] = int(cnt or 0)
     except Exception:
         pass
 
@@ -487,6 +515,7 @@ def create_formula(payload: FormulaUpsertIn, db: Session = Depends(get_db)):
 
     db.commit()
     db.refresh(new_f)
+    _invalidate_machine_groups_cache()
     return {
         "status": "success",
         "message": f"Formula '{new_f.name}' ({new_f.code}) berhasil disimpan.",
@@ -562,6 +591,7 @@ def update_formula(formula_id: int, payload: FormulaUpsertIn, db: Session = Depe
 
     db.commit()
     db.refresh(f)
+    _invalidate_machine_groups_cache()
     return {
         "status": "success",
         "message": f"Formula '{f.name}' berhasil diperbarui.",
@@ -582,6 +612,7 @@ def delete_formula(formula_id: int, db: Session = Depends(get_db)):
     )
     db.delete(f)
     db.commit()
+    _invalidate_machine_groups_cache()
     return {"status": "success", "message": f"Formula '{name}' berhasil dihapus."}
 
 
@@ -623,6 +654,7 @@ def assign_formula_to_groups(formula_id: int, payload: AssignGroupsIn, db: Sessi
 
     db.commit()
     db.refresh(f)
+    _invalidate_machine_groups_cache()
 
     if f.apply_all_groups:
         msg = f"Formula '{f.name}' dikirim ke Semua Grup & Mesin (Global)."
@@ -687,6 +719,7 @@ def bulk_assign_formulas_to_groups(payload: BulkAssignGroupsIn, db: Session = De
                     db.add(FormulaMachine(formula_id=f.id, machine_no=mn))
 
     db.commit()
+    _invalidate_machine_groups_cache()
     return {
         "status": "success",
         "updated_count": len(formulas),
@@ -729,6 +762,8 @@ def preview_program_formulas(payload: ProgramPreviewIn, db: Session = Depends(ge
     from .programs import get_program
 
     mach_clean = payload.machine_no.strip().upper().replace("MESIN_", "") if payload.machine_no else None
+    if mach_clean in ("", "PLANNING", "UNASSIGNED"):
+        mach_clean = None
     mach_cap = None
     if mach_clean:
         m_obj = db.query(Machine).filter(Machine.machine_no == mach_clean).first()
@@ -738,35 +773,53 @@ def preview_program_formulas(payload: ProgramPreviewIn, db: Session = Depends(ge
     try:
         prg_data = get_program(payload.program_no, machine_code=mach_clean, db=db)
     except HTTPException:
-        return {"has_formulas": False, "resolved_items": [], "context": build_batch_context(payload.batch_context, mach_cap, machine_no=mach_clean)}
+        if mach_clean:
+            try:
+                prg_data = get_program(payload.program_no, machine_code=None, db=db)
+            except HTTPException:
+                return {"has_formulas": False, "steps": [], "resolved_items": [], "context": build_batch_context(payload.batch_context, mach_cap, machine_no=mach_clean)}
+        else:
+            return {"has_formulas": False, "steps": [], "resolved_items": [], "context": build_batch_context(payload.batch_context, mach_cap, machine_no=mach_clean)}
 
     steps = prg_data.get("steps") or []
     needed_ids = set()
+    has_treatment_params = False
     for st in steps:
         for fn in st.get("functions") or []:
+            if fn.get("treatment_params"):
+                has_treatment_params = True
             for binding in (fn.get("param_formulas") or {}).values():
                 if isinstance(binding, dict) and binding.get("formula_id"):
                     needed_ids.add(int(binding["formula_id"]))
-                elif isinstance(binding, int):
-                    needed_ids.add(binding)
+                elif isinstance(binding, (int, str)) and str(binding).isdigit():
+                    needed_ids.add(int(binding))
 
     ctx = build_batch_context(payload.batch_context, machine_capacity_kg=mach_cap, machine_no=mach_clean)
-    if not needed_ids:
+    has_batch_params = bool((payload.batch_context or {}).get("parameters")) or any(
+        float(ctx.get(f"parameter_{i}") or 0.0) != 0.0 for i in range(2, 21)
+    )
+    if not needed_ids and not (has_treatment_params and has_batch_params):
         return {
             "has_formulas": False,
             "program_no": payload.program_no,
             "program_name": prg_data.get("program_name", ""),
+            "machine_code": prg_data.get("machine_code") or mach_clean,
+            "source": prg_data.get("source"),
+            "steps": steps,
             "resolved_items": [],
             "context": ctx,
         }
 
-    f_map = load_formula_map(db, list(needed_ids))
-    _, resolved_items = resolve_program_steps_for_batch(steps, f_map, ctx)
+    f_map = load_formula_map(db, list(needed_ids)) if needed_ids else {}
+    resolved_steps, resolved_items = resolve_program_steps_for_batch(steps, f_map, ctx)
 
     return {
         "has_formulas": len(resolved_items) > 0,
         "program_no": payload.program_no,
         "program_name": prg_data.get("program_name", ""),
+        "machine_code": prg_data.get("machine_code") or mach_clean,
+        "source": prg_data.get("source"),
+        "steps": resolved_steps,
         "resolved_items": resolved_items,
         "context": ctx,
     }
@@ -802,6 +855,17 @@ def get_machine_formula_config(machine_no: str):
     mc_path = os.path.join(raw_dir, "MACHCONF.CNF")
     tc_path = os.path.join(raw_dir, "TYPECONF.CNF")
     tc_json_path = os.path.join(dec_dir, "typeconf_functions.json")
+    mc_json_path = os.path.join(dec_dir, "machconf_info.json")
+    prof_json_path = os.path.join(dec_dir, "machine_profile.json")
+
+    cache_key = machine_no.strip().upper()
+    sig = tuple(
+        os.path.getmtime(p) if os.path.exists(p) else None
+        for p in (tf_path, mc_path, tc_path, tc_json_path, mc_json_path, prof_json_path)
+    )
+    cached_cfg = _MACHINE_CONFIG_CACHE.get(cache_key)
+    if cached_cfg and cached_cfg.get("sig") == sig:
+        return cached_cfg["data"]
 
     analisis_dir = os.path.join(DA_TEX_ROOT, "program", "Analisis")
     if analisis_dir not in sys.path:
@@ -909,7 +973,7 @@ def get_machine_formula_config(machine_no: str):
     config_vars = load_machine_config_vars(machine_no)
     machconf_catalog = load_machine_config_catalog(machine_no)
 
-    return {
+    result = {
         "machine_no": machine_no.upper(),
         "folder_name": folder_name,
         "config_vars": config_vars,
@@ -932,7 +996,9 @@ def get_machine_formula_config(machine_no: str):
             "parameters_count": typeconf_param_count,
             "functions": typeconf_functions,
             "parameters": typeconf_parameters,
-            "controller_params": controller_params[:80],
+            "controller_params": controller_params,
             "controller_params_total": len(controller_params),
         },
     }
+    _MACHINE_CONFIG_CACHE[cache_key] = {"sig": sig, "data": result}
+    return result

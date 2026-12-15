@@ -1,5 +1,6 @@
 import React, { useEffect, useState } from 'react';
-import { X } from 'lucide-react';
+import { useLocation, useNavigate } from 'react-router-dom';
+import { LayoutGrid, X } from 'lucide-react';
 import { getApiErrorMessage } from '../../services/api';
 import { useToast } from '../../context/ToastContext';
 import { BATCH_STATUS, batchStatus } from '../../utils/batchStatus';
@@ -37,9 +38,24 @@ const detailRows = (b, order) => {
   ].filter(Boolean);
 };
 
-export const BatchSummary = ({ batch, order }) => {
+export const BatchSummary = ({ batch, order, onOpenProgram }) => {
+  const navigate = useNavigate();
+  const location = useLocation();
   const meta = BATCH_STATUS[batchStatus(batch)] || BATCH_STATUS.PLANNING;
   const late = reminderOf(batch) === 'LATE';
+  const hasProgram = batch?.program_no != null && Number(batch.program_no) > 0;
+  const batchKey = batch?.id ?? batch?.reference_no ?? batch?.batch_no;
+  const handleOpenProgram = () => {
+    if (onOpenProgram) {
+      onOpenProgram();
+      return;
+    }
+    if (batchKey != null) {
+      navigate(`/planning/batch/${encodeURIComponent(String(batchKey))}/program`, {
+        state: { batch, from: location.pathname },
+      });
+    }
+  };
   return (
     <>
       <div className="flex items-start justify-between gap-3">
@@ -59,10 +75,22 @@ export const BatchSummary = ({ batch, order }) => {
               }`}
             >
               {hex && <span className="h-3 w-3 shrink-0 rounded-full border border-black/10" style={{ backgroundColor: hex }} />}
-              <span className="min-w-0 break-words">
-                {value}
-                {name === 'Jadwal mulai' && late && ' · terlambat'}
-              </span>
+              {name === 'Program' && hasProgram ? (
+                <button
+                  type="button"
+                  onClick={handleOpenProgram}
+                  title="Klik untuk melihat detail program (Grid / Step)"
+                  className="inline-flex items-center gap-1 font-mono font-semibold text-primary hover:underline"
+                >
+                  <LayoutGrid className="h-3.5 w-3.5 shrink-0" />
+                  <span>{value}</span>
+                </button>
+              ) : (
+                <span className="min-w-0 break-words">
+                  {value}
+                  {name === 'Jadwal mulai' && late && ' · terlambat'}
+                </span>
+              )}
             </dd>
           </div>
         ))}
@@ -79,7 +107,9 @@ export const BatchDetailModal = ({ batch, order, onClose, onSaved }) => {
   const [saving, setSaving] = useState(false);
 
   useEffect(() => {
-    const onKey = (e) => e.key === 'Escape' && onClose();
+    const onKey = (e) => {
+      if (e.key === 'Escape') onClose();
+    };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
   }, [onClose]);

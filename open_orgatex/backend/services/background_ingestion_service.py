@@ -14,7 +14,7 @@ import logging
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from typing import List, Dict, Any, Tuple
 
-from ..database import get_db
+from ..database import get_db_context
 from ..models.schema_pg import Machine
 from .ingestion import LogIngestionService
 
@@ -39,7 +39,7 @@ def is_controller_online(ip: str, port: int = 21, timeout: float = SOCKET_TIMEOU
 def _ingest_machine_worker(machine_no: str) -> Tuple[str, bool, float, str]:
     """Worker function for single machine ingestion with dedicated DB session."""
     t0 = time.time()
-    for db in get_db():
+    with get_db_context() as db:
         m = db.query(Machine).filter(Machine.machine_no == machine_no).first()
         if not m:
             return machine_no, False, 0.0, "Machine not found in DB"
@@ -51,7 +51,6 @@ def _ingest_machine_worker(machine_no: str) -> Tuple[str, bool, float, str]:
         except Exception as e:
             dur = time.time() - t0
             return machine_no, False, dur, str(e)
-    return machine_no, False, 0.0, "DB session unavailable"
 
 
 class BackgroundIngestionService:
@@ -80,7 +79,7 @@ class BackgroundIngestionService:
         try:
             # 1. Fetch active machines and identify online controllers
             online_machine_nos: List[str] = []
-            for db in get_db():
+            with get_db_context() as db:
                 active_machines: List[Machine] = (
                     db.query(Machine)
                     .filter(
@@ -97,8 +96,6 @@ class BackgroundIngestionService:
                     ftp_port = getattr(m, "ftp_port", None) or 21
                     if is_controller_online(m.ip_address, ftp_port, timeout=SOCKET_TIMEOUT):
                         online_machine_nos.append(m.machine_no)
-
-                break  # get_db() generator break
 
             stats["online_machines"] = len(online_machine_nos)
 

@@ -50,6 +50,7 @@ const FunctionFormulas = lazyWithRetry(() => import('./pages/FunctionFormulas'))
 const KanbanView = lazyWithRetry(() => import('./pages/Planning/KanbanView'));
 const CalendarView = lazyWithRetry(() => import('./pages/Planning/CalendarView'));
 const BatchListView = lazyWithRetry(() => import('./pages/Planning/BatchListView'));
+const BatchProgramView = lazyWithRetry(() => import('./pages/Planning/BatchProgramView'));
 const FtpManager = lazyWithRetry(() => import('./pages/Ftp/FtpManager'));
 const FtpHealthMonitor = lazyWithRetry(() => import('./pages/Ftp/FtpHealthMonitor'));
 const Logs = lazyWithRetry(() => import('./pages/Logs'));
@@ -136,6 +137,7 @@ function App() {
                       <Route path="/planning/list" element={<BatchListView />} />
                       <Route path="/planning/kanban" element={<KanbanView />} />
                       <Route path="/planning/calendar" element={<CalendarView />} />
+                      <Route path="/planning/batch/:batchId/program" element={<BatchProgramView />} />
                       <Route path="/ftp" element={<FtpManager />} />
                       <Route path="/ftp-monitor" element={<FtpHealthMonitor />} />
                       <Route path="/alarms" element={<Alarms />} />

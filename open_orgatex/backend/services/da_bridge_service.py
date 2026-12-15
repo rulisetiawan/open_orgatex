@@ -476,9 +476,8 @@ class DABridgeService:
     @classmethod
     def preview(cls) -> Dict[str, Any]:
         cfg = BridgeConfig()
-        for db in database.get_db():
+        with database.get_db_context() as db:
             plan = build_plan(db, cfg, BridgeState(cfg.state_path), read_programs=False)
-            break
         return {
             "config": cfg.public(),
             "generated_at": plan["generated_at"],
@@ -496,9 +495,8 @@ class DABridgeService:
         try:
             cfg = BridgeConfig()
             state = BridgeState(cfg.state_path)
-            for db in database.get_db():
+            with database.get_db_context() as db:
                 plan = build_plan(db, cfg, state)
-                break
             result = {"started_at": plan["generated_at"], "base_url": cfg.base_url,
                       "sent": {"production_batches": 0, "process_runs": 0, "live_values": 0},
                       "errors": [], "skipped": len(plan["skipped"])}

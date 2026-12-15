@@ -7,6 +7,7 @@ Local SQLite fallback and mirroring have been removed.
 import os
 import socket
 import logging
+from contextlib import contextmanager
 from urllib.parse import urlparse
 from sqlalchemy import create_engine, text
 from sqlalchemy.orm import sessionmaker
@@ -75,17 +76,28 @@ def ensure_batch_header_columns(target_engine, is_postgres: bool = True):
                 ("resolved_formula_params_json", "TEXT"),
                 ("position", "INT DEFAULT 1")
             ]
-            for col_name, col_type in needed:
+            existing_cols = {
+                r[0] for r in conn.execute(text(
+                    "SELECT column_name FROM information_schema.columns "
+                    "WHERE table_schema = 'public' AND table_name = 'batch_headers';"
+                )).fetchall()
+            }
+            missing_cols = [(c, t) for c, t in needed if c not in existing_cols]
+            for col_name, col_type in missing_cols:
                 conn.execute(text(f"ALTER TABLE public.batch_headers ADD COLUMN IF NOT EXISTS {col_name} {col_type};"))
-            try:
-                conn.execute(text("ALTER TABLE public.batch_headers ALTER COLUMN fabric_weight_kg TYPE NUMERIC(12, 2);"))
-                conn.execute(text("ALTER TABLE public.batch_headers ALTER COLUMN total_water_l TYPE NUMERIC(12, 2);"))
-            except Exception:
-                pass
+            if missing_cols:
+                try:
+                    conn.execute(text("ALTER TABLE public.batch_headers ALTER COLUMN fabric_weight_kg TYPE NUMERIC(12, 2);"))
+                    conn.execute(text("ALTER TABLE public.batch_headers ALTER COLUMN total_water_l TYPE NUMERIC(12, 2);"))
+                except Exception:
+                    pass
 
-            conn.execute(text("UPDATE public.batch_headers SET batch_no = 'LOT-' || batch_ref_no WHERE batch_no IS NULL OR batch_no = '';"))
-            conn.execute(text("UPDATE public.batch_headers SET recipe_name = 'Reactive Dyeing Standard' WHERE recipe_name IS NULL OR recipe_name = '';"))
-            conn.execute(text("UPDATE public.batch_headers SET total_water_l = fabric_weight_kg * liquor_ratio WHERE total_water_l IS NULL;"))
+            if conn.execute(text("SELECT 1 FROM public.batch_headers WHERE batch_no IS NULL OR batch_no = '' LIMIT 1;")).scalar():
+                conn.execute(text("UPDATE public.batch_headers SET batch_no = 'LOT-' || batch_ref_no WHERE batch_no IS NULL OR batch_no = '';"))
+            if conn.execute(text("SELECT 1 FROM public.batch_headers WHERE recipe_name IS NULL OR recipe_name = '' LIMIT 1;")).scalar():
+                conn.execute(text("UPDATE public.batch_headers SET recipe_name = 'Reactive Dyeing Standard' WHERE recipe_name IS NULL OR recipe_name = '';"))
+            if conn.execute(text("SELECT 1 FROM public.batch_headers WHERE total_water_l IS NULL LIMIT 1;")).scalar():
+                conn.execute(text("UPDATE public.batch_headers SET total_water_l = fabric_weight_kg * liquor_ratio WHERE total_water_l IS NULL;"))
             conn.commit()
     except Exception as e:
         logger.warning(f"ensure_batch_header_columns notice: {e}")
@@ -186,9 +198,11 @@ def ensure_queue_tables(target_engine, is_postgres: bool = True):
                     FROM public.batch_headers
                     ON CONFLICT (machine_no, batch_ref_no) DO NOTHING;
                 """))
-            # Normalisasi status legacy WAITING_LA -> COMPLETED
-            conn.execute(text("UPDATE public.batch_headers SET status = 'COMPLETED' WHERE UPPER(status) = 'WAITING_LA';"))
-            conn.execute(text("UPDATE public.machine_queues SET status = 'COMPLETED' WHERE UPPER(status) = 'WAITING_LA';"))
+            # Normalisasi status legacy WAITING_LA -> COMPLETED (hanya jika ada barisnya)
+            if conn.execute(text("SELECT 1 FROM public.batch_headers WHERE UPPER(status) = 'WAITING_LA' LIMIT 1;")).scalar():
+                conn.execute(text("UPDATE public.batch_headers SET status = 'COMPLETED' WHERE UPPER(status) = 'WAITING_LA';"))
+            if conn.execute(text("SELECT 1 FROM public.machine_queues WHERE UPPER(status) = 'WAITING_LA' LIMIT 1;")).scalar():
+                conn.execute(text("UPDATE public.machine_queues SET status = 'COMPLETED' WHERE UPPER(status) = 'WAITING_LA';"))
             conn.commit()
     except Exception as e:
         logger.warning(f"ensure_queue_tables notice: {e}")
@@ -308,6 +322,13 @@ def ensure_program_uniqueness(target_engine, is_postgres: bool = True):
     across different machines, and adds a unique index to prevent future duplicates.
     """
     try:
+        with target_engine.connect() as conn:
+            idx_exists = conn.execute(text(
+                "SELECT 1 FROM pg_indexes WHERE schemaname = 'public' AND indexname = 'ux_program_components_lvl_mach_num' LIMIT 1;"
+            )).scalar()
+            if idx_exists:
+                return
+
         from .services.db_sync_service import DBSyncService
         SessionTmp = sessionmaker(bind=target_engine)
         sess = SessionTmp()
@@ -350,14 +371,25 @@ def init_db(retries=1, delay=1):
         cur_url = cur_url.replace("postgresql://", "postgresql+psycopg2://", 1)
 
     logger.info(f"Connecting to PostgreSQL pt_smm_jetflow: {cur_url}")
+    pool_size = max(1, int(os.getenv("DB_POOL_SIZE", "5")))
+    max_overflow = max(0, int(os.getenv("DB_MAX_OVERFLOW", "10")))
+    pool_recycle = max(30, int(os.getenv("DB_POOL_RECYCLE", "300")))
+    pool_timeout = max(1, int(os.getenv("DB_POOL_TIMEOUT", "10")))
+    app_name = os.getenv("DB_APP_NAME", "open_orgatex_backend")
+
     temp_engine = create_engine(
         cur_url,
         pool_pre_ping=True,
-        pool_size=20,
-        max_overflow=40,
-        pool_recycle=300,
-        pool_timeout=10,
-        connect_args={"connect_timeout": 3}
+        pool_use_lifo=True,
+        pool_size=pool_size,
+        max_overflow=max_overflow,
+        pool_recycle=pool_recycle,
+        pool_timeout=pool_timeout,
+        connect_args={
+            "connect_timeout": 3,
+            "application_name": app_name,
+            "options": "-c idle_in_transaction_session_timeout=60000",
+        }
     )
     with temp_engine.connect() as conn:
         conn.execute(text("CREATE SCHEMA IF NOT EXISTS orgatex;"))
@@ -391,18 +423,48 @@ def get_db():
         db.close()
 
 
+@contextmanager
+def get_db_context():
+    """Context manager for non-FastAPI callers so sessions always close immediately."""
+    global SessionLocal
+    if SessionLocal is None:
+        init_db()
+    if SessionLocal is None:
+        raise RuntimeError("PostgreSQL database session could not be initialized")
+    db = SessionLocal()
+    try:
+        yield db
+    finally:
+        db.close()
+
+
+def close_db():
+    """Dispose SQLAlchemy connection pools cleanly on application shutdown."""
+    global engine, scada_engine
+    if engine is not None:
+        engine.dispose()
+    if scada_engine is not None:
+        scada_engine.dispose()
+
+
 def init_scada_db():
     global scada_engine, ScadaSessionLocal
     cur_url = _resolve_scada_url(os.getenv("DATABASE_URL", DATABASE_URL))
     logger.info("Connecting to PostgreSQL pt_smm_scada for user authentication")
+    app_name = os.getenv("DB_APP_NAME", "open_orgatex_backend")
     scada_engine = create_engine(
         cur_url,
         pool_pre_ping=True,
-        pool_size=5,
-        max_overflow=10,
-        pool_recycle=300,
-        pool_timeout=10,
-        connect_args={"connect_timeout": 3}
+        pool_use_lifo=True,
+        pool_size=max(1, int(os.getenv("SCADA_DB_POOL_SIZE", "2"))),
+        max_overflow=max(0, int(os.getenv("SCADA_DB_MAX_OVERFLOW", "5"))),
+        pool_recycle=max(30, int(os.getenv("DB_POOL_RECYCLE", "300"))),
+        pool_timeout=max(1, int(os.getenv("DB_POOL_TIMEOUT", "10"))),
+        connect_args={
+            "connect_timeout": 3,
+            "application_name": f"{app_name}_scada",
+            "options": "-c idle_in_transaction_session_timeout=60000",
+        }
     )
     ScadaSessionLocal = sessionmaker(autocommit=False, autoflush=False, bind=scada_engine)
 

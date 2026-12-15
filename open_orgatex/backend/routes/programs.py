@@ -41,6 +41,15 @@ from ..utils.secom_codec import (
 
 router = APIRouter(prefix="/api/programs", tags=["Programs & Treatments (EDX300)"])
 
+_MACHINE_BUNDLE_CACHE: Dict[str, Dict[str, Any]] = {}
+_WORKSPACE_PRG_CACHE: Dict[str, Any] = {"ts": 0.0, "items": None}
+_WORKSPACE_PRG_TTL_SEC = 30.0
+
+
+def _invalidate_workspace_prg_cache() -> None:
+    _WORKSPACE_PRG_CACHE["ts"] = 0.0
+    _WORKSPACE_PRG_CACHE["items"] = None
+
 # File paths
 SUMMARY_CANDIDATES = [
     "/app/plain_export/PROGRAMS_SUMMARY.json",
@@ -292,6 +301,14 @@ def load_machine_config_bundle(machine_no: str) -> Dict[str, Any]:
     raw_uc = os.path.join(raw_dir, "USERCONF.CNF")
     raw_mc = os.path.join(raw_dir, "MACHCONF.CNF")
 
+    bundle_sig = (
+        is_template_fallback,
+        tuple(os.path.getmtime(p) if os.path.exists(p) else None for p in (tf_path, uc_path, mc_path, prof_path, raw_tc)),
+    )
+    cached_bundle = _MACHINE_BUNDLE_CACHE.get(clean_no)
+    if cached_bundle and cached_bundle.get("sig") == bundle_sig:
+        return cached_bundle["data"]
+
     typeconf_data: Dict[str, Any] = {}
     if os.path.exists(tf_path):
         try:
@@ -340,7 +357,7 @@ def load_machine_config_bundle(machine_no: str) -> Dict[str, Any]:
         "is_template_fallback": is_template_fallback,
     }
 
-    return {
+    result = {
         "machine_no": clean_no,
         "folder": m_folder,
         "profile": profile,
@@ -356,6 +373,8 @@ def load_machine_config_bundle(machine_no: str) -> Dict[str, Any]:
         "userconf_labels": userconf_labels,
         "machconf": machconf_info,
     }
+    _MACHINE_BUNDLE_CACHE[clean_no] = {"sig": bundle_sig, "data": result}
+    return result
 
 
 def validate_steps_against_typeconf(
@@ -754,46 +773,56 @@ def list_programs(db: Session = Depends(get_db)):
         except Exception:
             pass
 
-    # 2.5 Scan WORKSPACE_PROGRAM_MESIN for local machine programs (dedup per machine)
-    try:
-        if os.path.isdir(MACHINE_WORKSPACE_BASE):
-            for m_dir in sorted(os.listdir(MACHINE_WORKSPACE_BASE)):
-                if not m_dir.startswith("MESIN_"):
-                    continue
-                clean_m = _norm_machine(m_dir)
-                full_m = os.path.join(MACHINE_WORKSPACE_BASE, m_dir)
-                for sub in ["03_CONTOH_PRG_DARI_HMI", "04_HASIL_PROGRAM_CELUP"]:
-                    sub_p = os.path.join(full_m, sub)
-                    if not os.path.isdir(sub_p):
+    # 2.5 Scan WORKSPACE_PROGRAM_MESIN for local machine programs (cached 30s to avoid slow disk walks)
+    now = time.monotonic()
+    ws_items = _WORKSPACE_PRG_CACHE.get("items")
+    if ws_items is None or (now - _WORKSPACE_PRG_CACHE.get("ts", 0.0)) >= _WORKSPACE_PRG_TTL_SEC:
+        scanned: List[Dict[str, Any]] = []
+        try:
+            if os.path.isdir(MACHINE_WORKSPACE_BASE):
+                for m_dir in sorted(os.listdir(MACHINE_WORKSPACE_BASE)):
+                    if not m_dir.startswith("MESIN_"):
                         continue
-                    for fname in sorted(os.listdir(sub_p)):
-                        if fname.upper().endswith(".PRG"):
-                            # Fast-skip standard M_XXXX.PRG filenames already loaded from DB
-                            m_fn = re.match(r"^M_0*(\d+)\.PRG$", fname, re.IGNORECASE)
-                            if m_fn and (clean_m, int(m_fn.group(1))) in seen_keys:
-                                continue
-                            prg_path = os.path.join(sub_p, fname)
-                            try:
-                                with open(prg_path, "rb") as pf:
-                                    raw_b = pf.read()
-                                parsed = parse_prg_binary(raw_b)
-                                pno = parsed.get("program_no")
-                                dedup_key = (clean_m, pno)
-                                if pno and dedup_key not in seen_keys:
-                                    seen_keys.add(dedup_key)
-                                    results.append({
-                                        "filename": fname,
-                                        "program_number": pno,
-                                        "program_name": parsed.get("program_name") or fname,
-                                        "machine_code": clean_m,
-                                        "total_steps": len(parsed.get("steps", [])),
-                                        "is_custom": True,
-                                        "file_size": len(raw_b)
-                                    })
-                            except Exception:
-                                pass
-    except Exception:
-        pass
+                    clean_m = _norm_machine(m_dir)
+                    full_m = os.path.join(MACHINE_WORKSPACE_BASE, m_dir)
+                    for sub in ["03_CONTOH_PRG_DARI_HMI", "04_HASIL_PROGRAM_CELUP"]:
+                        sub_p = os.path.join(full_m, sub)
+                        if not os.path.isdir(sub_p):
+                            continue
+                        for fname in sorted(os.listdir(sub_p)):
+                            if fname.upper().endswith(".PRG"):
+                                m_fn = re.match(r"^M_0*(\d+)\.PRG$", fname, re.IGNORECASE)
+                                if m_fn and (clean_m, int(m_fn.group(1))) in seen_keys:
+                                    continue
+                                prg_path = os.path.join(sub_p, fname)
+                                try:
+                                    with open(prg_path, "rb") as pf:
+                                        raw_b = pf.read()
+                                    parsed = parse_prg_binary(raw_b)
+                                    pno = parsed.get("program_no")
+                                    if pno:
+                                        scanned.append({
+                                            "filename": fname,
+                                            "program_number": pno,
+                                            "program_name": parsed.get("program_name") or fname,
+                                            "machine_code": clean_m,
+                                            "total_steps": len(parsed.get("steps", [])),
+                                            "is_custom": True,
+                                            "file_size": len(raw_b)
+                                        })
+                                except Exception:
+                                    pass
+        except Exception:
+            pass
+        _WORKSPACE_PRG_CACHE["ts"] = now
+        _WORKSPACE_PRG_CACHE["items"] = scanned
+        ws_items = scanned
+
+    for item in ws_items:
+        dedup_key = (item["machine_code"], item["program_number"])
+        if dedup_key not in seen_keys:
+            seen_keys.add(dedup_key)
+            results.append(item)
 
     # 3. Existing OrgaTEX / Setex Plain Export
     summary_path = _get_summary_file()
@@ -918,6 +947,30 @@ def get_program(program_no: int, machine_code: Optional[str] = None, db: Session
         else:
             p = matching[0] if matching else None
         if p:
+            def _serialize_db_fn(fn_obj):
+                p_vals = [float(pv.value) for pv in fn_obj.parameters]
+                p_forms = {}
+                t_params = {}
+                for p_idx, pv in enumerate(fn_obj.parameters):
+                    if getattr(pv, "formula_id", None):
+                        p_forms[str(p_idx)] = {
+                            "formula_id": int(pv.formula_id),
+                            "output_key": getattr(pv, "formula_output_key", None),
+                        }
+                    tp_no = getattr(pv, "treatment_parameter_number", None)
+                    if tp_no is not None and int(tp_no) > 0:
+                        t_params[str(p_idx)] = int(tp_no)
+                entry = {
+                    "function_id": fn_obj.function_number,
+                    "name": fn_obj.function_name,
+                    "column": fn_obj.resource_number,
+                    "params": p_vals,
+                    "param_formulas": p_forms,
+                }
+                if t_params:
+                    entry["treatment_params"] = t_params
+                return entry
+
             sub_progs = []
             flattened = []
             st_counter = 1
@@ -926,23 +979,7 @@ def get_program(program_no: int, machine_code: Optional[str] = None, db: Session
                 if t:
                     t_steps = []
                     for s in sorted(t.steps, key=lambda x: x.position):
-                        fns = []
-                        for fn in sorted(s.functions, key=lambda x: x.resource_number):
-                            p_vals = [float(pv.value) for pv in fn.parameters]
-                            p_forms = {}
-                            for p_idx, pv in enumerate(fn.parameters):
-                                if getattr(pv, "formula_id", None):
-                                    p_forms[str(p_idx)] = {
-                                        "formula_id": int(pv.formula_id),
-                                        "output_key": getattr(pv, "formula_output_key", None)
-                                    }
-                            fns.append({
-                                "function_id": fn.function_number,
-                                "name": fn.function_name,
-                                "column": fn.resource_number,
-                                "params": p_vals,
-                                "param_formulas": p_forms
-                            })
+                        fns = [_serialize_db_fn(fn) for fn in sorted(s.functions, key=lambda x: x.resource_number)]
                         step_dict = {
                             "step_no": st_counter,
                             "label": s.label or f"{t.name} (Step #{s.position})",
@@ -963,34 +1000,29 @@ def get_program(program_no: int, machine_code: Optional[str] = None, db: Session
                         "steps": t_steps
                     })
 
-            return {
-                "program_no": program_no,
-                "program_name": p.name,
-                "machine_code": p.machine_code or "TD12",
-                "sub_programs": sub_progs,
-                "steps": flattened if flattened else [
-                    {
-                        "step_no": s.position,
-                        "label": s.label,
-                        "functions": [
-                            {
-                                "function_id": fn.function_number,
-                                "name": fn.function_name,
-                                "column": fn.resource_number,
-                                "params": [float(pv.value) for pv in fn.parameters],
-                                "param_formulas": {
-                                    str(p_idx): {
-                                        "formula_id": int(pv.formula_id),
-                                        "output_key": getattr(pv, "formula_output_key", None)
-                                    }
-                                    for p_idx, pv in enumerate(fn.parameters)
-                                    if getattr(pv, "formula_id", None)
-                                }
-                            } for fn in s.functions
-                        ]
-                    } for s in p.steps
-                ]
-            }
+            direct_steps = [
+                {
+                    "step_no": s.position,
+                    "label": s.label,
+                    "functions": [
+                        _serialize_db_fn(fn)
+                        for fn in sorted(s.functions, key=lambda x: x.resource_number)
+                    ],
+                    "summary_temp": float(s.summary_temp) if s.summary_temp else None,
+                    "summary_time_min": float(s.summary_time_min) if s.summary_time_min else 0,
+                    "summary_water_l": float(s.summary_water_l) if s.summary_water_l else 0,
+                }
+                for s in sorted(p.steps, key=lambda x: x.position)
+            ]
+            resolved_steps = flattened if flattened else direct_steps
+            if resolved_steps:
+                return {
+                    "program_no": program_no,
+                    "program_name": p.name,
+                    "machine_code": p.machine_code or "TD12",
+                    "sub_programs": sub_progs,
+                    "steps": resolved_steps,
+                }
     except Exception:
         pass
 
@@ -1401,26 +1433,38 @@ def get_compiled_prg_bytes_for_batch(
 
     try:
         clean_m = _norm_machine(machine_code or batch_dict.get("machine_no") or "") or None
-        prg_data = get_program(int(program_no), machine_code=clean_m, db=sess)
+        if clean_m in ("PLANNING", "UNASSIGNED"):
+            clean_m = None
+        try:
+            prg_data = get_program(int(program_no), machine_code=clean_m, db=sess)
+        except HTTPException:
+            if clean_m:
+                prg_data = get_program(int(program_no), machine_code=None, db=sess)
+            else:
+                raise
         steps = prg_data.get("steps") or []
 
         needed_ids = set()
+        has_treatment_params = False
         for st in steps:
             for fn in st.get("functions") or []:
+                if fn.get("treatment_params"):
+                    has_treatment_params = True
                 for binding in (fn.get("param_formulas") or {}).values():
                     if isinstance(binding, dict) and binding.get("formula_id"):
                         needed_ids.add(int(binding["formula_id"]))
-                    elif isinstance(binding, int):
-                        needed_ids.add(binding)
+                    elif isinstance(binding, (int, str)) and str(binding).isdigit():
+                        needed_ids.add(int(binding))
 
-        if needed_ids and sess is not None:
+        batch_has_params = bool(batch_dict.get("parameters"))
+        if (needed_ids or (has_treatment_params and batch_has_params)) and sess is not None:
             mach_cap = None
             if clean_m:
                 m_obj = sess.query(Machine).filter(Machine.machine_no == clean_m).first()
                 if m_obj and m_obj.capacity_kg is not None:
                     mach_cap = float(m_obj.capacity_kg)
             ctx = build_batch_context(batch_dict, machine_capacity_kg=mach_cap, machine_no=clean_m)
-            f_map = load_formula_map(sess, list(needed_ids))
+            f_map = load_formula_map(sess, list(needed_ids)) if needed_ids else {}
             resolved_steps, _ = resolve_program_steps_for_batch(steps, f_map, ctx)
             title = prg_data.get("program_name", f"PRG {program_no}")
             return serialize_prg_binary(int(program_no), title, resolved_steps)
