@@ -1,15 +1,14 @@
 import React, { useState, useEffect, useMemo, useCallback } from 'react';
-import { useNavigate } from 'react-router-dom';
+import IwReaderModal from '../components/Machines/IwReaderModal';
 import { useVisibilityInterval } from '../hooks/useVisibilityInterval';
 import { 
   Server, 
   Activity, 
   CheckCircle, 
-  LineChart, 
+  Gauge, 
   RefreshCw, 
   Flame, 
   AlertTriangle,
-  ExternalLink,
   Search,
   X,
   List,
@@ -18,8 +17,17 @@ import {
 
 const API_BASE = '/api';
 
+const STATUS_LABEL = {
+  RUNNING: 'Jalan',
+  ONLINE: 'Online',
+  PAUSED: 'Jeda',
+  OFFLINE: 'Offline',
+  FTP_UNREACHABLE: 'FTP tidak bisa diakses',
+};
+
 const Dashboard = () => {
-  const navigate = useNavigate();
+  const [iwMachine, setIwMachine] = useState(null);
+  const closeIw = useCallback(() => setIwMachine(null), []);
   const [machines, setMachines] = useState([]);
   const [loading, setLoading] = useState(true);
   const [lastRefreshed, setLastRefreshed] = useState(new Date().toLocaleTimeString());
@@ -180,8 +188,8 @@ const Dashboard = () => {
               <Server className="h-4 w-4" />
             </div>
           </div>
-          <h4 className="mt-2 text-2xl font-extrabold tracking-tight text-black dark:text-bodydark1 font-mono tabular-nums">
-            {machines.length} <span className="text-xs font-semibold text-body">Unit</span>
+          <h4 className="mt-2 text-[28px] leading-none font-medium tracking-tight text-black dark:text-bodydark1 font-mono tabular-nums">
+            {machines.length} <span className="text-xs font-normal text-body dark:text-bodydark">Unit</span>
           </h4>
         </button>
 
@@ -204,8 +212,8 @@ const Dashboard = () => {
               <Activity className="h-4 w-4" />
             </div>
           </div>
-          <h4 className="mt-2 text-2xl font-extrabold tracking-tight text-emerald-600 dark:text-emerald-400 font-mono tabular-nums">
-            {runningCount} <span className="text-xs font-semibold text-body">Unit</span>
+          <h4 className="mt-2 text-[28px] leading-none font-medium tracking-tight text-emerald-600 dark:text-emerald-400 font-mono tabular-nums">
+            {runningCount} <span className="text-xs font-normal text-body dark:text-bodydark">Unit</span>
           </h4>
         </button>
 
@@ -228,8 +236,8 @@ const Dashboard = () => {
               <CheckCircle className="h-4 w-4" />
             </div>
           </div>
-          <h4 className="mt-2 text-2xl font-extrabold tracking-tight text-black dark:text-white font-mono tabular-nums">
-            {onlineCount} <span className="text-xs font-semibold text-body">Unit</span>
+          <h4 className="mt-2 text-[28px] leading-none font-medium tracking-tight text-black dark:text-white font-mono tabular-nums">
+            {onlineCount} <span className="text-xs font-normal text-body dark:text-bodydark">Unit</span>
           </h4>
         </button>
 
@@ -252,8 +260,8 @@ const Dashboard = () => {
               <AlertTriangle className="h-4 w-4" />
             </div>
           </div>
-          <h4 className="mt-2 text-2xl font-extrabold tracking-tight text-rose-600 dark:text-rose-400 font-mono tabular-nums">
-            {alarmCount} <span className="text-xs font-semibold text-body">Mesin</span>
+          <h4 className="mt-2 text-[28px] leading-none font-medium tracking-tight text-rose-600 dark:text-rose-400 font-mono tabular-nums">
+            {alarmCount} <span className="text-xs font-normal text-body dark:text-bodydark">Mesin</span>
           </h4>
         </button>
       </div>
@@ -308,7 +316,7 @@ const Dashboard = () => {
                 onClick={() => setStatusFilter('RUNNING')}
                 className={`px-2.5 py-1 rounded-md font-semibold transition-all ${
                   statusFilter === 'RUNNING'
-                    ? 'bg-emerald-500 text-white shadow-2xs'
+                    ? 'bg-white dark:bg-boxdark text-black dark:text-white shadow-2xs'
                     : 'text-body dark:text-bodydark hover:text-emerald-600'
                 }`}
               >
@@ -318,7 +326,7 @@ const Dashboard = () => {
                 onClick={() => setStatusFilter('ALARM')}
                 className={`px-2.5 py-1 rounded-md font-semibold transition-all ${
                   statusFilter === 'ALARM'
-                    ? 'bg-rose-500 text-white shadow-2xs'
+                    ? 'bg-white dark:bg-boxdark text-rose-600 dark:text-rose-400 shadow-2xs'
                     : 'text-body dark:text-bodydark hover:text-rose-600'
                 }`}
               >
@@ -402,7 +410,7 @@ const Dashboard = () => {
                     <tr
                       key={m.machine_no}
                       className={`hover:bg-primary/5 dark:hover:bg-meta-4/40 transition-colors ${
-                        isRunning ? 'bg-emerald-50/15 dark:bg-meta-4/10' : ''
+                        ''
                       }`}
                     >
                       {/* INDEX */}
@@ -413,9 +421,9 @@ const Dashboard = () => {
                       {/* MESIN */}
                       <td className="py-3.5 px-4">
                         <div className="flex items-center gap-2.5">
-                          <span className={`w-2.5 h-2.5 rounded-full shrink-0 ${
+                          <span className={`w-2 h-2 rounded-full shrink-0 ${
                             isRunning 
-                              ? 'bg-emerald-500 animate-pulse' 
+                              ? 'bg-emerald-500' 
                               : m.liveStatus === 'PAUSED'
                                 ? 'bg-amber-500'
                                 : m.liveStatus === 'FTP_UNREACHABLE'
@@ -423,7 +431,7 @@ const Dashboard = () => {
                                   : 'bg-slate-300 dark:bg-slate-600'
                           }`} />
                           <div>
-                            <span className="font-extrabold text-sm text-black dark:text-white tracking-wide">
+                            <span className="font-medium text-[13px] text-black dark:text-white">
                               Mesin {m.machine_no}
                             </span>
                             <span className="block text-[11px] text-body dark:text-bodydark font-mono">
@@ -438,17 +446,17 @@ const Dashboard = () => {
                         <div className="flex items-center gap-1.5 flex-wrap">
                           <span className={`inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[11px] font-bold uppercase tracking-wider ${
                             isRunning
-                              ? 'bg-emerald-500/15 text-emerald-600 dark:text-emerald-400 border border-emerald-500/30'
+                              ? 'bg-emerald-500/15 text-emerald-600 dark:text-emerald-400'
                               : m.liveStatus === 'PAUSED'
-                                ? 'bg-amber-500/15 text-amber-600 dark:text-amber-400 border border-amber-500/30'
+                                ? 'bg-amber-500/15 text-amber-600 dark:text-amber-400'
                                 : m.liveStatus === 'FTP_UNREACHABLE'
-                                  ? 'bg-rose-500/15 text-rose-600 dark:text-rose-400 border border-rose-500/30'
+                                  ? 'bg-rose-500/15 text-rose-600 dark:text-rose-400'
                                   : m.liveStatus === 'ONLINE'
-                                    ? 'bg-sky-500/15 text-sky-600 dark:text-sky-400 border border-sky-500/30'
+                                    ? 'bg-black/5 text-body dark:bg-white/10 dark:text-bodydark'
                                     : 'bg-gray dark:bg-meta-4 text-body dark:text-bodydark border border-stroke/40 dark:border-strokedark'
                           }`}>
                             {isRunning && <span className="w-1.5 h-1.5 rounded-full bg-emerald-500" />}
-                            {m.liveStatus === 'FTP_UNREACHABLE' ? 'FTP Tidak Bisa Diakses' : m.liveStatus}
+                            {STATUS_LABEL[m.liveStatus] || m.liveStatus}
                           </span>
                           {m.hasAlarm && (
                             <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded text-[10px] font-bold bg-rose-500 text-white animate-pulse">
@@ -461,7 +469,7 @@ const Dashboard = () => {
 
                       {/* BATCH AKTIF */}
                       <td className="py-3.5 px-4">
-                        <span className="font-mono font-bold text-xs text-black dark:text-white bg-gray dark:bg-meta-4/60 px-2 py-1 rounded border border-stroke/50 dark:border-strokedark">
+                        <span className="font-mono text-[13px] text-black dark:text-white">
                           {m.liveBatch}
                         </span>
                       </td>
@@ -475,15 +483,14 @@ const Dashboard = () => {
 
                       {/* LANGKAH CELUP */}
                       <td className="py-3.5 px-4">
-                        <span className="font-mono font-bold text-primary dark:text-secondary">
+                        <span className="font-mono text-[13px] text-black dark:text-white">
                           {m.liveStep}
                         </span>
                       </td>
 
                       {/* SUHU BEJANA (PV) */}
                       <td className="py-3.5 px-4">
-                        <span className="inline-flex items-center gap-1 font-bold font-mono text-rose-600 dark:text-rose-400 text-sm">
-                          <Flame className="h-4 w-4 shrink-0 text-rose-500" />
+                        <span className="inline-flex items-center gap-1 font-mono text-[13px] text-black dark:text-white">
                           {m.liveTemp}
                         </span>
                       </td>
@@ -498,12 +505,12 @@ const Dashboard = () => {
                       {/* AKSI */}
                       <td className="py-3.5 px-4 text-center">
                         <button
-                          onClick={() => navigate(`/process-analyser?machine=${m.machine_no}`)}
-                          className="inline-flex items-center gap-1.5 py-1.5 px-3 text-xs font-bold text-white bg-primary hover:bg-primary/90 rounded-lg shadow-2xs hover:shadow transition-all whitespace-nowrap cursor-pointer"
+                          type="button"
+                          onClick={() => setIwMachine(m.machine_no)}
+                          className="inline-flex items-center gap-1.5 py-1.5 px-2.5 text-xs font-medium text-primary dark:text-secondary hover:bg-primary/10 rounded-lg transition-colors whitespace-nowrap cursor-pointer"
                         >
-                          <LineChart className="h-3.5 w-3.5" />
-                          Grafik Kurva
-                          <ExternalLink className="h-3 w-3 opacity-70" />
+                          <Gauge className="h-3.5 w-3.5" />
+                          Baca IW
                         </button>
                       </td>
                     </tr>
@@ -524,7 +531,7 @@ const Dashboard = () => {
                   key={m.machine_no}
                   className={`rounded-xl border transition-all duration-200 overflow-hidden shadow-sm ${
                     isRunning 
-                      ? 'border-primary/50 bg-gradient-to-b from-blue-50/40 to-white dark:from-meta-4/30 dark:to-boxdark' 
+                      ? 'border-stroke dark:border-strokedark bg-white dark:bg-boxdark' 
                       : 'border-stroke dark:border-strokedark bg-white dark:bg-boxdark hover:border-stroke/80'
                   }`}
                 >
@@ -532,7 +539,7 @@ const Dashboard = () => {
                   <div className="flex items-center justify-between px-5 py-3.5 border-b border-stroke/60 dark:border-strokedark">
                     <div className="flex items-center gap-2.5">
                       <div className={`w-2.5 h-2.5 rounded-full ${
-                        isRunning ? 'bg-emerald-500 animate-pulse' : m.liveStatus === 'PAUSED' ? 'bg-amber-500' : m.liveStatus === 'FTP_UNREACHABLE' ? 'bg-rose-500' : 'bg-slate-400'
+                        isRunning ? 'bg-emerald-500' : m.liveStatus === 'PAUSED' ? 'bg-amber-500' : m.liveStatus === 'FTP_UNREACHABLE' ? 'bg-rose-500' : 'bg-slate-400'
                       }`} />
                       <span className="font-extrabold text-base text-black dark:text-white tracking-wide">
                         Mesin {m.machine_no}
@@ -541,16 +548,16 @@ const Dashboard = () => {
                     </div>
                     <span className={`px-2.5 py-0.5 rounded-full text-[11px] font-bold uppercase tracking-wider ${
                       isRunning 
-                        ? 'bg-emerald-500/15 text-emerald-600 dark:text-emerald-400 border border-emerald-500/30' 
+                        ? 'bg-emerald-500/15 text-emerald-600 dark:text-emerald-400' 
                         : m.liveStatus === 'PAUSED'
-                          ? 'bg-amber-500/15 text-amber-600 dark:text-amber-400 border border-amber-500/30'
+                          ? 'bg-amber-500/15 text-amber-600 dark:text-amber-400'
                           : m.liveStatus === 'FTP_UNREACHABLE'
-                            ? 'bg-rose-500/15 text-rose-600 dark:text-rose-400 border border-rose-500/30'
+                            ? 'bg-rose-500/15 text-rose-600 dark:text-rose-400'
                             : m.liveStatus === 'ONLINE'
-                              ? 'bg-sky-500/15 text-sky-600 dark:text-sky-400 border border-sky-500/30'
+                              ? 'bg-black/5 text-body dark:bg-white/10 dark:text-bodydark'
                               : 'bg-gray dark:bg-meta-4 text-body dark:text-bodydark border border-stroke/40 dark:border-strokedark'
                     }`}>
-                      {m.liveStatus === 'FTP_UNREACHABLE' ? 'FTP Tidak Bisa Diakses' : m.liveStatus}
+                      {STATUS_LABEL[m.liveStatus] || m.liveStatus}
                     </span>
                   </div>
 
@@ -589,15 +596,15 @@ const Dashboard = () => {
                       </div>
                     </div>
 
-                    {/* ACTION: BUKA PROCESS ANALYSER */}
+                    {/* ACTION: BACA NILAI IW */}
                     <div className="pt-2">
                       <button
-                        onClick={() => navigate(`/process-analyser?machine=${m.machine_no}`)}
-                        className="w-full flex items-center justify-center gap-2 py-2.5 px-4 text-xs font-bold text-white bg-primary hover:bg-primary/90 dark:bg-primary dark:hover:bg-primary/90 rounded-lg shadow-sm transition-all cursor-pointer"
+                        type="button"
+                          onClick={() => setIwMachine(m.machine_no)}
+                        className="w-full flex items-center justify-center gap-2 py-2.5 px-4 text-xs font-medium text-primary dark:text-secondary bg-primary/10 hover:bg-primary/15 rounded-lg transition-colors cursor-pointer"
                       >
-                        <LineChart className="h-4 w-4" />
-                        Buka Process Analyser (Grafik Kurva)
-                        <ExternalLink className="h-3.5 w-3.5 opacity-70" />
+                        <Gauge className="h-4 w-4" />
+                        Baca IW
                       </button>
                     </div>
                   </div>
@@ -607,6 +614,8 @@ const Dashboard = () => {
           </div>
         )}
       </div>
+
+      {iwMachine && <IwReaderModal machineNo={iwMachine} onClose={closeIw} />}
     </div>
   );
 };

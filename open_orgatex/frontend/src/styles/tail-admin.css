@@ -53,7 +53,7 @@
   --tail-danger: #ef4444;
   --tail-danger-bg: #fef2f2;
   --tail-danger-border: #fecaca;
-  --tail-warning: #f59e0b;
+  --tail-warning: #4f7dab;
   --tail-warning-bg: #fffbeb;
   --tail-warning-border: #fde68a;
   --tail-info: #3b82f6;
@@ -2296,7 +2296,7 @@ p, .description, .section-subtitle, .panel-subtitle, .caption {
 [data-theme="dark"] .tail-badge-warning,
 .dark .tail-badge-warning {
   background-color: rgba(245, 158, 11, 0.15) !important;
-  color: #fbbf24 !important;
+  color: #a3bfdd !important;
   border: 1px solid rgba(245, 158, 11, 0.35) !important;
 }
 
@@ -2753,7 +2753,7 @@ p, .description, .section-subtitle, .panel-subtitle, .caption {
 .dark .modern-kpi-icon-badge.amber {
   background-color: rgba(245, 158, 11, 0.12) !important;
   border: 1px solid rgba(245, 158, 11, 0.25) !important;
-  color: #fbbf24 !important;
+  color: #a3bfdd !important;
 }
 
 [data-theme="dark"] .modern-kpi-icon-badge.sky,
@@ -2829,7 +2829,7 @@ p, .description, .section-subtitle, .panel-subtitle, .caption {
 .dark .kpi-icon.warning {
   background-color: rgba(245, 158, 11, 0.12) !important;
   border: 1px solid rgba(245, 158, 11, 0.25) !important;
-  color: #fbbf24 !important;
+  color: #a3bfdd !important;
 }
 
 [data-theme="dark"] .kpi-icon.danger,

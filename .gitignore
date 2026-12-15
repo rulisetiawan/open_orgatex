@@ -47,3 +47,9 @@ desktop.ini
 
 # Runtime OrgaTEX binary mirror
 open_orgatex/backend/data/OT/
+
+# Jembatan Dashboard DA: state lokal per instalasi
+open_orgatex/backend/data/da_bridge_state*.json
+open_orgatex/backend/data/da_bridge_state*.json.tmp
+da_bridge.env
+open_orgatex/backend/data/da_program_cache/

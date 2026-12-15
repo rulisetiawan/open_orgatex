@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useMemo } from 'react';
+import React, { useState, useEffect, useMemo, useCallback } from 'react';
 import { DragDropContext, Droppable, Draggable } from '@hello-pangea/dnd';
 import { 
   Plus, 
@@ -12,23 +12,48 @@ import {
   Lock,
   ArrowLeft,
   Search,
-  MoveRight
+  MoveRight,
+  Rows3,
+  Database
 } from 'lucide-react';
 import axios from 'axios';
 import { useToast } from '../../context/ToastContext';
 import BatchFormulaPreview from '../../components/Formulas/BatchFormulaPreview';
 import MachineAutocomplete from '../../components/Forms/MachineAutocomplete';
+import { BatchDetailModal } from '../../components/Planning/BatchDetail';
+import { formatSchedule, plannedStart, reminderOf } from '../../utils/schedule';
+import Segmented, { CONTROL } from '../../components/UI/Segmented';
+import { BATCH_STATUS } from '../../utils/batchStatus';
+import { compareByLane, machineLane } from '../../utils/machineLane';
 import { FABRIC_TYPE_OPTIONS, COLOR_SHADE_OPTIONS, DYE_TYPE_OPTIONS } from '../../utils/formulaEval';
 
 const API_BASE = '/api/planning';
 
-const STATUS_CONFIG = {
-  PLANNING: { label: 'PLAN', color: 'bg-purple-500/15 text-purple-600 dark:text-purple-400 border-purple-500/40' },
-  QUEUED: { label: 'ANTRIAN', color: 'bg-amber-500/15 text-amber-600 dark:text-amber-400 border-amber-500/40' },
-  RUNNING: { label: 'PROSES', color: 'bg-emerald-500/15 text-emerald-600 dark:text-emerald-400 border-emerald-500/40' },
+const ScheduleLine = ({ batch }) => {
+  const start = plannedStart(batch);
+  if (!start) return null;
+  return (
+    <p className={`truncate text-[11px] leading-snug ${reminderOf(batch) === 'LATE' ? 'text-danger' : 'text-primary dark:text-secondary'}`}>
+      Jadwal {formatSchedule(start)}
+    </p>
+  );
 };
 
 const KanbanView = () => {
+  const [detail, setDetail] = useState(null);
+  const closeDetail = useCallback(() => setDetail(null), []);
+  // Klik di kartu membuka detail, kecuali pada tombol atau pilihan di dalamnya
+  const openOnClick = (batch, order) => ({
+    role: 'button',
+    tabIndex: 0,
+    'aria-label': `Detail batch ${batch.batch_no}`,
+    onClick: (e) => {
+      if (!e.target.closest('button, select, input, a')) setDetail({ batch, order });
+    },
+    onKeyDown: (e) => {
+      if (e.key === 'Enter' && e.target === e.currentTarget) setDetail({ batch, order });
+    },
+  });
   const { toast, confirm, confirmTwice } = useToast();
   const [compactDensity, setCompactDensity] = useState(false);
   const [batches, setBatches] = useState([]);
@@ -268,6 +293,12 @@ const KanbanView = () => {
     }
   };
 
+  // Pencarian mesin mencakup semua mesin, bukan hanya DA01 & M_95
+  const handleMachineSearch = (text) => {
+    setMachineSearch(text);
+    if (text.trim() && machineFilterType === 'KEY_MACHINES') setMachineFilterType('ALL');
+  };
+
   const displayedMachines = useMemo(() => {
     let list = [...machineList];
 
@@ -276,7 +307,7 @@ const KanbanView = () => {
       const isBKey = b.machine_no === 'DA01' || b.machine_no === 'M_95';
       if (isAKey && !isBKey) return -1;
       if (!isAKey && isBKey) return 1;
-      return a.machine_no.localeCompare(b.machine_no);
+      return compareByLane(a, b);
     });
 
     if (machineFilterType === 'KEY_MACHINES') {
@@ -300,6 +331,16 @@ const KanbanView = () => {
 
     return list;
   }, [machineList, machineFilterType, selectedGroup, machineSearch, batchesByMachine]);
+
+  // Antrean panjang: mulai dari ujung kanan supaya batch #1 (paling dekat mesin) selalu terlihat
+  const queueKey = displayedMachines
+    .map((m) => `${m.machine_no}:${(batchesByMachine[m.machine_no.toUpperCase()] || []).length}`)
+    .join('|');
+  useEffect(() => {
+    document.querySelectorAll('[data-rfd-droppable-id^="MACHINE_"]').forEach((el) => {
+      el.scrollLeft = el.scrollWidth;
+    });
+  }, [queueKey]);
 
   const totalMachinesWithQueue = useMemo(() => {
     return Object.keys(batchesByMachine).filter(m => batchesByMachine[m].length > 0).length;
@@ -512,55 +553,105 @@ const KanbanView = () => {
 
   return (
     <div className={compactDensity ? 'space-y-2 text-[11px]' : 'space-y-3 text-xs'}>
-      {/* MODERN READABLE HEADER WITH DENSITY TOGGLE */}
-      <div className="flex flex-wrap items-center justify-between gap-2 bg-white dark:bg-boxdark px-3.5 py-2 rounded-xl border border-stroke dark:border-strokedark shadow-xs">
-        <div className="flex items-center gap-2">
-          <span className="font-bold text-sm tracking-tight text-black dark:text-white">
-            Planning Board
-          </span>
-          <span className="text-[11px] text-body dark:text-bodydark font-mono hidden md:inline">
-            · {planningBatches.length + totalQueuedBatches} Batch Aktif ({totalQueuedBatches} Antrian / Proses)
-          </span>
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div>
+          <h2 className="text-xl font-semibold tracking-tight text-black dark:text-white">Planning Board</h2>
+          <p className="mt-0.5 text-xs text-body dark:text-bodydark">
+            {planningBatches.length} rencana · {totalQueuedBatches} antrean dan jalan
+          </p>
         </div>
+        <button
+          type="button"
+          onClick={() => setIsModalOpen(true)}
+          className="inline-flex h-8 items-center gap-1.5 rounded-lg bg-primary px-3.5 text-xs text-white hover:bg-primary/90 transition-colors"
+        >
+          <Plus className="h-3.5 w-3.5" />
+          Batch
+        </button>
+      </div>
 
-        <div className="flex flex-wrap items-center gap-1.5 shrink-0">
+      <div className="flex flex-wrap items-center gap-2">
+        <Segmented
+          label="Mesin yang ditampilkan"
+          value={machineFilterType}
+          onChange={(v) => {
+            setMachineFilterType(v);
+            if (v === 'KEY_MACHINES') {
+              setSelectedGroup('SEMUA');
+              setMachineSearch('');
+            }
+          }}
+          options={[
+            { value: 'KEY_MACHINES', label: 'DA01 & M_95' },
+            { value: 'WITH_QUEUES', label: 'Ada antrean', count: totalMachinesWithQueue },
+            { value: 'ALL', label: 'Semua', count: machineList.length },
+          ]}
+        />
+        <select
+          value={selectedGroup}
+          onChange={(e) => handleSelectGroup(e.target.value)}
+          aria-label="Filter grup mesin"
+          className={`${CONTROL} max-w-[190px] pl-3 pr-8 outline-none focus:border-primary`}
+        >
+          <option value="SEMUA">Semua grup</option>
+          {availableGroups
+            .filter((g) => g !== 'SEMUA')
+            .map((g) => (
+              <option key={g} value={g}>{g} ({groupCounts[g] || 0})</option>
+            ))}
+        </select>
+        <div className="relative min-w-[150px] flex-1 sm:w-44 sm:flex-none">
+          <Search className="pointer-events-none absolute left-2.5 top-2 h-4 w-4 text-gray-400" />
+          <input
+            type="text"
+            placeholder="Cari mesin atau IP"
+            aria-label="Cari mesin atau IP"
+            value={machineSearch}
+            onChange={(e) => handleMachineSearch(e.target.value)}
+            className={`${CONTROL} w-full pl-8 pr-3 outline-none focus:border-primary`}
+          />
+        </div>
+        {(selectedGroup !== 'SEMUA' || machineSearch.trim() !== '') && (
+          <button
+            type="button"
+            onClick={() => {
+              setSelectedGroup('SEMUA');
+              setMachineSearch('');
+            }}
+            className="h-8 px-2 text-xs text-primary hover:underline"
+          >
+            Reset
+          </button>
+        )}
+        <div className="ml-auto flex items-center gap-2">
           <button
             type="button"
             onClick={() => setCompactDensity((v) => !v)}
-            className="px-2.5 py-1 rounded-lg border border-stroke dark:border-strokedark bg-gray dark:bg-meta-4 text-[11px] font-semibold text-black dark:text-white hover:bg-gray-200 dark:hover:bg-meta-4/80 transition"
-            title="Ubah kerapatan kartu Kanban"
+            aria-pressed={compactDensity}
+            aria-label="Tampilan padat"
+            title="Tampilan padat"
+            className={`${CONTROL} inline-flex w-8 items-center justify-center ${compactDensity ? '!text-primary' : ''}`}
           >
-            {compactDensity ? 'Mode Nyaman' : 'Mode Padat'}
+            <Rows3 className="h-3.5 w-3.5" />
           </button>
-
           <button
             type="button"
             onClick={handleSyncDB}
             disabled={syncing}
-            className="flex items-center gap-1 px-2.5 py-1 rounded-lg border border-blue-500/40 bg-blue-50/40 dark:bg-blue-950/30 text-blue-600 dark:text-blue-400 text-[11px] font-semibold hover:bg-blue-100 dark:hover:bg-blue-900/40 transition"
-            title="Sinkronkan DB"
+            aria-label="Sinkronkan database"
+            title="Sinkronkan database"
+            className={`${CONTROL} inline-flex w-8 items-center justify-center`}
           >
-            <RefreshCw className={`h-3.5 w-3.5 ${syncing ? 'animate-spin' : ''}`} />
-            <span>Sync</span>
+            <Database className={`h-3.5 w-3.5 ${syncing ? 'animate-pulse' : ''}`} />
           </button>
-
           <button
             type="button"
             onClick={fetchBatches}
-            className="flex items-center gap-1 px-2.5 py-1 rounded-lg border border-stroke bg-white dark:border-strokedark dark:bg-boxdark text-[11px] font-semibold text-black dark:text-white hover:bg-gray dark:hover:bg-meta-4 transition"
-            title="Muat Ulang"
+            aria-label="Muat ulang"
+            title="Muat ulang"
+            className={`${CONTROL} inline-flex w-8 items-center justify-center`}
           >
             <RefreshCw className={`h-3.5 w-3.5 ${loading ? 'animate-spin' : ''}`} />
-            <span>Refresh</span>
-          </button>
-
-          <button
-            type="button"
-            onClick={() => setIsModalOpen(true)}
-            className="flex items-center gap-1 px-3 py-1 rounded-lg bg-primary hover:bg-primary/90 text-white text-[11px] font-bold shadow-xs transition"
-          >
-            <Plus className="h-3.5 w-3.5" />
-            <span>+ Batch</span>
           </button>
         </div>
       </div>
@@ -572,18 +663,11 @@ const KanbanView = () => {
           {/* ========================================================================= */}
           {/* KOLOM 1 (KIRI): PERENCANAAN (PLANNING)                                    */}
           {/* ========================================================================= */}
-          <div className={`${compactDensity ? 'w-full lg:w-64' : 'w-full lg:w-72'} shrink-0 flex flex-col rounded-xl border border-stroke dark:border-strokedark bg-gray-50/90 dark:bg-[#182234] p-3 shadow-xs`}>
+          <div className={`${compactDensity ? 'w-full lg:w-64' : 'w-full lg:w-72'} shrink-0 flex flex-col rounded-2xl border border-stroke dark:border-strokedark bg-white dark:bg-boxdark p-3 shadow-xs`}>
             {/* Header Perencanaan */}
-            <div className="flex items-center justify-between pb-2 mb-2 border-b border-stroke dark:border-strokedark">
-              <div className="flex items-center gap-2">
-                <span className="w-2 h-2 rounded-full bg-purple-500 ring-2 ring-purple-500/20" />
-                <span className="font-bold text-xs text-black dark:text-white uppercase tracking-wide">
-                  Perencanaan
-                </span>
-              </div>
-              <span className="flex h-5 px-2 items-center justify-center rounded-full bg-purple-500/20 text-purple-600 dark:text-purple-400 text-[11px] font-black">
-                {planningBatches.length}
-              </span>
+            <div className="mb-2 flex items-baseline justify-between px-0.5">
+              <span className="text-sm font-semibold text-black dark:text-white">Perencanaan</span>
+              <span className="text-[11px] text-body dark:text-bodydark">{planningBatches.length} batch</span>
             </div>
 
             {/* Quick Search Planning */}
@@ -605,7 +689,7 @@ const KanbanView = () => {
                   ref={provided.innerRef}
                   {...provided.droppableProps}
                   className={`flex-1 space-y-2 p-1 rounded-lg transition-colors max-h-[820px] overflow-y-auto ${
-                    snapshot.isDraggingOver ? 'bg-purple-500/10 border border-dashed border-purple-500/50' : ''
+                    snapshot.isDraggingOver ? 'bg-primary/5 border border-dashed border-primary/40' : ''
                   }`}
                 >
                   {planningBatches.map((item, index) => (
@@ -615,17 +699,18 @@ const KanbanView = () => {
                           ref={provided.innerRef}
                           {...provided.draggableProps}
                           {...provided.dragHandleProps}
-                          className={`rounded-lg border border-stroke bg-white ${compactDensity ? 'p-2' : 'p-2.5'} shadow-xs dark:border-strokedark dark:bg-boxdark transition-all select-none ${
+                          {...openOnClick(item)}
+                          className={`cursor-pointer rounded-lg border border-stroke bg-white ${compactDensity ? 'p-2' : 'p-2.5'} shadow-xs dark:border-strokedark dark:bg-boxdark transition-all select-none ${
                             snapshot.isDragging 
-                              ? 'shadow-xl ring-2 ring-purple-500 scale-102 z-9999' 
-                              : 'hover:border-purple-500/50'
+                              ? 'shadow-xl ring-2 ring-primary scale-102 z-9999' 
+                              : 'hover:border-primary/40'
                           }`}
                         >
                           {/* Row 1: Lot & Ref */}
                           <div className="flex items-center justify-between gap-1.5 leading-snug mb-1">
                             <div className="flex items-center gap-1.5 min-w-0">
-                              <span className="font-black text-xs text-purple-600 dark:text-purple-400 truncate max-w-[120px]" title={item.batch_no}>
-                                #{item.batch_no}
+                              <span className="font-semibold text-xs text-black dark:text-white truncate max-w-[120px]" title={item.batch_no}>
+                                {item.batch_no}
                               </span>
                               {Number(item.redye) > 0 && (
                                 <span
@@ -642,7 +727,7 @@ const KanbanView = () => {
                           </div>
 
                           {/* Row 2: Recipe Title */}
-                          <p className="text-xs font-bold text-black dark:text-white truncate line-clamp-1 leading-snug mb-1" title={item.recipe_name}>
+                          <p className="text-xs text-body dark:text-bodydark truncate line-clamp-1 leading-snug mb-1" title={item.recipe_name}>
                             {item.recipe_name}
                           </p>
 
@@ -656,14 +741,16 @@ const KanbanView = () => {
                               />
                             )}
                             <span className="truncate">
-                              <span className="text-gray-700 dark:text-gray-300 font-semibold">{item.article || '-'}</span> · <span className="text-primary font-semibold">{item.color_name}</span> · <span className="font-mono">{item.fabric_weight_kg}kg</span>
+                              <span className="text-gray-700 dark:text-gray-300 font-semibold">{item.article || '-'}</span> · <span>{item.color_name}</span> · <span className="font-mono">{item.fabric_weight_kg}kg</span>
                             </span>
                           </div>
                           {item.note1 && (
-                            <p className="text-[10px] text-amber-700 dark:text-amber-300 truncate mb-1.5" title={item.note1}>
-                              Note1: {item.note1}
+                            <p className="text-[10px] text-body dark:text-bodydark truncate mb-1.5" title={item.note1}>
+                              Catatan: {item.note1}
                             </p>
                           )}
+
+                          <ScheduleLine batch={item} />
 
                           {/* Row 4: Action & Assign */}
                           <div className="pt-1.5 border-t border-stroke/50 dark:border-strokedark/50 flex items-center justify-between gap-1.5">
@@ -681,6 +768,7 @@ const KanbanView = () => {
                               <option value="M_95">M_95</option>
                               {machineList
                                 .filter(m => m.machine_no !== 'DA01' && m.machine_no !== 'M_95')
+                                .sort(compareByLane)
                                 .map(m => (
                                   <option key={m.machine_no} value={m.machine_no}>{m.machine_no}</option>
                                 ))}
@@ -727,141 +815,24 @@ const KanbanView = () => {
           {/* ========================================================================= */}
           <div className="flex-1 min-w-0 space-y-1">
             
-            {/* Filter Toolbar Ringkas */}
-            <div className="bg-white dark:bg-boxdark px-3 py-2 rounded-lg border border-stroke dark:border-strokedark shadow-xs space-y-2 text-[11px]">
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <div className="flex flex-wrap items-center gap-1.5">
-                  <span className="font-bold text-gray-400 text-[10px] uppercase">Tampilan:</span>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setMachineFilterType('KEY_MACHINES');
-                      setSelectedGroup('SEMUA');
-                    }}
-                    className={`px-2 py-1 rounded-md font-bold transition shrink-0 ${
-                      machineFilterType === 'KEY_MACHINES'
-                        ? 'bg-primary text-white shadow-xs'
-                        : 'bg-gray-100 dark:bg-meta-4 text-gray-600 dark:text-gray-300 hover:bg-gray-200 dark:hover:bg-meta-4/80'
-                    }`}
-                  >
-                    DA01 & M_95
-                  </button>
-
-                  <button
-                    type="button"
-                    onClick={() => setMachineFilterType('WITH_QUEUES')}
-                    className={`px-2 py-1 rounded-md font-bold transition shrink-0 flex items-center gap-1 ${
-                      machineFilterType === 'WITH_QUEUES'
-                        ? 'bg-emerald-600 text-white shadow-xs'
-                        : 'bg-gray-100 dark:bg-meta-4 text-gray-600 dark:text-gray-300 hover:bg-gray-200 dark:hover:bg-meta-4/80'
-                    }`}
-                  >
-                    <span>Ada Antrean ({totalMachinesWithQueue})</span>
-                  </button>
-
-                  <button
-                    type="button"
-                    onClick={() => setMachineFilterType('ALL')}
-                    className={`px-2 py-1 rounded-md font-bold transition shrink-0 ${
-                      machineFilterType === 'ALL'
-                        ? 'bg-primary text-white shadow-xs'
-                        : 'bg-gray-100 dark:bg-meta-4 text-gray-600 dark:text-gray-300 hover:bg-gray-200 dark:hover:bg-meta-4/80'
-                    }`}
-                  >
-                    Semua ({machineList.length})
-                  </button>
-                </div>
-
-                <div className="flex items-center gap-2">
-                  <div className="relative shrink-0">
-                    <Search className="absolute left-2 top-1.5 h-3 w-3 text-gray-400" />
-                    <input
-                      type="text"
-                      placeholder="Cari mesin / IP..."
-                      value={machineSearch}
-                      onChange={(e) => setMachineSearch(e.target.value)}
-                      className="pl-6 pr-6 py-1 rounded-md border border-stroke dark:border-strokedark bg-gray-50 dark:bg-boxdark-2 text-[11px] text-black dark:text-white focus:border-primary focus:outline-none w-36 sm:w-44"
-                    />
-                    {machineSearch && (
-                      <button
-                        type="button"
-                        onClick={() => setMachineSearch('')}
-                        className="absolute right-1.5 top-1 text-gray-400 hover:text-gray-700 dark:hover:text-white"
-                        title="Hapus pencarian"
-                      >
-                        <X className="h-3 w-3" />
-                      </button>
-                    )}
-                  </div>
-
-                  <span className="text-[10px] text-gray-500 dark:text-gray-400 hidden sm:inline">
-                    <strong className="text-black dark:text-white">{displayedMachines.length}</strong>/{machineList.length} mesin
-                  </span>
-
-                  {(selectedGroup !== 'SEMUA' || machineSearch.trim() !== '' || machineFilterType !== 'ALL') && (
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setSelectedGroup('SEMUA');
-                        setMachineSearch('');
-                        setMachineFilterType('ALL');
-                      }}
-                      className="px-2 py-1 rounded-md bg-rose-50 text-rose-600 dark:bg-rose-950/40 dark:text-rose-300 border border-rose-200 dark:border-rose-800 hover:bg-rose-100 font-semibold text-[10px]"
-                    >
-                      Reset
-                    </button>
-                  )}
-                </div>
-              </div>
-
-              {/* Filter Per Jalur / Area (Quick Pills) */}
-              <div className="flex flex-wrap items-center gap-1 pt-1.5 border-t border-stroke dark:border-strokedark">
-                <span className="font-bold text-gray-400 text-[10px] uppercase mr-1 shrink-0">Jalur:</span>
-                <button
-                  type="button"
-                  onClick={() => handleSelectGroup('SEMUA')}
-                  className={`px-2 py-0.5 rounded-full text-[10px] font-semibold transition border ${
-                    selectedGroup === 'SEMUA'
-                      ? 'bg-primary text-white border-primary'
-                      : 'bg-gray-50 dark:bg-meta-4 text-gray-600 dark:text-gray-300 border-stroke dark:border-strokedark hover:border-primary/50'
-                  }`}
-                >
-                  Semua Jalur ({machineList.length})
-                </button>
-                {availableGroups
-                  .filter((g) => g !== 'SEMUA')
-                  .map((g) => {
-                    const active = selectedGroup === g;
-                    return (
-                      <button
-                        key={g}
-                        type="button"
-                        onClick={() => handleSelectGroup(g)}
-                        className={`px-2 py-0.5 rounded-full text-[10px] font-semibold transition border ${
-                          active
-                            ? 'bg-primary text-white border-primary'
-                            : 'bg-gray-50 dark:bg-meta-4 text-gray-600 dark:text-gray-300 border-stroke dark:border-strokedark hover:border-primary/50'
-                        }`}
-                      >
-                        {g} <span className={active ? 'opacity-90' : 'text-gray-400'}>({groupCounts[g] || 0})</span>
-                      </button>
-                    );
-                  })}
-              </div>
-            </div>
-
             {/* DAFTAR BARIS MESIN (SWIMLANES): JALUR ANTREAN DI KIRI, BLOK MESIN DI UJUNG KANAN */}
             <div className={compactDensity ? 'space-y-1.5' : 'space-y-2.5'}>
-              {displayedMachines.map((m) => {
+              {displayedMachines.map((m, rowIndex) => {
                 const machNo = m.machine_no;
+                const { lane, no: laneNo } = machineLane(machNo);
+                const prevLane = rowIndex > 0 ? machineLane(displayedMachines[rowIndex - 1].machine_no).lane : null;
+                const showLane = laneNo != null && lane !== prevLane;
                 // items is sorted position ascending: items[0] is #1, items[last] is #N
                 const items = batchesByMachine[machNo.toUpperCase()] || [];
                 const isDA01 = machNo === 'DA01' || machNo === 'M_95';
 
                 return (
-                  <div 
-                    key={machNo}
-                    className={`flex flex-row items-stretch rounded-xl border border-stroke dark:border-strokedark bg-white dark:bg-[#182234] shadow-xs overflow-hidden transition-all hover:border-primary/40 ${compactDensity ? 'min-h-[78px]' : 'min-h-[104px]'}`}
+                  <React.Fragment key={machNo}>
+                  {showLane && (
+                    <h3 className="px-0.5 pt-2 text-xs text-body dark:text-bodydark">Lane {lane}</h3>
+                  )}
+                  <div
+                    className={`flex flex-row items-stretch rounded-2xl border border-stroke dark:border-strokedark bg-white dark:bg-boxdark shadow-xs overflow-hidden ${compactDensity ? 'min-h-[78px]' : 'min-h-[104px]'}`}
                   >
                     {/* ========================================================= */}
                     {/* BAGIAN KIRI/TENGAH: JALUR ANTREAN MENEMPEL KE MESIN DI KANAN */}
@@ -879,12 +850,12 @@ const KanbanView = () => {
                             className={`flex-1 flex flex-row items-stretch gap-2 p-2 overflow-x-auto transition-colors ${
                               snapshot.isDraggingOver 
                                 ? 'bg-primary/10 border-2 border-dashed border-primary/50' 
-                                : 'bg-slate-50/40 dark:bg-[#101726]/60'
+                                : ''
                             }`}
                           >
                             {items.length === 0 ? (
-                              <div className={`w-full h-full ${compactDensity ? 'min-h-[60px]' : 'min-h-[84px]'} flex items-center justify-center p-2 border border-dashed border-stroke/60 dark:border-strokedark/60 rounded-lg text-gray-400 text-xs`}>
-                                <span>Antrean Kosong · Tarik batch ke sini</span>
+                              <div className={`w-full h-full ${compactDensity ? 'min-h-[60px]' : 'min-h-[84px]'} flex items-center justify-center p-2 text-gray-400 text-xs`}>
+                                <span>Kosong · tarik batch ke sini</span>
                               </div>
                             ) : (
                               // ml-auto pushes all cards to the right against the machine block!
@@ -893,7 +864,7 @@ const KanbanView = () => {
 
                             {displayItems.map((item, index) => {
                               const itemStatus = (item.status || 'QUEUED').toUpperCase();
-                              const statusMeta = STATUS_CONFIG[itemStatus] || STATUS_CONFIG.QUEUED;
+                              const statusMeta = BATCH_STATUS[itemStatus] || BATCH_STATUS.QUEUED;
                               const isRunning = itemStatus === 'RUNNING';
                               const isLocked = itemStatus === 'QUEUED' || itemStatus === 'RUNNING';
                               // The rightmost item (index === displayItems.length - 1) is #1
@@ -907,12 +878,11 @@ const KanbanView = () => {
                                       ref={provided.innerRef}
                                       {...provided.draggableProps}
                                       {...provided.dragHandleProps}
-                                      className={`${compactDensity ? 'w-[155px] p-1.5' : 'w-[185px] p-2.5'} shrink-0 rounded-lg border shadow-xs dark:bg-boxdark flex flex-col justify-between select-none transition-all ${
+                                      {...openOnClick(item, `${queuePos} dari ${displayItems.length}`)}
+                                      className={`cursor-pointer ${compactDensity ? 'w-[155px] p-1.5' : 'w-[185px] p-2.5'} shrink-0 rounded-xl border shadow-xs dark:bg-boxdark flex flex-col justify-between select-none transition-all ${
                                         isRunning
-                                          ? 'border-emerald-500 ring-1 ring-emerald-500/40 bg-emerald-500/5 dark:bg-emerald-500/10'
-                                          : isFirstInQueue
-                                            ? 'border-amber-500 ring-1 ring-amber-400/50 bg-amber-500/5 dark:bg-amber-500/10'
-                                            : 'border-amber-300/70 bg-amber-50/40 dark:border-amber-500/30 dark:bg-amber-950/10'
+                                          ? 'border-primary/50 bg-primary/10 dark:bg-primary/20'
+                                          : 'border-stroke bg-white dark:border-strokedark'
                                       } ${
                                         snapshot.isDragging 
                                           ? 'shadow-xl ring-2 ring-primary scale-102 z-9999' 
@@ -924,21 +894,19 @@ const KanbanView = () => {
                                         <div className="flex items-center justify-between gap-1 leading-snug mb-1">
                                           <div className="flex items-center gap-1 truncate">
                                             <span className={`text-[10px] font-black px-1.5 py-0.5 rounded shrink-0 ${
-                                              isRunning
-                                                ? 'bg-emerald-600 text-white shadow-xs'
-                                                : isFirstInQueue
-                                                  ? 'bg-amber-500 text-white shadow-xs'
-                                                  : 'bg-gray-200 dark:bg-meta-4 text-gray-700 dark:text-gray-300'
+                                              isFirstInQueue
+                                                ? 'bg-primary text-white'
+                                                : 'bg-gray-100 dark:bg-meta-4 text-gray-600 dark:text-gray-300'
                                             }`}>
-                                              #{queuePos}
+                                              {queuePos}
                                             </span>
-                                            <span className="font-black text-xs text-primary truncate" title={item.batch_no}>
+                                            <span className="font-semibold text-xs text-black dark:text-white truncate" title={item.batch_no}>
                                               {item.batch_no}
                                             </span>
                                           </div>
 
                                           <span
-                                            className={`inline-flex items-center gap-0.5 text-[10px] font-bold px-1.5 py-0.5 rounded border ${statusMeta.color} shrink-0`}
+                                            className={`inline-flex items-center gap-1 text-[10px] px-2 py-0.5 rounded-full ${statusMeta.badge} shrink-0`}
                                             title="Status Antrian / Proses terkunci dan tidak dapat diedit"
                                           >
                                             <Lock className="h-2.5 w-2.5" />
@@ -947,7 +915,7 @@ const KanbanView = () => {
                                         </div>
 
                                         {/* Row 2: Recipe Name / Program */}
-                                        <p className="text-xs font-bold text-black dark:text-white truncate leading-snug mb-0.5" title={item.recipe_name}>
+                                        <p className="text-xs text-body dark:text-bodydark truncate leading-snug mb-0.5" title={item.recipe_name}>
                                           {item.recipe_name}
                                         </p>
 
@@ -955,6 +923,7 @@ const KanbanView = () => {
                                         <div className="text-[11px] text-gray-400 font-mono truncate leading-snug">
                                           {item.reference_no} · {item.fabric_weight_kg}kg
                                         </div>
+                                        <ScheduleLine batch={item} />
                                       </div>
 
                                       {/* Action Row */}
@@ -968,15 +937,13 @@ const KanbanView = () => {
                                               setDispatchModel('network_ot');
                                               setFtpDispatchModalOpen(true);
                                             }}
-                                            className="px-2 py-0.5 rounded-md bg-emerald-500/10 hover:bg-emerald-500/20 text-emerald-600 dark:text-emerald-400 text-[10px] font-bold border border-emerald-500/20 transition"
+                                            className="px-2.5 py-0.5 rounded-md bg-primary/10 hover:bg-primary/20 text-primary text-[10px] transition"
                                             title={`Kirim FTP ke HMI ${machNo} (2x Konfirmasi)`}
                                           >
                                             FTP
                                           </button>
                                         ) : (
-                                          <span className="text-[10px] font-semibold text-emerald-600 dark:text-emerald-400">
-                                            Berjalan
-                                          </span>
+                                          <span />
                                         )}
 
                                         <div className="flex items-center gap-1">
@@ -1016,34 +983,28 @@ const KanbanView = () => {
                     {/* ========================================================= */}
                     {/* BAGIAN UJUNG KANAN: IDENTITAS MESIN (MENEMPEL DI SISI KANAN!) */}
                     {/* ========================================================= */}
-                    <div className={`${compactDensity ? 'w-32 sm:w-36 p-2' : 'w-36 sm:w-44 p-2.5'} shrink-0 bg-slate-50 dark:bg-[#151d2c] flex flex-col justify-between items-center text-center border-l border-stroke dark:border-strokedark`}>
+                    <div className={`${compactDensity ? 'w-32 sm:w-36 p-2' : 'w-36 sm:w-44 p-2.5'} shrink-0 bg-gray-50 dark:bg-white/5 flex flex-col justify-between items-center text-center border-l border-stroke dark:border-strokedark`}>
                       <div className="w-full">
                         {/* Nama Mesin & Badge */}
                         <div className="flex items-center justify-between gap-1 mb-1">
-                          <span className="text-sm font-black font-mono tracking-tight text-primary">
+                          <span className="text-sm font-semibold text-black dark:text-white">
                             {machNo}
                           </span>
-                          <span className={`text-[11px] font-bold px-2 py-0.5 rounded-full ${
-                            items.length > 0
-                              ? 'bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 border border-emerald-500/20'
-                              : 'bg-gray-200 dark:bg-meta-4 text-gray-500'
-                          }`}>
-                            {items.length}
-                          </span>
+                          <span className="text-[11px] text-body dark:text-bodydark">{items.length} batch</span>
                         </div>
 
-                        <div className="text-[11px] text-gray-400 font-mono truncate">
+                        <div className="text-left text-[11px] text-gray-400 truncate">
                           {m.ip_address || '172.16.110.100'}
                         </div>
                       </div>
 
                       {/* Tombol aksi mesin di ujung kanan (Semua HMI — dengan 2x Konfirmasi) */}
-                      <div className="w-full mt-2 pt-2 border-t border-stroke/50 dark:border-strokedark/50 space-y-1.5">
+                      <div className="w-full mt-2">
                         <button
                           type="button"
                           onClick={() => handleBulkSendToHmi(machNo)}
                           disabled={isBulkSending || items.length === 0}
-                          className="w-full flex items-center justify-center gap-1 py-1 px-2 rounded-md bg-emerald-600 hover:bg-emerald-500 disabled:opacity-40 text-white text-[11px] font-bold shadow-xs transition leading-none"
+                          className="w-full flex items-center justify-center gap-1 py-1 px-2 rounded-lg bg-primary/10 hover:bg-primary/20 disabled:opacity-40 disabled:hover:bg-primary/10 text-primary text-[11px] transition-colors leading-none"
                           title={`Kirim bulk antrean ke HMI ${machNo} (2x Konfirmasi)`}
                         >
                           <Send className={`h-3 w-3 ${isBulkSending ? 'animate-spin' : ''}`} />
@@ -1053,6 +1014,7 @@ const KanbanView = () => {
                     </div>
 
                   </div>
+                  </React.Fragment>
                 );
               })}
 
@@ -1065,6 +1027,15 @@ const KanbanView = () => {
           </div>
         </div>
       </DragDropContext>
+
+      {detail && (
+        <BatchDetailModal
+          batch={detail.batch}
+          order={detail.order}
+          onClose={closeDetail}
+          onSaved={(updated) => setBatches((list) => list.map((b) => (b.id === updated.id ? updated : b)))}
+        />
+      )}
 
       {/* MODAL: BUAT BATCH BARU */}
       {isModalOpen && (
@@ -1331,7 +1302,7 @@ const KanbanView = () => {
                 </div>
               </div>
 
-              <div className="space-y-1.5 p-1.5 rounded bg-amber-50/40 dark:bg-amber-950/10 border border-amber-200/70 dark:border-amber-800/40 text-[9px]">
+              <div className="space-y-1.5 p-1.5 rounded bg-gray-50 dark:bg-white/5 border border-stroke dark:border-strokedark text-[9px]">
                 <div className="grid grid-cols-3 gap-1.5">
                   <div className="col-span-2">
                     <label className="block text-gray-500 mb-0.5">Note1 (List No Data)</label>
@@ -1488,7 +1459,7 @@ const KanbanView = () => {
           >
             <div className="flex items-center justify-between border-b border-stroke dark:border-strokedark pb-1.5">
               <h3 className="text-xs font-bold text-black dark:text-white flex items-center gap-1">
-                <Send className="h-3 w-3 text-emerald-500" />
+                <Send className="h-3 w-3 text-primary" />
                 Kirim Batch ke Mesin {batchToDispatch.machine_no}
               </h3>
               <button
@@ -1507,7 +1478,7 @@ const KanbanView = () => {
                 </div>
                 <div className="flex justify-between">
                   <span className="text-gray-500 dark:text-gray-400">Resep:</span>
-                  <span className="text-emerald-600 dark:text-emerald-400 truncate max-w-[160px] font-semibold">{batchToDispatch.recipe_name}</span>
+                  <span className="text-primary truncate max-w-[160px] font-semibold">{batchToDispatch.recipe_name}</span>
                 </div>
               </div>
 
@@ -1518,7 +1489,7 @@ const KanbanView = () => {
                     type="text"
                     value={dispatchIp}
                     onChange={(e) => setDispatchIp(e.target.value)}
-                    className="w-full bg-white dark:bg-slate-900 border border-stroke dark:border-strokedark text-black dark:text-emerald-400 font-mono font-bold rounded px-1.5 py-0.5 outline-none text-[9px]"
+                    className="w-full bg-white dark:bg-slate-900 border border-stroke dark:border-strokedark text-black dark:text-white font-mono font-bold rounded px-1.5 py-0.5 outline-none text-[9px]"
                   />
                 </div>
 
@@ -1527,7 +1498,7 @@ const KanbanView = () => {
                   <select
                     value={dispatchModel}
                     onChange={(e) => setDispatchModel(e.target.value)}
-                    className="w-full bg-white dark:bg-slate-900 border border-stroke dark:border-strokedark text-black dark:text-emerald-400 font-bold rounded px-1 py-0.5 outline-none text-[9px]"
+                    className="w-full bg-white dark:bg-slate-900 border border-stroke dark:border-strokedark text-black dark:text-white font-bold rounded px-1 py-0.5 outline-none text-[9px]"
                   >
                     <option value="network_ot">/Network/F/OT/BATCH/</option>
                     <option value="797">/Flashdisk/SC797CE/BATCH</option>
@@ -1548,7 +1519,7 @@ const KanbanView = () => {
                   type="button"
                   onClick={handleExecuteDispatch}
                   disabled={isDispatching}
-                  className="bg-emerald-600 hover:bg-emerald-500 disabled:opacity-50 text-white font-semibold px-2.5 py-0.5 rounded flex items-center gap-1 shadow-xs text-[10px]"
+                  className="bg-primary hover:bg-primary/90 disabled:opacity-50 text-white font-semibold px-2.5 py-0.5 rounded flex items-center gap-1 shadow-xs text-[10px]"
                 >
                   <Send className={`h-2.5 w-2.5 ${isDispatching ? 'animate-spin' : ''}`} />
                   <span>{isDispatching ? '...' : 'Kirim'}</span>

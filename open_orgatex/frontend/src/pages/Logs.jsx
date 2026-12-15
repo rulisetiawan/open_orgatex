@@ -12,28 +12,15 @@ import {
   Database,
   Flame,
   Play,
-  Pause,
   Clock,
-  PauseCircle,
   ShieldAlert,
-  Server,
-  Layers,
   ChevronRight,
   Sliders,
-  Gauge,
   Activity,
-  Wifi,
-  Calendar,
   Filter,
-  UserCheck,
-  CalendarDays,
   X,
-  ArrowUpDown,
-  ArrowUp,
-  ArrowDown,
   ArrowLeft,
-  Search,
-  Lock
+  Search
 } from 'lucide-react';
 
 const API_BASE = '/api';
@@ -122,33 +109,28 @@ const getStepTargetTemp = (step) => {
   return null;
 };
 
-const Logs = ({ defaultTab = 'active' }) => {
+/** Riwayat batch selesai beserta analisisnya. Pembacaan live mesin ada di Process Picture (Baca IW). */
+const Logs = () => {
   const { toast } = useToast();
-  const alarmSectionRef = useRef(null);
   const location = useLocation();
   const navigate = useNavigate();
   const searchParams = new URLSearchParams(location.search);
   const initialMachineFromUrl = searchParams.get('machine');
-  const tabFromUrl = searchParams.get('tab') || defaultTab;
 
   const [selectedMachine, setSelectedMachine] = useState(initialMachineFromUrl || '1A');
   const [machines, setMachines] = useState(['1A']);
   const [rawMachines, setRawMachines] = useState([]);
-  const [refreshInterval, setRefreshInterval] = useState(3000); // 3 detik default realtime
-  const [activeTab, setActiveTab] = useState(tabFromUrl === 'archive' ? 'archive' : 'active');
-  const [loading, setLoading] = useState(false);
-  const [syncing, setSyncing] = useState(false);
-  const [liveData, setLiveData] = useState(null);
+  const liveData = null; // tampilan live sudah dihapus; halaman ini hanya memakai data arsip
+  const loading = false;
   const hmiIp = useMemo(() => {
     const matched = rawMachines.find((m) => m.machine_no === selectedMachine);
     if (matched?.ip_address) return matched.ip_address;
     if (liveData?.hmi_ip) return liveData.hmi_ip;
     return '';
   }, [rawMachines, selectedMachine, liveData?.hmi_ip]);
-  const [chartSeries, setChartSeries] = useState([]);
-  const [chartCategories, setChartCategories] = useState([]);
+  const [chartSeries] = useState([]);
+  const [chartCategories] = useState([]);
   const [alarms, setAlarms] = useState([]);
-  const [lastUpdated, setLastUpdated] = useState('');
   const [selectedStepDetail, setSelectedStepDetail] = useState(null);
   // State Pemilihan Langkah pada Grafik Trend (Realtime vs Statis)
   // Jika memilih langkah yang sudah selesai, trend otomatis TIDAK REALTIME (rekaman statis).
@@ -162,17 +144,8 @@ const Logs = ({ defaultTab = 'active' }) => {
   const [archiveSearch, setArchiveSearch] = useState('');
   const [archiveFilterMach, setArchiveFilterMach] = useState('SEMUA');
 
-  // State Live Register & Multi-Object Inspector (Port 50000)
-  const [showIwModal, setShowIwModal] = useState(false);
-  const [iwLoading, setIwLoading] = useState(false);
-  const [iwDetail, setIwDetail] = useState(null);
-  const [iwActiveTab, setIwActiveTab] = useState('1025_iw'); // 'overview', '1025_iw', '1009_set', '1010_act', '6_func', '1035_batch'
-  const [iwShowAllRegisters, setIwShowAllRegisters] = useState(false);
-  const [iwSearchFilter, setIwSearchFilter] = useState('');
   const [selectedArchiveBatch, setSelectedArchiveBatch] = useState(null);
   const [archiveDetailLoading, setArchiveDetailLoading] = useState(false);
-
-  const isFetchingRef = useRef(false);
 
   // Filter Alarms & Intervensi HMI berdasarkan tanggal & Order By Date Time
   const [selectedAlarmDate, setSelectedAlarmDate] = useState('');
@@ -187,28 +160,15 @@ const Logs = ({ defaultTab = 'active' }) => {
   selectedAlarmDateRef.current = selectedAlarmDate;
   alarmFilterCategoryRef.current = alarmFilterCategory;
 
-  // Scroll to Alarm section automatically when opened via /alarms route
-  useEffect(() => {
-    if (defaultTab === 'alarms' && alarmSectionRef.current) {
-      const t = setTimeout(() => {
-        alarmSectionRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
-      }, 250);
-      return () => clearTimeout(t);
-    }
-  }, [defaultTab]);
-
   // Close open modals on Escape key
   useEffect(() => {
-    if (!selectedStepDetail && !showIwModal) return;
+    if (!selectedStepDetail) return;
     const onKeyDown = (e) => {
-      if (e.key === 'Escape') {
-        if (showIwModal) setShowIwModal(false);
-        else if (selectedStepDetail) setSelectedStepDetail(null);
-      }
+      if (e.key === 'Escape') setSelectedStepDetail(null);
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [selectedStepDetail, showIwModal]);
+  }, [selectedStepDetail]);
 
   // Fetch real machines from PostgreSQL
   useEffect(() => {
@@ -237,78 +197,6 @@ const Logs = ({ defaultTab = 'active' }) => {
       })
       .catch((err) => console.error('Gagal mengambil daftar mesin:', err));
   }, [location.search]);
-
-  // Fetch Live Data on-the-fly from the controller & Postgres
-  const fetchLiveLog = async (isManual = false) => {
-    if (!selectedMachine) return;
-    if (isFetchingRef.current && !isManual) return;
-    isFetchingRef.current = true;
-    if (isManual || !liveData) {
-      setLoading(true);
-    }
-    try {
-      const res = await fetch(`${API_BASE}/logs/live/${selectedMachine}`);
-      if (res.ok) {
-        const data = await res.json();
-        setLiveData(data);
-        setLastUpdated(new Date().toLocaleTimeString());
-
-        // Format chart series: ambil Sensor T1 saja & Setpoint (SP) hanya jika step memiliki target suhu
-        if (data.curve && data.curve.length > 0) {
-          const cats = data.curve.map((pt) => {
-            const parts = pt.timestamp.split(' ');
-            return parts[1] || pt.timestamp;
-          });
-          const pv = data.curve.map((pt) => pt.temp_pv);
-          const currentSteps = data.steps || [];
-          const sp = data.curve.map((pt) => {
-            const step = currentSteps.find((s) => s.no === pt.step_no);
-            if (step && !isStepWithTempSetpoint(step)) return 0;
-            const targetT = getStepTargetTemp(step);
-            if (targetT !== null && targetT > 0) return targetT;
-            return (pt.temp_sp !== undefined && pt.temp_sp !== null && pt.temp_sp > 0 && Math.abs(pt.temp_sp - 90.0) > 0.1) ? pt.temp_sp : 0;
-          });
-
-          setChartCategories(cats);
-          setChartSeries([
-            { name: 'Suhu Aktual Bejana T1 (PV °C)', data: pv },
-            { name: 'Setpoint Suhu (SP °C)', data: sp },
-          ]);
-        }
-
-        // Set alarms only if user is not currently viewing a specific filtered date/category
-        if (!selectedAlarmDateRef.current && alarmFilterCategoryRef.current === 'ALL') {
-          if (Array.isArray(data.alarms) && data.alarms.length > 0) {
-            setAlarms(data.alarms);
-          } else if (Array.isArray(data.active_alarms) && data.active_alarms.length > 0) {
-            setAlarms(data.active_alarms);
-          }
-        }
-      }
-    } catch (err) {
-      console.error('Gagal mengambil data live:', err);
-    } finally {
-      setLoading(false);
-      isFetchingRef.current = false;
-    }
-  };
-
-  // Mengambil data registri IW (Info Words / Objek 1025) via TCP Port 50000
-  const fetchIwRegisters = async () => {
-    if (!selectedMachine) return;
-    setIwLoading(true);
-    try {
-      const res = await fetch(`${API_BASE}/logs/iw/${selectedMachine}`);
-      if (res.ok) {
-        const d = await res.json();
-        setIwDetail(d);
-      }
-    } catch (e) {
-      console.error('Gagal mengambil data register IW:', e);
-    } finally {
-      setIwLoading(false);
-    }
-  };
 
   // Fetch Alarms & Intervensi HMI berdasarkan tanggal & Order By Date Time
   const fetchAlarms = async (
@@ -383,50 +271,8 @@ const Logs = ({ defaultTab = 'active' }) => {
   };
 
   useEffect(() => {
-    if (activeTab === 'archive') {
-      fetchArchiveBatches(archiveFilterMach, archiveSearch);
-    }
-  }, [activeTab, archiveFilterMach]);
-
-  useEffect(() => {
-    if (tabFromUrl === 'archive') {
-      setActiveTab('archive');
-    } else if (tabFromUrl === 'active' || tabFromUrl === 'alarms') {
-      setActiveTab('active');
-    }
-  }, [tabFromUrl]);
-
-  useEffect(() => {
-    if (activeTab === 'active') {
-      fetchLiveLog();
-      if (refreshInterval > 0) {
-        const interval = setInterval(() => {
-          if (!document.hidden) fetchLiveLog();
-        }, refreshInterval);
-        return () => clearInterval(interval);
-      }
-    }
-  }, [selectedMachine, refreshInterval, activeTab]);
-
-  // Trigger manual sync
-  const handleSyncNow = async () => {
-    setSyncing(true);
-    try {
-      const res = await fetch(`${API_BASE}/logs/sync/${selectedMachine}`, { method: 'POST' });
-      if (res.ok) {
-        const syncRes = await res.json();
-        toast.success(
-          `Titik telemetri baru: ${syncRes.new_points_persisted} · Alarm baru: ${syncRes.new_alarms_persisted} (PostgreSQL TimescaleDB)`,
-          { title: 'Sinkronisasi Selesai!' }
-        );
-        fetchLiveLog();
-      }
-    } catch (err) {
-      toast.error(`Gagal sinkronisasi: ${err.message}`);
-    } finally {
-      setSyncing(false);
-    }
-  };
+    fetchArchiveBatches(archiveFilterMach, archiveSearch);
+  }, [archiveFilterMach]);
 
   const FUNCTION_MAP = {
     1: { name: 'Program Start', type: 'START', icon: '1' },
@@ -530,18 +376,18 @@ const Logs = ({ defaultTab = 'active' }) => {
       const targetSec = Number(targetMin) * 60;
       if (elapsedSec > targetSec + 30) {
         const overMin = Math.floor((elapsedSec - targetSec) / 60);
-        return { isOvertime: true, text: `⚠️ Molor +${overMin} mnt` };
+        return { isOvertime: true, text: `Molor +${overMin} mnt` };
       } else {
         const remSec = targetSec - elapsedSec;
         const remMin = Math.max(0, Math.ceil(remSec / 60));
-        return { isOvertime: false, text: `⏱ Sisa ~${remMin} mnt` };
+        return { isOvertime: false, text: `Sisa ~${remMin} mnt` };
       }
     } catch {
       return null;
     }
   };
 
-  const isArchiveMode = activeTab === 'archive' && Boolean(selectedArchiveBatch);
+  const isArchiveMode = Boolean(selectedArchiveBatch);
   const effectiveData = isArchiveMode ? selectedArchiveBatch : liveData;
   const effectiveMachine = isArchiveMode ? selectedArchiveBatch.machine_no : selectedMachine;
   const currentStepNo = isArchiveMode 
@@ -788,7 +634,7 @@ const Logs = ({ defaultTab = 'active' }) => {
               fontWeight: 700,
               padding: { left: 6, right: 6, top: 4, bottom: 4 }
             },
-            text: `📍 Posisi Sekarang (Step #${currentStep} • ${currentPv}°C)`,
+            text: `Posisi Sekarang (Step #${currentStep} • ${currentPv}°C)`,
           }
         });
 
@@ -850,12 +696,12 @@ const Logs = ({ defaultTab = 'active' }) => {
           if (lastCat && lastCat !== firstCat) {
             xaxis.push({
               x: lastCat,
-              borderColor: '#f59e0b',
+              borderColor: '#4f7dab',
               strokeDashArray: 2,
               borderWidth: 1.5,
               label: {
-                borderColor: '#f59e0b',
-                style: { color: '#ffffff', background: '#d97706', fontSize: '10px', fontWeight: 600 },
+                borderColor: '#4f7dab',
+                style: { color: '#ffffff', background: '#3b658f', fontSize: '10px', fontWeight: 600 },
                 text: `Selesai: ${lastCat} (${lastPv !== undefined ? `${lastPv}°C` : ''})`,
               }
             });
@@ -872,20 +718,20 @@ const Logs = ({ defaultTab = 'active' }) => {
             xaxis.push({
               x: startCat,
               x2: endCat !== startCat ? endCat : undefined,
-              borderColor: '#f59e0b',
+              borderColor: '#4f7dab',
               borderWidth: 2,
-              fillColor: '#f59e0b',
+              fillColor: '#4f7dab',
               opacity: 0.15,
               label: {
-                borderColor: '#f59e0b',
+                borderColor: '#4f7dab',
                 style: {
                   color: '#ffffff',
-                  background: '#d97706',
+                  background: '#3b658f',
                   fontSize: '11px',
                   fontWeight: 700,
                   padding: { left: 6, right: 6, top: 3, bottom: 3 }
                 },
-                text: `📁 Step #${targetStepNo}: ${stepName} (Selesai • Statis)`,
+                text: `Step #${targetStepNo}: ${stepName} (Selesai • Statis)`,
               }
             });
           }
@@ -913,172 +759,15 @@ const Logs = ({ defaultTab = 'active' }) => {
     effectiveData?.controller_type?.includes('797') ||
     rawMachines.find((m) => m.machine_no === effectiveMachine)?.controller_type?.includes('797');
 
-  const controllerName = is797 ? 'SETEX Secom 797CE' : 'SETEX Secom 777';
-  const controllerFolder = is797
-    ? '/Flashdisk/SC797CE/STATUS/STATUS.ACT'
-    : '/Storage/sc777ce/STATUS/STATUS.ACT';
-
   return (
     <div className="space-y-6">
-      {/* HEADER & TOOLBAR */}
-      <div className="flex flex-col md:flex-row md:items-center md:justify-between gap-4">
-        <div>
-          <div className="flex flex-wrap items-center gap-2">
-            <h2 className="text-xl md:text-2xl font-bold text-black dark:text-white">
-              Process Analyser
-            </h2>
-            {liveData?.is_live_hmi ? (
-              <span className="text-xs bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 font-bold px-2 py-0.5 rounded border border-emerald-500/30 flex items-center gap-1.5">
-                <span className="w-2 h-2 rounded-full bg-emerald-500 animate-pulse"></span>
-                Live HMI ({liveData?.hmi_ip || hmiIp})
-              </span>
-            ) : (
-              <span className="text-xs bg-amber-500/10 text-amber-600 dark:text-amber-400 font-bold px-2 py-0.5 rounded border border-amber-500/30 flex items-center gap-1.5">
-                <span className="w-2 h-2 rounded-full bg-amber-500"></span>
-                Offline
-              </span>
-            )}
-          </div>
-        </div>
-
-        {/* CONTROLS */}
-        <div className="flex flex-wrap items-center gap-3">
-          {/* IP HMI DISPLAY (READ-ONLY) */}
-          <div
-            className="flex items-center gap-1.5 bg-gray-50 dark:bg-meta-4/40 px-2.5 py-1.5 rounded border border-stroke dark:border-strokedark shadow-sm cursor-default"
-            title={`IP Address Controller ${controllerName} terkunci sesuai Konfigurasi Mesin (ubah melalui menu Konfigurasi Mesin)`}
-          >
-            <Wifi className={`h-3.5 w-3.5 ${liveData?.is_live_hmi ? 'text-emerald-500' : 'text-gray-400'}`} />
-            <span className="text-[11px] font-semibold text-gray-700 dark:text-gray-300">IP HMI:</span>
-            <span className="text-xs font-mono font-bold text-gray-800 dark:text-gray-200 select-all">
-              {hmiIp || '—'}
-            </span>
-            <Lock className="h-3 w-3 text-gray-400" aria-hidden="true" />
-          </div>
-
-          {/* REFRESH INTERVAL DROPDOWN */}
-          <div className="flex items-center gap-1.5 bg-white dark:bg-boxdark px-2.5 py-1.5 rounded border border-stroke dark:border-strokedark shadow-sm">
-            <Clock className="h-3.5 w-3.5 text-primary" />
-            <span className="text-[11px] font-semibold text-gray-500">Auto Refresh:</span>
-            <select
-              value={refreshInterval}
-              onChange={(e) => setRefreshInterval(Number(e.target.value))}
-              className="text-xs font-bold text-black dark:text-white bg-transparent outline-none cursor-pointer"
-            >
-              <option value={2000}>2 Detik (Realtime Cepat)</option>
-              <option value={3000}>3 Detik (Realtime)</option>
-              <option value={5000}>5 Detik</option>
-              <option value={15000}>15 Detik</option>
-              <option value={60000}>1 Menit</option>
-              <option value={0}>Pause</option>
-            </select>
-          </div>
-
-          <div className="flex items-center gap-2 bg-white dark:bg-boxdark px-3 py-1.5 rounded border border-stroke dark:border-strokedark shadow-sm">
-            <Server className="h-4 w-4 text-primary" />
-            <span className="text-xs font-semibold text-gray-700 dark:text-gray-300">Pilih Mesin:</span>
-            <select
-              value={selectedMachine}
-              onChange={(e) => {
-                const val = e.target.value;
-                setSelectedMachine(val);
-                navigate(`/process-analyser?machine=${val}`);
-              }}
-              className="text-xs font-bold text-black dark:text-white bg-transparent outline-none cursor-pointer max-w-[240px]"
-            >
-              {rawMachines.map((m) => {
-                const isItem797 = m.machine_no === 'DA01' || m.machine_no === 'M_95' || m.ip_address === '192.168.1.95' || m.controller_type?.includes('797');
-                const badge = isItem797 ? 'SETEX 797CE' : (m.controller_type?.includes('777') ? 'SETEX 777' : (m.controller_type || 'SETEX'));
-                return (
-                  <option key={m.machine_no} value={m.machine_no} className="dark:bg-boxdark">
-                    {m.machine_no} - {m.display_name || `Mesin ${m.machine_no}`} ({badge})
-                  </option>
-                );
-              })}
-            </select>
-          </div>
-
-          {/* TOMBOL & INDIKATOR SETEX IW (TCP :50000) */}
-          <button
-            onClick={() => {
-              setShowIwModal(true);
-              fetchIwRegisters();
-            }}
-            className={`flex items-center gap-1.5 px-3 py-2 text-xs font-bold rounded border shadow-sm transition-all cursor-pointer ${
-              liveData?.iw_telemetry?.online
-                ? 'bg-emerald-500/15 border-emerald-500/30 text-emerald-600 dark:text-emerald-400 hover:bg-emerald-500/25'
-                : 'bg-white dark:bg-boxdark border-stroke dark:border-strokedark text-gray-700 dark:text-gray-300 hover:bg-gray-100 dark:hover:bg-meta-4'
-            }`}
-            title="Klik untuk membuka tabel Live Register IW (Info Words / Objek 1025) langsung via Port 50000"
-          >
-            <Activity className={`h-3.5 w-3.5 ${liveData?.iw_telemetry?.online ? 'text-emerald-500 animate-pulse' : 'text-gray-400'}`} />
-            <span>SETEX IW (:50000)</span>
-            <span className={`px-1.5 py-0.2 rounded-full text-[10px] font-mono font-bold ${
-              liveData?.iw_telemetry?.online ? 'bg-emerald-500 text-white' : 'bg-gray-200 text-gray-600 dark:bg-meta-4 dark:text-gray-300'
-            }`}>
-              {liveData?.iw_telemetry?.online ? 'LIVE' : 'SIAP'}
-            </span>
-          </button>
-
-          <button
-            onClick={() => fetchLiveLog(true)}
-            disabled={loading}
-            className="flex items-center gap-1.5 px-3 py-2 text-xs font-semibold bg-white dark:bg-boxdark border border-stroke dark:border-strokedark rounded hover:bg-gray-100 dark:hover:bg-meta-4 text-black dark:text-white shadow-sm"
-          >
-            <RefreshCw className={`h-3.5 w-3.5 ${loading ? 'animate-spin' : ''}`} />
-            Refresh
-          </button>
-
-          <button
-            onClick={handleSyncNow}
-            disabled={syncing}
-            className="flex items-center gap-1.5 px-3.5 py-2 text-xs font-bold text-white bg-primary hover:bg-primary/90 rounded shadow-sm transition-colors"
-          >
-            <Database className={`h-3.5 w-3.5 ${syncing ? 'animate-spin' : ''}`} />
-            {syncing ? 'Menyimpan ke DB...' : (liveData?.database_mode === 'POSTGRES' ? 'Sinkron ke Postgres' : 'Sinkron ke DB Lokal')}
-          </button>
-        </div>
-      </div>
-
-      {/* TABS: ACTIVE BATCH VS ARCHIVE */}
-      <div className="flex border-b border-stroke dark:border-strokedark">
-        <button
-          onClick={() => {
-            setActiveTab('active');
-            setSelectedArchiveBatch(null);
-          }}
-          className={`flex items-center gap-2 py-2 px-5 text-xs font-bold border-b-2 transition-colors cursor-pointer ${activeTab === 'active'
-            ? 'border-primary text-primary'
-            : 'border-transparent text-gray-500 hover:text-black dark:hover:text-white'
-            }`}
-        >
-          <Activity className="h-4 w-4" />
-          Batch Aktif ({selectedMachine})
-        </button>
-        <button
-          onClick={() => {
-            setActiveTab('archive');
-            if (archiveBatches.length === 0) {
-              fetchArchiveBatches(archiveFilterMach, archiveSearch);
-            }
-          }}
-          className={`flex items-center gap-2 py-2 px-5 text-xs font-bold border-b-2 transition-colors cursor-pointer ${activeTab === 'archive'
-            ? 'border-primary text-primary'
-            : 'border-transparent text-gray-500 hover:text-black dark:hover:text-white'
-            }`}
-        >
-          <Clock className="h-4 w-4" />
-          Riwayat Batch
-          {archiveBatches.length > 0 && (
-            <span className="text-[10px] px-1.5 py-0.2 rounded-full bg-primary/10 text-primary border border-primary/20 font-mono font-bold ml-1">
-              {archiveBatches.length}
-            </span>
-          )}
-        </button>
+      <div>
+        <h2 className="text-xl font-semibold tracking-tight text-black dark:text-white">Riwayat Batch</h2>
+        <p className="mt-0.5 text-xs text-body dark:text-bodydark">Batch yang sudah selesai</p>
       </div>
 
       {/* RIWAYAT BATCH (LIST OF COMPLETED BATCHES) */}
-      {activeTab === 'archive' && !selectedArchiveBatch && (
+      {!selectedArchiveBatch && !archiveDetailLoading && (
         <div className="space-y-4">
           {/* SEARCH & FILTER CONTROLS */}
           <div className="rounded-xl border border-stroke bg-white p-4.5 shadow-sm dark:border-strokedark dark:bg-boxdark">
@@ -1168,15 +857,15 @@ const Logs = ({ defaultTab = 'active' }) => {
                 <table className="w-full text-left border-collapse text-xs">
                   <thead>
                     <tr className="border-b border-stroke dark:border-strokedark bg-gray-50 dark:bg-meta-4/40 text-[11px] font-bold text-body dark:text-bodydark uppercase tracking-wider">
-                      <th className="py-3 px-4">Nomor Batch / Lot</th>
-                      <th className="py-3 px-4">Mesin</th>
-                      <th className="py-3 px-4">Resep / Program</th>
-                      <th className="py-3 px-4">Customer & Artikel</th>
-                      <th className="py-3 px-4">Waktu Pengerjaan</th>
-                      <th className="py-3 px-4 text-center">Durasi & Telemetri</th>
-                      <th className="py-3 px-4 text-center">Suhu Max</th>
-                      <th className="py-3 px-4 text-center">Status</th>
-                      <th className="py-3 px-4 text-center">Aksi</th>
+                      <th className="py-3 px-2.5">Nomor Batch / Lot</th>
+                      <th className="py-3 px-2.5">Mesin</th>
+                      <th className="py-3 px-2.5">Resep / Program</th>
+                      <th className="py-3 px-2.5">Customer & Artikel</th>
+                      <th className="py-3 px-2.5">Waktu Pengerjaan</th>
+                      <th className="py-3 px-2.5 text-center">Durasi & Telemetri</th>
+                      <th className="py-3 px-2.5 text-center">Suhu Max</th>
+                      <th className="py-3 px-2.5 text-center">Status</th>
+                      <th className="py-3 px-2.5 text-center">Aksi</th>
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-stroke dark:divide-strokedark">
@@ -1186,7 +875,7 @@ const Logs = ({ defaultTab = 'active' }) => {
                         onClick={() => handleSelectArchiveBatch(b)}
                         className="hover:bg-primary/5 dark:hover:bg-primary/10 transition-colors cursor-pointer group"
                       >
-                        <td className="py-3 px-4 font-mono">
+                        <td className="py-3 px-2.5 font-mono whitespace-nowrap">
                           <span className="font-extrabold text-sm text-black dark:text-white block">
                             {b.batch_no}
                           </span>
@@ -1194,12 +883,12 @@ const Logs = ({ defaultTab = 'active' }) => {
                             Ref #{b.batch_ref_no}
                           </span>
                         </td>
-                        <td className="py-3 px-4">
+                        <td className="py-3 px-2.5 whitespace-nowrap">
                           <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md text-xs font-bold bg-primary/10 text-primary dark:bg-primary/20 dark:text-secondary border border-primary/20">
                             Mesin {b.machine_no}
                           </span>
                         </td>
-                        <td className="py-3 px-4">
+                        <td className="py-3 px-2.5 whitespace-nowrap">
                           <span className="font-bold text-black dark:text-white block truncate max-w-[200px]" title={b.recipe_name}>
                             {b.recipe_name}
                           </span>
@@ -1207,7 +896,7 @@ const Logs = ({ defaultTab = 'active' }) => {
                             {b.program_code}
                           </span>
                         </td>
-                        <td className="py-3 px-4">
+                        <td className="py-3 px-2.5">
                           <span className="font-medium text-black dark:text-white block truncate max-w-[180px]">
                             {b.customer}
                           </span>
@@ -1215,7 +904,7 @@ const Logs = ({ defaultTab = 'active' }) => {
                             {b.article !== '-' ? b.article : (b.color_name !== '-' ? b.color_name : '100% Cotton')}
                           </span>
                         </td>
-                        <td className="py-3 px-4 font-mono text-[11px] text-body dark:text-bodydark whitespace-nowrap">
+                        <td className="py-3 px-2.5 font-mono text-[11px] text-body dark:text-bodydark whitespace-nowrap">
                           <div className="flex items-center gap-1">
                             <span className="text-gray-400">Mulai:</span>
                             <span className="text-black dark:text-white font-medium">{b.start_time}</span>
@@ -1225,7 +914,7 @@ const Logs = ({ defaultTab = 'active' }) => {
                             <span className="text-black dark:text-white font-medium">{b.end_time}</span>
                           </div>
                         </td>
-                        <td className="py-3 px-4 text-center font-mono">
+                        <td className="py-3 px-2.5 text-center font-mono">
                           <span className="font-bold text-emerald-600 dark:text-emerald-400 block text-xs">
                             {b.duration_text}
                           </span>
@@ -1233,25 +922,25 @@ const Logs = ({ defaultTab = 'active' }) => {
                             {b.total_points.toLocaleString()} Titik
                           </span>
                         </td>
-                        <td className="py-3 px-4 text-center font-mono">
-                          <span className="font-bold text-rose-600 dark:text-rose-400 inline-flex items-center gap-1">
+                        <td className="py-3 px-2.5 text-center font-mono">
+                          <span className="font-bold text-rose-600 dark:text-rose-400 inline-flex whitespace-nowrap items-center gap-1">
                             <Flame className="h-3 w-3" />
                             {b.max_temp} °C
                           </span>
                         </td>
-                        <td className="py-3 px-4 text-center">
+                        <td className="py-3 px-2.5 text-center">
                           <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[10px] font-bold uppercase tracking-wider bg-emerald-500/15 text-emerald-600 dark:text-emerald-400 border border-emerald-500/30">
                             <CheckCircle2 className="h-3 w-3" />
                             Selesai
                           </span>
                         </td>
-                        <td className="py-3 px-4 text-center">
+                        <td className="py-3 px-2.5 text-center">
                           <button
                             onClick={(e) => {
                               e.stopPropagation();
                               handleSelectArchiveBatch(b);
                             }}
-                            className="inline-flex items-center gap-1 px-3 py-1.5 text-xs font-bold text-white bg-primary hover:bg-primary/90 rounded-lg shadow-sm group-hover:scale-105 transition-all"
+                            className="inline-flex items-center gap-1 px-3 py-1.5 text-xs font-medium text-primary dark:text-secondary bg-primary/10 hover:bg-primary/15 dark:bg-primary/25 rounded-lg transition-colors"
                           >
                             Buka Analisis
                             <ChevronRight className="h-3.5 w-3.5" />
@@ -1268,7 +957,7 @@ const Logs = ({ defaultTab = 'active' }) => {
       )}
 
       {/* LOADING SPINNER WHEN FETCHING ARCHIVE BATCH DETAIL */}
-      {activeTab === 'archive' && archiveDetailLoading && (
+      {archiveDetailLoading && (
         <div className="py-24 text-center rounded-xl border border-stroke bg-white shadow-sm dark:border-strokedark dark:bg-boxdark">
           <RefreshCw className="h-10 w-10 mx-auto animate-spin text-primary mb-3" />
           <h3 className="text-base font-bold text-black dark:text-white">Memuat Data Analisis & Kurva Batch...</h3>
@@ -1277,7 +966,7 @@ const Logs = ({ defaultTab = 'active' }) => {
       )}
 
       {/* ACTIVE BATCH VIEW OR SELECTED ARCHIVE BATCH DETAIL VIEW */}
-      {(activeTab === 'active' || (activeTab === 'archive' && selectedArchiveBatch && !archiveDetailLoading)) && (
+      {selectedArchiveBatch && !archiveDetailLoading && (
         <>
           {isArchiveMode && (
             <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 p-4 bg-primary/10 border border-primary/20 rounded-xl">
@@ -1323,7 +1012,7 @@ const Logs = ({ defaultTab = 'active' }) => {
                   <span>Suhu Bejana T1 (PV)</span>
                   {effectiveData?.iw_source && (
                     <span className="text-[9px] font-bold text-emerald-600 bg-emerald-500/10 px-1 py-0.2 rounded border border-emerald-500/20">
-                      ⚡ IW 50000
+                      IW 50000
                     </span>
                   )}
                 </div>
@@ -1390,7 +1079,7 @@ const Logs = ({ defaultTab = 'active' }) => {
                     className="text-[10px] font-bold px-1.5 py-0.5 rounded bg-amber-500/15 text-amber-600 dark:text-amber-400 hover:bg-amber-500/25 border border-amber-500/30 transition-all flex items-center gap-1 cursor-pointer"
                     title="Buka dan edit program ini di Program Studio"
                   >
-                    ✏️ Edit
+                    Edit
                   </button>
                 )}
               </div>
@@ -1445,23 +1134,8 @@ const Logs = ({ defaultTab = 'active' }) => {
               }`}
               title="Tampilkan seluruh siklus langkah pada kurva trend"
             >
-              📊 Semua Langkah
+              Semua Langkah
             </button>
-            <button
-              onClick={() => setSelectedTrendStep(currentStepNo)}
-              className={`px-2.5 py-1 rounded text-xs font-bold transition-all flex items-center gap-1.5 cursor-pointer ${
-                (!selectedTrendStep || Number(selectedTrendStep) === Number(currentStepNo))
-                  ? 'bg-emerald-600 text-white shadow-xs'
-                  : 'bg-emerald-50 dark:bg-emerald-950/40 text-emerald-700 dark:text-emerald-300 hover:bg-emerald-100 border border-emerald-300 dark:border-emerald-700'
-              }`}
-              title="Tampilkan langkah yang sedang berjalan secara realtime"
-            >
-              <span className="w-2 h-2 rounded-full bg-emerald-300 animate-pulse"></span>
-              ⚡ Step Aktif #{currentStepNo} (Realtime)
-            </button>
-            <span className="text-xs font-bold text-primary font-mono bg-primary/10 px-2 py-0.5 rounded border border-primary/20">
-              Langkah Aktif: #{currentStepNo} ({stepsList.find(s => s.no === currentStepNo)?.name || 'Proses'})
-            </span>
             {!isArchiveMode && activeStep?.start_time && (
               <span className="text-xs font-bold text-blue-700 dark:text-blue-300 font-mono bg-blue-500/10 px-2.5 py-0.5 rounded border border-blue-500/20 flex items-center gap-1.5" title="Durasi langkah aktif yang sedang berjalan saat ini">
                 <span className="w-2 h-2 rounded-full bg-blue-500 animate-ping"></span>
@@ -1504,7 +1178,7 @@ const Logs = ({ defaultTab = 'active' }) => {
                 onClick={() => setSelectedTrendStep(st.no)}
                 className={`p-2 rounded border text-center transition-all cursor-pointer hover:shadow-md group relative ${
                   isSelectedForTrend
-                    ? 'ring-2 ring-primary ring-offset-2 border-primary shadow-lg scale-[1.02] ' +
+                    ? 'ring-1 ring-inset ring-primary border-primary ' +
                       (isActive
                         ? 'bg-primary/15 text-primary font-bold'
                         : isCompleted
@@ -1523,15 +1197,15 @@ const Logs = ({ defaultTab = 'active' }) => {
                   <div className="mb-1 text-[8px] font-bold uppercase tracking-wider">
                     {isCompleted ? (
                       <span className="bg-amber-500 text-white px-1.5 py-0.5 rounded-full shadow-2xs">
-                        📈 Kurva Statis
+                        Kurva Statis
                       </span>
                     ) : isActive ? (
                       <span className="bg-emerald-600 text-white px-1.5 py-0.5 rounded-full shadow-2xs animate-pulse">
-                        📈 Kurva Realtime
+                        Kurva Realtime
                       </span>
                     ) : (
                       <span className="bg-gray-400 text-white px-1.5 py-0.5 rounded-full shadow-2xs">
-                        📈 Antrean
+                        Antrean
                       </span>
                     )}
                   </div>
@@ -1541,7 +1215,7 @@ const Logs = ({ defaultTab = 'active' }) => {
                 <div className="text-xs font-semibold truncate mt-0.5" title={st.name}>{st.name}</div>
                 {st.comment && (
                   <div className="text-[9px] font-mono font-bold text-blue-600 dark:text-blue-400 bg-blue-50 dark:bg-blue-950/40 rounded px-1 truncate mt-0.5" title={st.comment}>
-                    📝 {st.comment}
+                    {st.comment}
                   </div>
                 )}
                 {st.p1 && (
@@ -1551,7 +1225,7 @@ const Logs = ({ defaultTab = 'active' }) => {
                 )}
                 {st.has_intervention && (
                   <div className="text-[9px] font-bold text-amber-700 dark:text-amber-300 bg-amber-500/15 px-1 py-0.5 rounded border border-amber-500/30 mt-0.5 truncate" title={st.intervention_notes}>
-                    ⚠️ Δ {st.delta_p1}
+                    Δ {st.delta_p1}
                   </div>
                 )}
                 <div className="mt-1 text-[9px] font-bold flex items-center justify-center gap-1.5">
@@ -1565,7 +1239,7 @@ const Logs = ({ defaultTab = 'active' }) => {
                     className="p-0.5 hover:bg-black/10 dark:hover:bg-white/10 rounded transition-colors"
                     title="Buka tabel sub-step dan parameter"
                   >
-                    🔍
+                    
                   </button>
                 </div>
 
@@ -1621,7 +1295,7 @@ const Logs = ({ defaultTab = 'active' }) => {
                         }
                         return (
                           <span className="inline-block w-full px-1 py-0.5 rounded bg-primary/10 border border-primary/20 text-primary dark:text-blue-300 font-bold text-[8px] truncate">
-                            ⏱ {st.delta_text || (st.target_min ? `Target: ${st.target_min} min` : 'Sedang Berjalan')}
+                            {st.delta_text || (st.target_min ? `Target: ${st.target_min} min` : 'Sedang Berjalan')}
                           </span>
                         );
                       })()}
@@ -1630,11 +1304,11 @@ const Logs = ({ defaultTab = 'active' }) => {
                     <div className="pt-0.5 text-center">
                       {st.time_status === 'SLOWER' || st.time_status === 'OVERTIME' ? (
                         <span className="inline-block w-full px-1 py-0.5 rounded bg-rose-500/15 border border-rose-500/30 text-rose-700 dark:text-rose-300 font-bold text-[8px] truncate" title="Proses lebih lambat / molor dari target resep">
-                          ⚠️ {st.delta_text}
+                          {st.delta_text}
                         </span>
                       ) : st.time_status === 'FASTER' ? (
                         <span className="inline-block w-full px-1 py-0.5 rounded bg-emerald-500/15 border border-emerald-500/30 text-emerald-700 dark:text-emerald-300 font-bold text-[8px] truncate" title="Proses lebih cepat dari target resep">
-                          ⚡ {st.delta_text}
+                          {st.delta_text}
                         </span>
                       ) : st.time_status === 'ON_TRACK' ? (
                         <span className="inline-block w-full px-1 py-0.5 rounded bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 font-medium text-[8px] truncate">
@@ -1700,7 +1374,7 @@ const Logs = ({ defaultTab = 'active' }) => {
                 }`}
                 title="Tampilkan hanya data titik langkah yang dipilih"
               >
-                🔍 Fokus Step {selectedTrendStep && selectedTrendStep !== 'ALL' ? `#${selectedTrendStep}` : `#${currentStepNo}`}
+                Fokus Step {selectedTrendStep && selectedTrendStep !== 'ALL' ? `#${selectedTrendStep}` : `#${currentStepNo}`}
               </button>
               <button
                 type="button"
@@ -1712,70 +1386,13 @@ const Logs = ({ defaultTab = 'active' }) => {
                 }`}
                 title="Tampilkan seluruh siklus batch dengan penanda langkah terpilih"
               >
-                🌐 Siklus Utuh
+                Siklus Utuh
               </button>
             </div>
 
-            {/* Quick Action Button: Kembali ke Step Aktif jika sedang melihat langkah statis */}
-            {!isRealtimeTrend && !isArchiveMode && (
-              <button
-                type="button"
-                onClick={() => setSelectedTrendStep(currentStepNo)}
-                className="px-2.5 py-1 rounded bg-primary text-white text-xs font-bold hover:bg-primary/90 flex items-center gap-1 shadow-xs transition-all active:scale-95 cursor-pointer"
-                title="Beralih ke langkah aktif yang sedang berlangsung secara realtime"
-              >
-                ⚡ Step Aktif (Realtime)
-              </button>
-            )}
-
-            {/* Indikator Status Waktu Refresh & Tombol Pause Realtime */}
-            <div className="flex items-center gap-2 text-xs font-mono">
-              {!isArchiveMode && (
-                <button
-                  type="button"
-                  onClick={() => setRefreshInterval((prev) => (prev === 0 ? 3000 : 0))}
-                  className={`px-2.5 py-1 rounded border flex items-center gap-1.5 font-sans font-bold text-xs transition-all cursor-pointer ${
-                    refreshInterval === 0
-                      ? 'bg-amber-500 hover:bg-amber-600 text-white border-amber-600 shadow-xs'
-                      : 'bg-white dark:bg-boxdark hover:bg-gray-100 dark:hover:bg-meta-4 text-gray-700 dark:text-gray-200 border-stroke dark:border-strokedark shadow-xs'
-                  }`}
-                  title={refreshInterval === 0 ? 'Klik untuk melanjutkan pembaruan realtime' : 'Klik untuk menjeda pembaruan realtime'}
-                >
-                  {refreshInterval === 0 ? (
-                    <>
-                      <Play className="w-3.5 h-3.5 fill-current text-white" />
-                      <span>Resume Realtime</span>
-                    </>
-                  ) : (
-                    <>
-                      <Pause className="w-3.5 h-3.5 fill-current text-amber-500" />
-                      <span>Pause Realtime</span>
-                    </>
-                  )}
-                </button>
-              )}
-
-              {isArchiveMode ? (
-                <span className="bg-gray-100 dark:bg-meta-4 px-2.5 py-1 rounded border border-stroke dark:border-strokedark font-medium text-gray-500">
-                  Total: {displayChartCategories.length} Titik
-                </span>
-              ) : refreshInterval === 0 ? (
-                <span className="bg-amber-50 dark:bg-amber-950/40 text-amber-700 dark:text-amber-300 border border-amber-200 dark:border-amber-800 px-2.5 py-1 rounded flex items-center gap-1.5 font-medium">
-                  <PauseCircle className="w-3.5 h-3.5 text-amber-500" />
-                  Realtime Dijeda
-                </span>
-              ) : isRealtimeTrend ? (
-                <span className="bg-emerald-50 dark:bg-emerald-950/40 text-emerald-700 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-800 px-2.5 py-1 rounded flex items-center gap-1.5 font-medium">
-                  <span className="w-2 h-2 rounded-full bg-emerald-500"></span>
-                  Terakhir: {lastUpdated} (Live)
-                </span>
-              ) : (
-                <span className="bg-amber-50 dark:bg-amber-950/40 text-amber-700 dark:text-amber-300 border border-amber-200 dark:border-amber-800 px-2.5 py-1 rounded flex items-center gap-1.5 font-medium">
-                  <PauseCircle className="w-3.5 h-3.5 text-amber-500" />
-                  Mode Statis (Bukan Realtime)
-                </span>
-              )}
-            </div>
+            <span className="bg-gray-100 dark:bg-meta-4 px-2.5 py-1 rounded-lg text-xs text-body dark:text-bodydark">
+              {displayChartCategories.length} titik
+            </span>
           </div>
         </div>
 
@@ -1806,7 +1423,7 @@ const Logs = ({ defaultTab = 'active' }) => {
               onClick={() => setSelectedTrendStep(currentStepNo)}
               className="mt-3 px-3 py-1.5 bg-primary text-white rounded text-xs font-bold hover:bg-primary/90 flex items-center gap-1.5 shadow-sm cursor-pointer"
             >
-              ⚡ Tampilkan Step Berlangsung #{currentStepNo} (Realtime)
+              Tampilkan Step Berlangsung #{currentStepNo} (Realtime)
             </button>
           </div>
         ) : selectedTrendStep && Number(selectedTrendStep) < Number(currentStepNo) && !isArchiveMode ? (
@@ -1823,7 +1440,7 @@ const Logs = ({ defaultTab = 'active' }) => {
               onClick={() => setSelectedTrendStep(currentStepNo)}
               className="mt-3 px-3 py-1.5 bg-primary text-white rounded text-xs font-bold hover:bg-primary/90 flex items-center gap-1.5 shadow-sm cursor-pointer"
             >
-              ⚡ Kembali ke Step Berlangsung #{currentStepNo} (Realtime)
+              Kembali ke Step Berlangsung #{currentStepNo} (Realtime)
             </button>
           </div>
         ) : (
@@ -1912,7 +1529,7 @@ const Logs = ({ defaultTab = 'active' }) => {
                   className="px-2.5 py-1 text-xs font-bold rounded bg-amber-500 hover:bg-amber-600 text-white transition-all flex items-center gap-1 shadow-xs cursor-pointer active:scale-95"
                   title="Buka atau edit program resep ini di Program Studio"
                 >
-                  ✏️ Edit Program
+                  Edit Program
                 </button>
                 <button
                   type="button"
@@ -1923,7 +1540,7 @@ const Logs = ({ defaultTab = 'active' }) => {
                   className="px-2.5 py-1 text-xs font-bold rounded bg-primary text-white hover:bg-primary/90 transition-all flex items-center gap-1 shadow-xs cursor-pointer active:scale-95"
                   title="Tampilkan kurva langkah ini pada grafik trend di bawah"
                 >
-                  📈 Tampilkan Kurva
+                  Tampilkan Kurva
                 </button>
                 <button
                   onClick={() => setSelectedStepDetail(null)}
@@ -1941,7 +1558,7 @@ const Logs = ({ defaultTab = 'active' }) => {
               {selectedStepDetail.comment && (
                 <div className="p-3 rounded-lg bg-blue-50 dark:bg-blue-950/40 border border-blue-200 dark:border-blue-800 flex items-center justify-between text-xs text-blue-950 dark:text-blue-100 shadow-2xs">
                   <div className="flex items-center gap-2.5">
-                    <span className="text-lg">📝</span>
+                    <span className="text-lg"></span>
                     <div>
                       <div className="text-[10px] uppercase font-bold text-blue-600 dark:text-blue-400 tracking-wider">
                         Catatan / Komentar Resep (Slot 0):
@@ -2149,7 +1766,7 @@ const Logs = ({ defaultTab = 'active' }) => {
                     Pembacaan Telemetri Sensor Aktual Pada Langkah Ini
                     {liveData?.iw_source && selectedStepDetail.no === currentStepNo && (
                       <span className="ml-1 text-[9px] font-bold text-emerald-600 bg-emerald-500/10 px-1.5 py-0.5 rounded border border-emerald-500/20">
-                        ⚡ Real-Time IW (Object 1025)
+                        Real-Time IW (Object 1025)
                       </span>
                     )}
                   </span>
@@ -2241,7 +1858,7 @@ const Logs = ({ defaultTab = 'active' }) => {
               {selectedStepDetail.alarms && selectedStepDetail.alarms.length > 0 && (
                 <div className="p-3 rounded-lg bg-rose-50 dark:bg-rose-950/40 border border-rose-300 dark:border-rose-800 text-xs">
                   <div className="font-bold text-rose-700 dark:text-rose-300 mb-1 flex items-center gap-1.5">
-                    <span>🚨</span> Alarm / Event Terdeteksi Selama Langkah Ini ({selectedStepDetail.alarms.length}):
+                    <span></span> Alarm / Event Terdeteksi Selama Langkah Ini ({selectedStepDetail.alarms.length}):
                   </div>
                   <div className="space-y-1">
                     {selectedStepDetail.alarms.map((a, ai) => (
@@ -2282,630 +1899,6 @@ const Logs = ({ defaultTab = 'active' }) => {
 
               <button
                 onClick={() => setSelectedStepDetail(null)}
-                className="px-4 py-1.5 text-xs font-bold rounded bg-gray-600 hover:bg-gray-700 text-white transition-all cursor-pointer"
-              >
-                Tutup
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
-      {/* ========================================================================= */}
-      {/* MODAL SETEX MULTI-OBJECT & LIVE REGISTER INSPECTOR VIA TCP PORT 50000 */}
-      {/* ========================================================================= */}
-      {showIwModal && (
-        <div
-          role="dialog"
-          aria-modal="true"
-          aria-label="SETEX Live Multi-Object & Register Inspector"
-          onClick={() => setShowIwModal(false)}
-          className="fixed inset-0 z-[60] flex items-center justify-center bg-black/60 backdrop-blur-xs p-4 animate-fadeIn"
-        >
-          <div
-            onClick={(e) => e.stopPropagation()}
-            className="bg-white dark:bg-boxdark rounded-xl shadow-2xl max-w-5xl w-full border border-stroke dark:border-strokedark overflow-hidden flex flex-col max-h-[92vh]"
-          >
-            {/* Header */}
-            <div className="bg-gray-100 dark:bg-meta-4 px-5 py-4 border-b border-stroke dark:border-strokedark flex items-center justify-between shrink-0">
-              <div className="flex items-center gap-2.5">
-                <div className="p-2 rounded-lg bg-emerald-500/15 text-emerald-600 dark:text-emerald-400">
-                  <Activity className="h-5 w-5" />
-                </div>
-                <div>
-                  <h3 className="text-sm font-bold text-black dark:text-white flex items-center gap-2">
-                    SETEX Controller - Live Multi-Object & Register Inspector
-                    <span className="px-2 py-0.5 rounded text-[10px] font-mono font-bold bg-emerald-500 text-white">
-                      TCP :50000
-                    </span>
-                    <span className="px-2 py-0.5 rounded text-[10px] font-mono font-bold bg-primary/20 text-primary border border-primary/30">
-                      Multi-Object (1025, 1009, 1010, 6, 1035)
-                    </span>
-                  </h3>
-                  <p className="text-xs text-gray-500 font-mono mt-0.5">
-                    Streaming real-time multi-objek dari Kontroler Mesin {selectedMachine} ({hmiIp}:50000)
-                  </p>
-                </div>
-              </div>
-
-              <div className="flex items-center gap-2">
-                <button
-                  onClick={fetchIwRegisters}
-                  disabled={iwLoading}
-                  className="flex items-center gap-1.5 px-3 py-1.5 text-xs font-bold rounded bg-primary text-white hover:bg-primary/90 transition-all cursor-pointer shadow-xs disabled:opacity-50"
-                >
-                  <RefreshCw className={`h-3.5 w-3.5 ${iwLoading ? 'animate-spin' : ''}`} />
-                  Segarkan Data
-                </button>
-                <button
-                  onClick={() => setShowIwModal(false)}
-                  className="p-1.5 rounded-lg text-gray-400 hover:text-danger hover:bg-gray-200 dark:hover:bg-meta-4 transition-colors cursor-pointer"
-                >
-                  <X className="h-5 w-5" />
-                </button>
-              </div>
-            </div>
-
-            {/* Modal Body */}
-            <div className="p-5 overflow-y-auto space-y-4">
-              {(() => {
-                const currentIw = iwDetail || liveData?.iw_telemetry;
-                const objects = currentIw?.objects || {};
-                const summary = currentIw?.summary || {};
-
-                // Values extraction
-                const tempPv = summary.act_temp_pv ?? currentIw?.iw_t1_pv ?? (currentIw?.raw_words?.[0] ? (currentIw.raw_words[0] / 100).toFixed(2) : null);
-                const tempSv = summary.set_temp_sv ?? (objects.SET_1009?.registers?.find(r => r.address === 3 || r.address === 1)?.calibrated_value ?? null);
-                const gradSv = summary.gradient_sv ?? null;
-                const holdSv = summary.holding_time_sv ?? null;
-
-                const pumpPv = summary.act_pump_pv ?? currentIw?.iw_pump_act ?? (currentIw?.raw_words?.[20] !== undefined ? currentIw.raw_words[20] : null);
-                const pumpSv = summary.set_pump_sp ?? currentIw?.iw_pump_sp ?? (objects.SET_1009?.registers?.find(r => r.address === 5)?.calibrated_value ?? null);
-
-                const levelPv = currentIw?.iw_level_act ?? (currentIw?.raw_words?.[11] !== undefined ? currentIw.raw_words[11] : null);
-                const fillSv = summary.fill_quantity_sv_l ?? (objects.SET_1009?.registers?.find(r => r.address === 9)?.calibrated_value ?? null);
-                const waterMeter = currentIw?.iw_water_counter ?? currentIw?.raw_words?.[12] ?? currentIw?.raw_words?.[14] ?? null;
-
-                const reelPv = summary.reel_act ?? currentIw?.iw_reel_act ?? (currentIw?.raw_words?.[21] !== undefined ? currentIw.raw_words[21] : null);
-
-                // Object registers
-                const iwObj = objects.IW_1025 || {};
-                const setObj = objects.SET_1009 || {};
-                const actObj = objects.ACT_1010 || {};
-                const funcObj = objects.FUNCTION_6 || {};
-                const batchObj = objects.BATCH_1035 || {};
-
-                // Decoded IW rows
-                const decodedIwList = iwObj.registers || currentIw?.decoded_registers || [];
-                const rawWords = currentIw?.raw_words || [];
-
-                let iwRows = [];
-                if (decodedIwList.length > 0) {
-                  for (const reg of decodedIwList) {
-                    const isNonZero = reg.raw_val !== 0;
-                    const isKey = [1, 2, 10, 11, 12, 13, 15, 16, 21, 22, 25, 27, 28, 30, 34].includes(reg.index || reg.address);
-                    if (iwShowAllRegisters || reg.is_configured || isNonZero || isKey) {
-                      iwRows.push({
-                        num: reg.index || reg.address,
-                        val: reg.raw_val ?? reg.raw,
-                        hex: reg.hex || `0x${((reg.raw_val ?? reg.raw) || 0).toString(16).toUpperCase().padStart(4, '0')}`,
-                        name: reg.name,
-                        converted: reg.formatted || `${reg.conv_val ?? reg.calibrated_value} ${reg.unit || ''}`.trim(),
-                        isNonZero
-                      });
-                    }
-                  }
-                } else if (rawWords.length > 0) {
-                  const IW_DESCRIPTIONS = {
-                    1: { name: 'act.Temp.', conv: (v) => `${(v * 150 / 10000).toFixed(2)} °C` },
-                    2: { name: 'Time', conv: (v) => `${v} min` },
-                    10: { name: 'Set temperature', conv: (v) => `${(v * 100 / 6666).toFixed(1)} °C` },
-                    11: { name: 'level machine dig.', conv: (v) => `${v}` },
-                    12: { name: 'level machine (%)', conv: (v) => `${v} %` },
-                    13: { name: 'quantity machine (L)', conv: (v) => `${v} L` },
-                    15: { name: 'water counter IW', conv: (v) => `${v} L` },
-                    16: { name: 'pressure machine', conv: (v) => `${v} bar` },
-                    21: { name: 'speed main pump', conv: (v) => `${v} %` },
-                    22: { name: 'winch speed', conv: (v) => `${v} m/min` },
-                    25: { name: 'Temperature ST', conv: (v) => `${(v * 150 / 10000).toFixed(2)} °C` },
-                    27: { name: 'level ST [L]', conv: (v) => `${v} L` },
-                    28: { name: 'level ST (%)', conv: (v) => `${v} %` },
-                    30: { name: 'Temperature AT', conv: (v) => `${(v * 150 / 10000).toFixed(2)} °C` },
-                    34: { name: 'start dosing amo AT2', conv: (v) => `${(v / 10).toFixed(1)} L` }
-                  };
-                  for (let idx = 0; idx < rawWords.length; idx++) {
-                    const num = idx + 1;
-                    const val = rawWords[idx];
-                    const meta = IW_DESCRIPTIONS[num];
-                    if (iwShowAllRegisters || val !== 0 || meta) {
-                      iwRows.push({
-                        num,
-                        val,
-                        hex: `0x${val.toString(16).toUpperCase().padStart(4, '0')}`,
-                        name: meta?.name || `Info Word Channel ${num}`,
-                        converted: meta?.conv ? meta.conv(val) : String(val),
-                        isNonZero: val !== 0
-                      });
-                    }
-                  }
-                }
-
-                // Filter search
-                if (iwSearchFilter.trim()) {
-                  const s = iwSearchFilter.toLowerCase().trim();
-                  iwRows = iwRows.filter(r => 
-                    `iw ${r.num}`.includes(s) || 
-                    String(r.name).toLowerCase().includes(s) || 
-                    String(r.converted).toLowerCase().includes(s) || 
-                    String(r.hex).toLowerCase().includes(s)
-                  );
-                }
-
-                // SET rows
-                let setRows = setObj.registers || [];
-                if (iwSearchFilter.trim()) {
-                  const s = iwSearchFilter.toLowerCase().trim();
-                  setRows = setRows.filter(r => 
-                    `set ${r.address}`.includes(s) || 
-                    String(r.name).toLowerCase().includes(s) || 
-                    String(r.name_local || '').toLowerCase().includes(s)
-                  );
-                }
-
-                // ACT rows
-                let actRows = actObj.registers || [];
-                if (iwSearchFilter.trim()) {
-                  const s = iwSearchFilter.toLowerCase().trim();
-                  actRows = actRows.filter(r => 
-                    `act ${r.address}`.includes(s) || 
-                    String(r.hex).toLowerCase().includes(s)
-                  );
-                }
-
-                // BATCH counters
-                const batchCounters = batchObj.counters || [];
-
-                return (
-                  <>
-                    {/* Top KPI Cards (Multi-Object Overview) */}
-                    <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
-                      {/* Suhu Bejana PV vs SV */}
-                      <div className="p-3.5 rounded-lg bg-emerald-50/50 dark:bg-meta-4 border border-emerald-200 dark:border-strokedark shadow-2xs">
-                        <div className="text-[11px] font-bold text-gray-500 uppercase flex items-center justify-between">
-                          <span>Suhu Bejana (PV / SV)</span>
-                          <Flame className="h-4 w-4 text-rose-500" />
-                        </div>
-                        <div className="flex items-baseline gap-2 mt-1">
-                          <span className="text-2xl font-black font-mono text-emerald-600 dark:text-emerald-400">
-                            {tempPv !== null ? `${tempPv} °C` : '-'}
-                          </span>
-                          {tempSv !== null && (
-                            <span className="text-xs font-mono font-bold text-gray-500 bg-gray-200 dark:bg-boxdark px-1.5 py-0.5 rounded">
-                              Target: {tempSv} °C
-                            </span>
-                          )}
-                        </div>
-                        <div className="text-[10px] text-gray-400 font-mono mt-1">
-                          {gradSv ? `Gradien: ${gradSv} °C/min | ` : ''}
-                          {holdSv ? `Tahan: ${holdSv} min` : 'Objek 1025 IW 1 & Objek 6'}
-                        </div>
-                      </div>
-
-                      {/* Pompa Sirkulasi PV vs SV */}
-                      <div className="p-3.5 rounded-lg bg-white dark:bg-meta-4 border border-stroke dark:border-strokedark shadow-2xs">
-                        <div className="text-[11px] font-bold text-gray-500 uppercase flex items-center justify-between">
-                          <span>Pompa Sirkulasi (PV / SV)</span>
-                          <Gauge className="h-4 w-4 text-primary" />
-                        </div>
-                        <div className="flex items-baseline gap-2 mt-1">
-                          <span className="text-2xl font-black font-mono text-primary">
-                            {pumpPv !== null ? `${pumpPv} %` : '-'}
-                          </span>
-                          {pumpSv !== null && (
-                            <span className="text-xs font-mono font-bold text-gray-500 bg-gray-200 dark:bg-boxdark px-1.5 py-0.5 rounded">
-                              Target: {pumpSv} %
-                            </span>
-                          )}
-                        </div>
-                        <div className="text-[10px] text-gray-400 font-mono mt-1">
-                          Kecepatan Sirkulasi Main Kier (IW 21 & SET)
-                        </div>
-                      </div>
-
-                      {/* Level & Pengisian Bejana */}
-                      <div className="p-3.5 rounded-lg bg-white dark:bg-meta-4 border border-stroke dark:border-strokedark shadow-2xs">
-                        <div className="text-[11px] font-bold text-gray-500 uppercase flex items-center justify-between">
-                          <span>Level & Meter Air</span>
-                          <Clock className="h-4 w-4 text-meta-5" />
-                        </div>
-                        <div className="flex items-baseline gap-2 mt-1">
-                          <span className="text-2xl font-black font-mono text-black dark:text-white">
-                            {levelPv !== null ? `${levelPv} %` : '-'}
-                          </span>
-                          {fillSv !== null && (
-                            <span className="text-xs font-mono font-bold text-gray-500 bg-gray-200 dark:bg-boxdark px-1.5 py-0.5 rounded">
-                              Isi: {fillSv} L
-                            </span>
-                          )}
-                        </div>
-                        <div className="text-[10px] text-gray-400 font-mono mt-1">
-                          {waterMeter !== null ? `Total Meter: ${waterMeter} L` : 'Level Mesin (IW 12 & IW 13)'}
-                        </div>
-                      </div>
-
-                      {/* Material Flow / Winch */}
-                      <div className="p-3.5 rounded-lg bg-white dark:bg-meta-4 border border-stroke dark:border-strokedark shadow-2xs">
-                        <div className="text-[11px] font-bold text-gray-500 uppercase flex items-center justify-between">
-                          <span>Material Flow / Winch</span>
-                          <Activity className="h-4 w-4 text-emerald-500" />
-                        </div>
-                        <div className="text-2xl font-black font-mono text-emerald-600 dark:text-emerald-400 mt-1">
-                          {reelPv !== null ? `${reelPv} m/min` : '-'}
-                        </div>
-                        <div className="text-[10px] text-gray-400 font-mono mt-1">
-                          Kecepatan Putaran Kain (IW 22)
-                        </div>
-                      </div>
-                    </div>
-
-                    {/* Navigation Tabs Multi-Object */}
-                    <div className="border-b border-stroke dark:border-strokedark flex items-center justify-between pt-1">
-                      <div className="flex items-center gap-1 overflow-x-auto">
-                        <button
-                          onClick={() => setIwActiveTab('1025_iw')}
-                          className={`px-3.5 py-2 text-xs font-bold rounded-t-lg transition-all flex items-center gap-1.5 border-b-2 cursor-pointer ${
-                            iwActiveTab === '1025_iw'
-                              ? 'border-emerald-500 text-emerald-600 dark:text-emerald-400 bg-emerald-50/50 dark:bg-meta-4'
-                              : 'border-transparent text-gray-500 hover:text-black dark:hover:text-white'
-                          }`}
-                        >
-                          <Activity className="h-3.5 w-3.5" />
-                          <span>Objek 1025: IW (Sensor PV)</span>
-                          <span className="px-1.5 py-0.2 rounded-full text-[10px] font-mono bg-emerald-500/15 text-emerald-600 dark:text-emerald-400">
-                            {iwRows.length}
-                          </span>
-                        </button>
-
-                        <button
-                          onClick={() => setIwActiveTab('1009_set')}
-                          className={`px-3.5 py-2 text-xs font-bold rounded-t-lg transition-all flex items-center gap-1.5 border-b-2 cursor-pointer ${
-                            iwActiveTab === '1009_set'
-                              ? 'border-primary text-primary bg-primary/10'
-                              : 'border-transparent text-gray-500 hover:text-black dark:hover:text-white'
-                          }`}
-                        >
-                          <Sliders className="h-3.5 w-3.5" />
-                          <span>Objek 1009: SET (Target / SOLL)</span>
-                          <span className="px-1.5 py-0.2 rounded-full text-[10px] font-mono bg-primary/15 text-primary">
-                            {setRows.length}
-                          </span>
-                        </button>
-
-                        <button
-                          onClick={() => setIwActiveTab('1010_act')}
-                          className={`px-3.5 py-2 text-xs font-bold rounded-t-lg transition-all flex items-center gap-1.5 border-b-2 cursor-pointer ${
-                            iwActiveTab === '1010_act'
-                              ? 'border-meta-5 text-meta-5 bg-meta-5/10'
-                              : 'border-transparent text-gray-500 hover:text-black dark:hover:text-white'
-                          }`}
-                        >
-                          <Gauge className="h-3.5 w-3.5" />
-                          <span>Objek 1010: ACT (Feedback Loop)</span>
-                          <span className="px-1.5 py-0.2 rounded-full text-[10px] font-mono bg-meta-5/15 text-meta-5">
-                            {actRows.length}
-                          </span>
-                        </button>
-
-                        <button
-                          onClick={() => setIwActiveTab('6_func')}
-                          className={`px-3.5 py-2 text-xs font-bold rounded-t-lg transition-all flex items-center gap-1.5 border-b-2 cursor-pointer ${
-                            iwActiveTab === '6_func'
-                              ? 'border-rose-500 text-rose-500 bg-rose-500/10'
-                              : 'border-transparent text-gray-500 hover:text-black dark:hover:text-white'
-                          }`}
-                        >
-                          <Layers className="h-3.5 w-3.5" />
-                          <span>Objek 6: Resep Aktif (Function)</span>
-                          <span className="px-1.5 py-0.2 rounded-full text-[10px] font-mono bg-rose-500/15 text-rose-500">
-                            {Object.keys(funcObj.functions || {}).length}
-                          </span>
-                        </button>
-
-                        <button
-                          onClick={() => setIwActiveTab('1035_batch')}
-                          className={`px-3.5 py-2 text-xs font-bold rounded-t-lg transition-all flex items-center gap-1.5 border-b-2 cursor-pointer ${
-                            iwActiveTab === '1035_batch'
-                              ? 'border-amber-500 text-amber-500 bg-amber-500/10'
-                              : 'border-transparent text-gray-500 hover:text-black dark:hover:text-white'
-                          }`}
-                        >
-                          <Database className="h-3.5 w-3.5" />
-                          <span>Objek 1035: Konsumsi Batch</span>
-                          <span className="px-1.5 py-0.2 rounded-full text-[10px] font-mono bg-amber-500/15 text-amber-500">
-                            {batchCounters.length}
-                          </span>
-                        </button>
-                      </div>
-
-                      {/* Filter Search */}
-                      <div className="flex items-center gap-2 pb-1">
-                        <div className="relative">
-                          <Search className="h-3.5 w-3.5 absolute left-2.5 top-1/2 -translate-y-1/2 text-gray-400" />
-                          <input
-                            type="text"
-                            placeholder="Cari parameter / sinyal..."
-                            value={iwSearchFilter}
-                            onChange={(e) => setIwSearchFilter(e.target.value)}
-                            className="pl-8 pr-2.5 py-1 text-xs rounded border border-stroke dark:border-strokedark bg-white dark:bg-boxdark text-black dark:text-white w-48 focus:outline-none focus:border-primary"
-                          />
-                        </div>
-                        {iwActiveTab === '1025_iw' && (
-                          <button
-                            onClick={() => setIwShowAllRegisters(!iwShowAllRegisters)}
-                            className={`px-2.5 py-1 text-[11px] font-bold rounded border transition-colors cursor-pointer ${
-                              iwShowAllRegisters
-                                ? 'bg-primary text-white border-primary'
-                                : 'bg-gray-100 dark:bg-meta-4 text-gray-600 dark:text-gray-300 border-stroke dark:border-strokedark hover:bg-gray-200'
-                            }`}
-                            title="Beralih antara menampilkan semua register terkonfigurasi atau seluruh register (1..200)"
-                          >
-                            {iwShowAllRegisters ? 'Tampil: Semua (1..200)' : 'Tampil: Terkonfigurasi'}
-                          </button>
-                        )}
-                      </div>
-                    </div>
-
-                    {/* ======================================================= */}
-                    {/* TAB 1: OBJEK 1025 - INFO WORDS (SENSOR PROCESS VALUES) */}
-                    {/* ======================================================= */}
-                    {iwActiveTab === '1025_iw' && (
-                      <div className="border border-stroke dark:border-strokedark rounded-lg overflow-hidden">
-                        <div className="bg-gray-50 dark:bg-meta-4 px-4 py-2 border-b border-stroke dark:border-strokedark flex items-center justify-between">
-                          <span className="text-xs font-bold text-black dark:text-white">
-                            Daftar Register IW Telemetri Sensor Proses ({iwRows.length} Register Ditampilkan, {currentIw?.word_count || 80} Word Dibaca):
-                          </span>
-                          <span className="text-[10px] font-mono text-emerald-600 dark:text-emerald-400 font-bold">
-                            Protokol SC737 Svc 11 / Objek 1025
-                          </span>
-                        </div>
-
-                        <table className="w-full text-xs text-left">
-                          <thead className="bg-gray-100 dark:bg-boxdark text-gray-500 uppercase font-mono text-[10px] border-b border-stroke dark:border-strokedark">
-                            <tr>
-                              <th className="py-2 px-3 w-24">Register</th>
-                              <th className="py-2 px-3">Nama Sinyal / Parameter PLC</th>
-                              <th className="py-2 px-3 w-28 text-right">Nilai Mentah</th>
-                              <th className="py-2 px-3 w-24 text-right">Hex</th>
-                              <th className="py-2 px-3 w-36 text-right">Nilai Terkonversi</th>
-                            </tr>
-                          </thead>
-                          <tbody className="divide-y divide-stroke dark:divide-strokedark font-mono">
-                            {iwRows.length === 0 ? (
-                              <tr>
-                                <td colSpan={5} className="py-6 text-center text-gray-400 italic">
-                                  {iwLoading ? 'Sedang membaca data register IW...' : 'Tidak ada register IW yang cocok dengan filter'}
-                                </td>
-                              </tr>
-                            ) : (
-                              iwRows.map((r, i) => (
-                                <tr key={r.num} className={i % 2 === 0 ? 'bg-white dark:bg-boxdark' : 'bg-gray-50/50 dark:bg-meta-4/20'}>
-                                  <td className="py-2 px-3 font-bold text-primary">IW {r.num}</td>
-                                  <td className="py-2 px-3 font-sans text-black dark:text-white font-medium">{r.name}</td>
-                                  <td className="py-2 px-3 text-right font-bold text-black dark:text-white">{r.val}</td>
-                                  <td className="py-2 px-3 text-right text-gray-400 text-[11px]">{r.hex}</td>
-                                  <td className={`py-2 px-3 text-right font-bold ${r.isNonZero ? 'text-emerald-600 dark:text-emerald-400' : 'text-gray-400'}`}>
-                                    {r.converted}
-                                  </td>
-                                </tr>
-                              ))
-                            )}
-                          </tbody>
-                        </table>
-                      </div>
-                    )}
-
-                    {/* ======================================================= */}
-                    {/* TAB 2: OBJEK 1009 - SET (TARGET SETPOINTS / SOLL)       */}
-                    {/* ======================================================= */}
-                    {iwActiveTab === '1009_set' && (
-                      <div className="border border-stroke dark:border-strokedark rounded-lg overflow-hidden">
-                        <div className="bg-gray-50 dark:bg-meta-4 px-4 py-2 border-b border-stroke dark:border-strokedark flex items-center justify-between">
-                          <span className="text-xs font-bold text-black dark:text-white">
-                            Parameter Target / Setpoint Resep Kontroler ({setRows.length} Parameter):
-                          </span>
-                          <span className="text-[10px] font-mono text-primary font-bold">
-                            Protokol SC737 Svc 11 / Objek 1009 (SET)
-                          </span>
-                        </div>
-
-                        <table className="w-full text-xs text-left">
-                          <thead className="bg-gray-100 dark:bg-boxdark text-gray-500 uppercase font-mono text-[10px] border-b border-stroke dark:border-strokedark">
-                            <tr>
-                              <th className="py-2 px-3 w-28">Alamat SET</th>
-                              <th className="py-2 px-3">Nama Parameter PLC</th>
-                              <th className="py-2 px-3">Deskripsi / Lokal</th>
-                              <th className="py-2 px-3 w-28 text-right">Nilai Mentah</th>
-                              <th className="py-2 px-3 w-24 text-right">Hex</th>
-                              <th className="py-2 px-3 w-36 text-right">Nilai Target (SV)</th>
-                            </tr>
-                          </thead>
-                          <tbody className="divide-y divide-stroke dark:divide-strokedark font-mono">
-                            {setRows.length === 0 ? (
-                              <tr>
-                                <td colSpan={6} className="py-6 text-center text-gray-400 italic">
-                                  {iwLoading ? 'Sedang membaca parameter setpoint...' : 'Belum ada parameter SET yang terbaca'}
-                                </td>
-                              </tr>
-                            ) : (
-                              setRows.map((r, i) => (
-                                <tr key={r.address} className={i % 2 === 0 ? 'bg-white dark:bg-boxdark' : 'bg-gray-50/50 dark:bg-meta-4/20'}>
-                                  <td className="py-2 px-3 font-bold text-primary">SET {r.address}</td>
-                                  <td className="py-2 px-3 font-sans text-black dark:text-white font-medium">{r.name}</td>
-                                  <td className="py-2 px-3 font-sans text-gray-500 text-[11px]">{r.name_local || '-'}</td>
-                                  <td className="py-2 px-3 text-right font-bold text-black dark:text-white">{r.raw}</td>
-                                  <td className="py-2 px-3 text-right text-gray-400 text-[11px]">{r.hex}</td>
-                                  <td className="py-2 px-3 text-right font-bold text-primary">
-                                    {r.formatted || `${r.calibrated_value} ${r.unit || ''}`.trim()}
-                                  </td>
-                                </tr>
-                              ))
-                            )}
-                          </tbody>
-                        </table>
-                      </div>
-                    )}
-
-                    {/* ======================================================= */}
-                    {/* TAB 3: OBJEK 1010 - ACT (LOOP FEEDBACK / IST)          */}
-                    {/* ======================================================= */}
-                    {iwActiveTab === '1010_act' && (
-                      <div className="border border-stroke dark:border-strokedark rounded-lg overflow-hidden">
-                        <div className="bg-gray-50 dark:bg-meta-4 px-4 py-2 border-b border-stroke dark:border-strokedark flex items-center justify-between">
-                          <span className="text-xs font-bold text-black dark:text-white">
-                            Feedback Loop Aktual Kontroler ({actRows.length} Register Aktif):
-                          </span>
-                          <span className="text-[10px] font-mono text-meta-5 font-bold">
-                            Protokol SC737 Svc 11 / Objek 1010 (ACT)
-                          </span>
-                        </div>
-
-                        <table className="w-full text-xs text-left">
-                          <thead className="bg-gray-100 dark:bg-boxdark text-gray-500 uppercase font-mono text-[10px] border-b border-stroke dark:border-strokedark">
-                            <tr>
-                              <th className="py-2 px-3 w-28">Alamat ACT</th>
-                              <th className="py-2 px-3">Nama Sinyal</th>
-                              <th className="py-2 px-3 w-32 text-right">Nilai Mentah</th>
-                              <th className="py-2 px-3 w-28 text-right">Hex</th>
-                              <th className="py-2 px-3 w-28 text-right">Peran</th>
-                            </tr>
-                          </thead>
-                          <tbody className="divide-y divide-stroke dark:divide-strokedark font-mono">
-                            {actRows.length === 0 ? (
-                              <tr>
-                                <td colSpan={5} className="py-6 text-center text-gray-400 italic">
-                                  {iwLoading ? 'Sedang membaca feedback loop ACT...' : 'Belum ada register ACT terbaca'}
-                                </td>
-                              </tr>
-                            ) : (
-                              actRows.map((r, i) => (
-                                <tr key={r.address} className={i % 2 === 0 ? 'bg-white dark:bg-boxdark' : 'bg-gray-50/50 dark:bg-meta-4/20'}>
-                                  <td className="py-2 px-3 font-bold text-meta-5">ACT {r.address}</td>
-                                  <td className="py-2 px-3 font-sans text-black dark:text-white font-medium">{r.name}</td>
-                                  <td className="py-2 px-3 text-right font-bold text-black dark:text-white">{r.raw}</td>
-                                  <td className="py-2 px-3 text-right text-gray-400 text-[11px]">{r.hex}</td>
-                                  <td className="py-2 px-3 text-right text-gray-500 text-[11px] font-bold">{r.role || 'PV'}</td>
-                                </tr>
-                              ))
-                            )}
-                          </tbody>
-                        </table>
-                      </div>
-                    )}
-
-                    {/* ======================================================= */}
-                    {/* TAB 4: OBJEK 6 - RESEP LANGKAH AKTIF (FUNCTION 141/713) */}
-                    {/* ======================================================= */}
-                    {iwActiveTab === '6_func' && (
-                      <div className="space-y-3">
-                        <div className="bg-gray-50 dark:bg-meta-4 px-4 py-2 border border-stroke dark:border-strokedark rounded-lg flex items-center justify-between">
-                          <span className="text-xs font-bold text-black dark:text-white">
-                            Resep Langkah Aktif yang Dieksekusi CPU ({Object.keys(funcObj.functions || {}).length} Fungsi):
-                          </span>
-                          <span className="text-[10px] font-mono text-rose-500 font-bold">
-                            Protokol SC737 Svc 1 / Objek 6 (Active Functions)
-                          </span>
-                        </div>
-
-                        {Object.keys(funcObj.functions || {}).length === 0 ? (
-                          <div className="p-8 text-center text-gray-400 italic bg-gray-50/50 dark:bg-meta-4/20 rounded-lg border border-dashed border-stroke dark:border-strokedark">
-                            {iwLoading ? 'Sedang membaca fungsi langkah aktif...' : 'Tidak ada fungsi resep aktif yang sedang berjalan di kontroler'}
-                          </div>
-                        ) : (
-                          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                            {Object.entries(funcObj.functions).map(([key, f]) => (
-                              <div key={key} className="border border-stroke dark:border-strokedark rounded-lg p-4 bg-white dark:bg-boxdark space-y-3">
-                                <div className="flex items-center justify-between border-b border-stroke dark:border-strokedark pb-2">
-                                  <div className="flex items-center gap-2">
-                                    <span className="px-2 py-0.5 rounded text-xs font-bold bg-rose-500/15 text-rose-500 font-mono">
-                                      Fungsi {f.function_id}
-                                    </span>
-                                    <span className="text-xs font-bold text-black dark:text-white">
-                                      {f.function_name}
-                                    </span>
-                                  </div>
-                                  <span className="text-[10px] font-mono text-gray-400">
-                                    Langkah: Baris #{f.line}
-                                  </span>
-                                </div>
-
-                                <div className="grid grid-cols-2 gap-2 text-xs">
-                                  {(f.parameters || []).map((p) => (
-                                    <div key={p.param_no} className="p-2 rounded bg-gray-50 dark:bg-meta-4/40 border border-stroke dark:border-strokedark">
-                                      <div className="text-[10px] text-gray-400 truncate">
-                                        P{p.param_no}: {p.name}
-                                      </div>
-                                      <div className="text-base font-bold font-mono text-black dark:text-white mt-0.5">
-                                        {p.value} <span className="text-xs font-normal text-gray-500">{p.unit}</span>
-                                      </div>
-                                    </div>
-                                  ))}
-                                </div>
-                              </div>
-                            ))}
-                          </div>
-                        )}
-                      </div>
-                    )}
-
-                    {/* ======================================================= */}
-                    {/* TAB 5: OBJEK 1035 - KONSUMSI BATCH (DWORD 32-BIT)       */}
-                    {/* ======================================================= */}
-                    {iwActiveTab === '1035_batch' && (
-                      <div className="space-y-3">
-                        <div className="bg-gray-50 dark:bg-meta-4 px-4 py-2 border border-stroke dark:border-strokedark rounded-lg flex items-center justify-between">
-                          <span className="text-xs font-bold text-black dark:text-white">
-                            Akumulasi Konsumsi Sumber Daya Batch (DWORD 32-bit):
-                          </span>
-                          <span className="text-[10px] font-mono text-amber-500 font-bold">
-                            Protokol SC737 Svc 11 / Objek 1035 (BATCH)
-                          </span>
-                        </div>
-
-                        {batchCounters.length === 0 ? (
-                          <div className="p-8 text-center text-gray-400 italic bg-gray-50/50 dark:bg-meta-4/20 rounded-lg border border-dashed border-stroke dark:border-strokedark">
-                            {iwLoading ? 'Sedang membaca akumulasi konsumsi batch...' : 'Tidak ada counter konsumsi yang tersedia'}
-                          </div>
-                        ) : (
-                          <div className="grid grid-cols-2 sm:grid-cols-3 gap-3">
-                            {batchCounters.map((c) => (
-                              <div key={c.index} className="p-3.5 rounded-lg border border-stroke dark:border-strokedark bg-white dark:bg-boxdark shadow-2xs">
-                                <div className="text-[11px] font-bold text-gray-500 uppercase flex items-center justify-between">
-                                  <span>{c.name}</span>
-                                  <Database className="h-4 w-4 text-amber-500" />
-                                </div>
-                                <div className="text-xl font-black font-mono text-black dark:text-white mt-1">
-                                  {c.formatted}
-                                </div>
-                                <div className="text-[10px] text-gray-400 font-mono mt-0.5">
-                                  Counter #{c.index} (Nilai Mentah: {c.value})
-                                </div>
-                              </div>
-                            ))}
-                          </div>
-                        )}
-                      </div>
-                    )}
-                  </>
-                );
-              })()}
-            </div>
-
-            {/* Footer */}
-            <div className="bg-gray-100 dark:bg-meta-4 px-5 py-3 border-t border-stroke dark:border-strokedark flex items-center justify-between shrink-0">
-              <span className="text-xs text-gray-500 font-mono">
-                Port: 50000 | Protokol: SETEX SC737 | Format: Little-Endian | Dukungan Objek: 1025 (IW), 1009 (SET), 1010 (ACT), 1035 (BATCH), 6 (FUNC)
-              </span>
-              <button
-                onClick={() => setShowIwModal(false)}
                 className="px-4 py-1.5 text-xs font-bold rounded bg-gray-600 hover:bg-gray-700 text-white transition-all cursor-pointer"
               >
                 Tutup

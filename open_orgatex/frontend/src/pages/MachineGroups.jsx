@@ -2,7 +2,6 @@ import React, { useState, useEffect, useCallback, useMemo } from 'react';
 import {
   Layers,
   Plus,
-  Edit3,
   Trash2,
   RefreshCw,
   Search,
@@ -197,7 +196,8 @@ export default function MachineGroups() {
         {filteredGroups.map((grp) => (
           <div
             key={grp.id}
-            className="bg-white dark:bg-boxdark rounded-xl border border-stroke dark:border-strokedark p-4 shadow-xs flex flex-col justify-between space-y-3"
+            onClick={() => openEditModal(grp)}
+            className="group cursor-pointer bg-white dark:bg-boxdark rounded-xl border border-stroke dark:border-strokedark p-4 shadow-xs flex flex-col justify-between space-y-3 transition duration-150 hover:border-primary/40 hover:shadow-md has-[h3_button:focus-visible]:border-primary has-[h3_button:focus-visible]:ring-2 has-[h3_button:focus-visible]:ring-primary/30"
           >
             <div className="space-y-2.5">
               <div className="flex items-start justify-between gap-2">
@@ -206,22 +206,23 @@ export default function MachineGroups() {
                     className="h-3.5 w-3.5 rounded-full shrink-0"
                     style={{ backgroundColor: grp.color || '#3C50E0' }}
                   />
-                  <h3 className="text-sm font-bold text-black dark:text-white truncate">{grp.name}</h3>
+                  <h3 className="text-sm font-bold text-black dark:text-white truncate">
+                    {/* Klik naik ke kartu; tombol ini agar kartu juga bisa dibuka lewat keyboard. */}
+                    <button type="button" title="Buka grup & anggota mesin" className="max-w-full truncate text-left outline-none focus-visible:outline-none">
+                      {grp.name}
+                    </button>
+                  </h3>
                 </div>
                 <div className="flex items-center gap-1 shrink-0">
                   <button
                     type="button"
-                    onClick={() => openEditModal(grp)}
-                    className="p-1.5 rounded text-gray-500 hover:text-primary hover:bg-gray-100 dark:hover:bg-meta-4 transition"
-                    title="Edit Grup & Anggota Mesin"
-                  >
-                    <Edit3 className="h-3.5 w-3.5" />
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => handleDelete(grp)}
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      handleDelete(grp);
+                    }}
                     className="p-1.5 rounded text-gray-500 hover:text-rose-600 hover:bg-rose-50 dark:hover:bg-rose-950/40 transition"
                     title="Hapus Grup"
+                    aria-label={`Hapus grup ${grp.name}`}
                   >
                     <Trash2 className="h-3.5 w-3.5" />
                   </button>

@@ -493,9 +493,13 @@ class SetexFolderReader:
             step_no = 1
             function_code = 0
 
-            # Program number at 0x15C (SETEX 797CE / 777)
-            if size >= 0x15E:
-                p_val = struct.unpack_from("<H", data, 0x15C)[0]
+            # Program number:
+            # - SETEX 797CE (size 10188): offset 0x15C
+            # - SECOM 777   (size 10104): offset 0x15A (0x15C adalah nomor step). Diverifikasi 23-11-2026
+            #   pada 5 controller: nilainya sama dengan nama file M_xxxx.PRG di folder batch.
+            prog_offset = 0x15C if size == 10188 else 0x15A
+            if size >= prog_offset + 2:
+                p_val = struct.unpack_from("<H", data, prog_offset)[0]
                 if 1 <= p_val <= 9999:
                     prog_no = p_val
                     if not program_code:

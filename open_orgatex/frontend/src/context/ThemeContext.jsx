@@ -13,9 +13,6 @@ export function ThemeProvider({ children }) {
     try {
       const saved = localStorage.getItem(THEME_STORAGE_KEY) || localStorage.getItem("color-theme");
       if (saved === "dark" || saved === "light") return saved;
-      if (typeof window !== "undefined" && window.matchMedia && window.matchMedia("(prefers-color-scheme: dark)").matches) {
-        return "dark";
-      }
       return "light";
     } catch {
       return "light";
@@ -28,7 +25,7 @@ export function ThemeProvider({ children }) {
     root.style.colorScheme = t;
     const themeMeta = document.querySelector('meta[name="theme-color"]');
     if (themeMeta) {
-      themeMeta.setAttribute("content", t === "dark" ? "#0b1420" : "#ffffff");
+      themeMeta.setAttribute("content", t === "dark" ? "#111113" : "#f5f5f7");
     }
     if (t === "dark") {
       root.classList.add("dark");

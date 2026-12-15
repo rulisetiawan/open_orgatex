@@ -63,15 +63,15 @@ const FtpManager = () => {
   const [loadingLocal, setLoadingLocal] = useState(false);
   const [selectedLocalEntry, setSelectedLocalEntry] = useState(null);
   const [availableLocations, setAvailableLocations] = useState([
-    { name: '📂 Proyek DA-TEX (Root)', path: '/app/sc777ce_root' },
-    { name: '📂 Programs (PRG Resep)', path: '/app/sc777ce_root/Programs' },
-    { name: '📂 OrgaTex_Share', path: '/app/sc777ce_root/OrgaTex_Share' },
-    { name: '📂 STATUS Telemetri', path: '/app/sc777ce_root/STATUS' },
-    { name: '📂 plain_export', path: '/app/sc777ce_root/plain_export' },
-    { name: '💻 Drive C:\\ (Seluruh Host PC)', path: '/host_c' },
-    { name: '💻 Drive D:\\ (Host Drive)', path: '/host_d' },
-    { name: '📁 Folder Aplikasi (/app)', path: '/app' },
-    { name: '📁 Root Sistem (/)', path: '/' },
+    { name: 'Proyek DA-TEX (Root)', path: '/app/sc777ce_root' },
+    { name: 'Programs (PRG Resep)', path: '/app/sc777ce_root/Programs' },
+    { name: 'OrgaTex_Share', path: '/app/sc777ce_root/OrgaTex_Share' },
+    { name: 'STATUS Telemetri', path: '/app/sc777ce_root/STATUS' },
+    { name: 'plain_export', path: '/app/sc777ce_root/plain_export' },
+    { name: 'Drive C:\\ (Seluruh Host PC)', path: '/host_c' },
+    { name: 'Drive D:\\ (Host Drive)', path: '/host_d' },
+    { name: 'Folder Aplikasi (/app)', path: '/app' },
+    { name: 'Root Sistem (/)', path: '/' },
   ]);
 
   // Remote FTP Explorer State
@@ -108,19 +108,19 @@ const FtpManager = () => {
   // Quick Presets for Remote SETEX Controller (777 & 797)
   const remotePresets = [
     // SECOM 777
-    { name: '🌐 SC777CE Root', path: '/Storage/sc777ce' },
-    { name: '📂 SC777CE Programs (PRG)', path: '/Storage/sc777ce/Programs' },
-    { name: '📂 SC777CE Config', path: '/Storage/sc777ce/Config' },
-    { name: '📂 SC777CE BATCH', path: '/Storage/sc777ce/BATCH' },
-    { name: '📂 SC777CE STATUS', path: '/Storage/sc777ce/STATUS' },
+    { name: 'SC777CE Root', path: '/Storage/sc777ce' },
+    { name: 'SC777CE Programs (PRG)', path: '/Storage/sc777ce/Programs' },
+    { name: 'SC777CE Config', path: '/Storage/sc777ce/Config' },
+    { name: 'SC777CE BATCH', path: '/Storage/sc777ce/BATCH' },
+    { name: 'SC777CE STATUS', path: '/Storage/sc777ce/STATUS' },
     // SECOM 797
-    { name: '🌐 SC797CE Root', path: '/Flashdisk/SC797CE' },
-    { name: '📂 SC797CE Programs (PRG)', path: '/Flashdisk/SC797CE/Programs' },
-    { name: '📂 SC797CE Config', path: '/Flashdisk/SC797CE/Config' },
-    { name: '📂 SC797CE BATCH', path: '/Flashdisk/SC797CE/BATCH' },
-    { name: '📂 SC797CE STATUS', path: '/Flashdisk/SC797CE/STATUS' },
-    { name: '📁 Flashdisk/ Root', path: '/Flashdisk' },
-    { name: '📁 Root Disk (/)', path: '/' },
+    { name: 'SC797CE Root', path: '/Flashdisk/SC797CE' },
+    { name: 'SC797CE Programs (PRG)', path: '/Flashdisk/SC797CE/Programs' },
+    { name: 'SC797CE Config', path: '/Flashdisk/SC797CE/Config' },
+    { name: 'SC797CE BATCH', path: '/Flashdisk/SC797CE/BATCH' },
+    { name: 'SC797CE STATUS', path: '/Flashdisk/SC797CE/STATUS' },
+    { name: 'Flashdisk/ Root', path: '/Flashdisk' },
+    { name: 'Root Disk (/)', path: '/' },
   ];
 
   // Toast Helper (with clean timer ref to avoid race conditions)
@@ -635,7 +635,7 @@ const FtpManager = () => {
             ? 'bg-emerald-950/95 border-emerald-500 text-emerald-300'
             : toastMessage.type === 'error'
               ? 'bg-rose-950/95 border-rose-500 text-rose-300'
-              : 'bg-white/95 dark:bg-[#1c2434]/95 border-primary/70 text-black dark:text-gray-200'
+              : 'bg-white/95 dark:bg-[#1C1C1E]/95 border-primary/70 text-black dark:text-gray-200'
             }`}
         >
           {toastMessage.type === 'success' && <CheckCircle2 className="h-4 w-4 text-emerald-400" />}
@@ -670,7 +670,7 @@ const FtpManager = () => {
               browseRemoteDirectory(remotePath);
             }}
             disabled={loadingLocal || loadingRemote}
-            className="flex items-center gap-1.5 bg-gray-100 hover:bg-gray-200 dark:bg-meta-4 dark:hover:bg-[#2d3a4d] border border-stroke dark:border-gray-700 text-gray-700 dark:text-gray-300 text-xs px-3.5 py-2 rounded shadow-xs transition"
+            className="flex items-center gap-1.5 bg-gray-100 hover:bg-gray-200 dark:bg-meta-4 dark:hover:bg-[#3A3A3C] border border-stroke dark:border-gray-700 text-gray-700 dark:text-gray-300 text-xs px-3.5 py-2 rounded shadow-xs transition"
           >
             <RefreshCw className={`h-3.5 w-3.5 ${(loadingLocal || loadingRemote) ? 'animate-spin text-primary' : ''}`} />
             Muat Ulang Kedua Sisi
@@ -808,7 +808,7 @@ const FtpManager = () => {
               setMkdirTargetPane(activePane);
               setMkdirModalOpen(true);
             }}
-            className="flex items-center gap-1 bg-gray-100 hover:bg-gray-200 dark:bg-meta-4 dark:hover:bg-[#2d3a4d] border border-stroke dark:border-gray-700 text-gray-700 dark:text-gray-200 text-xs px-2.5 py-1.5 rounded shadow-xs transition"
+            className="flex items-center gap-1 bg-gray-100 hover:bg-gray-200 dark:bg-meta-4 dark:hover:bg-[#3A3A3C] border border-stroke dark:border-gray-700 text-gray-700 dark:text-gray-200 text-xs px-2.5 py-1.5 rounded shadow-xs transition"
             title={`Buat Folder Baru di Sisi ${activePane.toUpperCase()}`}
           >
             <FolderPlus className="h-3.5 w-3.5 text-amber-400" />
@@ -822,7 +822,7 @@ const FtpManager = () => {
               if (e) handleCopy(activePane, e);
             }}
             disabled={activePane === 'local' ? !selectedLocalEntry : !selectedRemoteEntry}
-            className="flex items-center gap-1 bg-gray-100 hover:bg-gray-200 disabled:opacity-40 disabled:hover:bg-gray-100 dark:bg-meta-4 dark:hover:bg-[#2d3a4d] border border-stroke dark:border-gray-700 text-gray-700 dark:text-gray-200 text-xs px-2.5 py-1.5 rounded shadow-xs transition"
+            className="flex items-center gap-1 bg-gray-100 hover:bg-gray-200 disabled:opacity-40 disabled:hover:bg-gray-100 dark:bg-meta-4 dark:hover:bg-[#3A3A3C] border border-stroke dark:border-gray-700 text-gray-700 dark:text-gray-200 text-xs px-2.5 py-1.5 rounded shadow-xs transition"
             title="Salin Item Terpilih (Ctrl+C)"
           >
             <Copy className="h-3.5 w-3.5 text-blue-400" />
@@ -836,7 +836,7 @@ const FtpManager = () => {
               if (e) handleCut(activePane, e);
             }}
             disabled={activePane === 'local' ? !selectedLocalEntry : !selectedRemoteEntry}
-            className="flex items-center gap-1 bg-gray-100 hover:bg-gray-200 disabled:opacity-40 disabled:hover:bg-gray-100 dark:bg-meta-4 dark:hover:bg-[#2d3a4d] border border-stroke dark:border-gray-700 text-gray-700 dark:text-gray-200 text-xs px-2.5 py-1.5 rounded shadow-xs transition"
+            className="flex items-center gap-1 bg-gray-100 hover:bg-gray-200 disabled:opacity-40 disabled:hover:bg-gray-100 dark:bg-meta-4 dark:hover:bg-[#3A3A3C] border border-stroke dark:border-gray-700 text-gray-700 dark:text-gray-200 text-xs px-2.5 py-1.5 rounded shadow-xs transition"
             title="Potong Item Terpilih (Ctrl+X)"
           >
             <Scissors className="h-3.5 w-3.5 text-purple-400" />
@@ -880,7 +880,7 @@ const FtpManager = () => {
           <span>Panel Aktif:</span>
           <span className={`px-2 py-0.5 rounded font-bold ${activePane === 'local' ? 'bg-amber-950/50 text-amber-300 border border-amber-600/50' : 'bg-primary/20 text-primary border border-primary/50'
             }`}>
-            {activePane === 'local' ? '💻 HOST LOKAL' : '🌐 REMOTE CONTROLLER'}
+            {activePane === 'local' ? 'HOST LOKAL' : 'REMOTE CONTROLLER'}
           </span>
         </div>
       </div>
@@ -1074,7 +1074,7 @@ const FtpManager = () => {
                                   e.stopPropagation();
                                   handleDirectUpload(entry);
                                 }}
-                                className="p-1 text-emerald-400 hover:bg-gray-100 dark:hover:bg-[#24303f] rounded transition"
+                                className="p-1 text-emerald-400 hover:bg-gray-100 dark:hover:bg-[#2A2A2D] rounded transition"
                                 title="Unggah berkas ini ke Remote Controller"
                               >
                                 <ArrowRight className="h-3.5 w-3.5" />
@@ -1085,7 +1085,7 @@ const FtpManager = () => {
                                   e.stopPropagation();
                                   browseLocalDirectory(entry.full_path);
                                 }}
-                                className="p-1 text-amber-400 hover:bg-gray-100 dark:hover:bg-[#24303f] rounded transition"
+                                className="p-1 text-amber-400 hover:bg-gray-100 dark:hover:bg-[#2A2A2D] rounded transition"
                                 title="Buka Folder"
                               >
                                 <CornerDownRight className="h-3.5 w-3.5" />
@@ -1096,7 +1096,7 @@ const FtpManager = () => {
                                 e.stopPropagation();
                                 handleCopy('local', entry);
                               }}
-                              className="p-1 text-gray-400 hover:text-blue-400 hover:bg-gray-100 dark:hover:bg-[#24303f] rounded transition"
+                              className="p-1 text-gray-400 hover:text-blue-400 hover:bg-gray-100 dark:hover:bg-[#2A2A2D] rounded transition"
                               title="Salin (Ctrl+C)"
                             >
                               <Copy className="h-3 w-3" />
@@ -1107,7 +1107,7 @@ const FtpManager = () => {
                                 setItemToDelete({ pane: 'local', entry });
                                 setDeleteModalOpen(true);
                               }}
-                              className="p-1 text-gray-400 hover:text-rose-400 hover:bg-gray-100 dark:hover:bg-[#24303f] rounded transition"
+                              className="p-1 text-gray-400 hover:text-rose-400 hover:bg-gray-100 dark:hover:bg-[#2A2A2D] rounded transition"
                               title="Hapus"
                             >
                               <Trash2 className="h-3 w-3" />
@@ -1282,7 +1282,7 @@ const FtpManager = () => {
                                     e.stopPropagation();
                                     handleDirectDownload(entry);
                                   }}
-                                  className="p-1 text-primary hover:bg-gray-100 dark:hover:bg-[#24303f] rounded transition"
+                                  className="p-1 text-primary hover:bg-gray-100 dark:hover:bg-[#2A2A2D] rounded transition"
                                   title="Unduh berkas ini ke Host Lokal"
                                 >
                                   <ArrowLeft className="h-3.5 w-3.5" />
@@ -1292,7 +1292,7 @@ const FtpManager = () => {
                                     e.stopPropagation();
                                     handleOpenFile('remote', entry);
                                   }}
-                                  className="p-1 text-gray-400 hover:text-cyan-400 hover:bg-gray-100 dark:hover:bg-[#24303f] rounded transition"
+                                  className="p-1 text-gray-400 hover:text-cyan-400 hover:bg-gray-100 dark:hover:bg-[#2A2A2D] rounded transition"
                                   title="Lihat Pratinjau"
                                 >
                                   <Eye className="h-3 w-3" />
@@ -1304,7 +1304,7 @@ const FtpManager = () => {
                                   e.stopPropagation();
                                   browseRemoteDirectory(entry.full_path);
                                 }}
-                                className="p-1 text-amber-400 hover:bg-gray-100 dark:hover:bg-[#24303f] rounded transition"
+                                className="p-1 text-amber-400 hover:bg-gray-100 dark:hover:bg-[#2A2A2D] rounded transition"
                                 title="Buka Folder"
                               >
                                 <CornerDownRight className="h-3.5 w-3.5" />
@@ -1315,7 +1315,7 @@ const FtpManager = () => {
                                 e.stopPropagation();
                                 handleCopy('remote', entry);
                               }}
-                              className="p-1 text-gray-400 hover:text-blue-400 hover:bg-gray-100 dark:hover:bg-[#24303f] rounded transition"
+                              className="p-1 text-gray-400 hover:text-blue-400 hover:bg-gray-100 dark:hover:bg-[#2A2A2D] rounded transition"
                               title="Salin (Ctrl+C)"
                             >
                               <Copy className="h-3 w-3" />
@@ -1326,7 +1326,7 @@ const FtpManager = () => {
                                 setItemToDelete({ pane: 'remote', entry });
                                 setDeleteModalOpen(true);
                               }}
-                              className="p-1 text-gray-400 hover:text-rose-400 hover:bg-gray-100 dark:hover:bg-[#24303f] rounded transition"
+                              className="p-1 text-gray-400 hover:text-rose-400 hover:bg-gray-100 dark:hover:bg-[#2A2A2D] rounded transition"
                               title="Hapus"
                             >
                               <Trash2 className="h-3 w-3" />
@@ -1391,16 +1391,16 @@ const FtpManager = () => {
               ) : (
                 <>
                   {previewData?.decoded_telemetry && (
-                    <div className="bg-cyan-50/50 dark:bg-[#24303f] border border-cyan-200 dark:border-cyan-500/40 rounded-lg p-4 space-y-3">
+                    <div className="bg-cyan-50/50 dark:bg-[#2A2A2D] border border-cyan-200 dark:border-cyan-500/40 rounded-lg p-4 space-y-3">
                       <span className="text-xs font-bold text-cyan-400 uppercase tracking-wide flex items-center gap-1.5">
                         <Activity className="h-4 w-4" /> Hasil Dekode Biner STATUS.ACT
                       </span>
                       <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 text-xs">
-                        <div className="bg-white dark:bg-[#1c2434] p-2.5 rounded border border-stroke dark:border-gray-700">
+                        <div className="bg-white dark:bg-[#1C1C1E] p-2.5 rounded border border-stroke dark:border-gray-700">
                           <span className="text-gray-400 text-[10px] block">BATCH AKTIF</span>
                           <span className="text-amber-400 font-bold font-mono">{previewData.decoded_telemetry.current_batch || '-'}</span>
                         </div>
-                        <div className="bg-white dark:bg-[#1c2434] p-2.5 rounded border border-stroke dark:border-gray-700">
+                        <div className="bg-white dark:bg-[#1C1C1E] p-2.5 rounded border border-stroke dark:border-gray-700">
                           <span className="text-gray-400 text-[10px] block">SUHU PV</span>
                           <span className="text-cyan-400 font-bold font-mono">{previewData.decoded_telemetry.temp_pv}°C</span>
                         </div>
@@ -1408,7 +1408,7 @@ const FtpManager = () => {
                     </div>
                   )}
 
-                  <pre className="bg-gray-50 dark:bg-[#24303f] p-4 rounded text-xs font-mono text-gray-800 dark:text-gray-200 overflow-x-auto max-h-96 whitespace-pre-wrap border border-stroke dark:border-gray-700">
+                  <pre className="bg-gray-50 dark:bg-[#2A2A2D] p-4 rounded text-xs font-mono text-gray-800 dark:text-gray-200 overflow-x-auto max-h-96 whitespace-pre-wrap border border-stroke dark:border-gray-700">
                     {previewData?.text || previewData?.hex_preview || 'Tidak ada konten teks.'}
                   </pre>
                 </>
@@ -1540,7 +1540,7 @@ const FtpManager = () => {
             <form onSubmit={handleCreateFolder} className="space-y-3">
               <div>
                 <label className="block text-gray-400 mb-1">Lokasi:</label>
-                <div className="bg-gray-50 dark:bg-[#24303f] text-gray-700 dark:text-gray-300 px-2.5 py-1.5 rounded font-mono truncate border border-stroke dark:border-gray-700">
+                <div className="bg-gray-50 dark:bg-[#2A2A2D] text-gray-700 dark:text-gray-300 px-2.5 py-1.5 rounded font-mono truncate border border-stroke dark:border-gray-700">
                   {mkdirTargetPane === 'local' ? localPath : remotePath}
                 </div>
               </div>

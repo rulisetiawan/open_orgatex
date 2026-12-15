@@ -1775,23 +1775,12 @@ def transfer_program_to_ftp(program_no: int, req: ProgramFTPTransferIn, db: Sess
         if m and m.ftp_port:
             port = m.ftp_port
 
+    # Jangan pernah menebak alamat: salah tebak berarti menulis ke mesin lain
     if not ip:
-        known_ips = {
-            "DA01": "192.168.1.95",
-            "DA1": "192.168.1.95",
-            "DA-01": "192.168.1.95",
-            "797": "192.168.1.95",
-            "797CE": "192.168.1.95",
-            "SC797": "192.168.1.95",
-            "SC797CE": "192.168.1.95",
-            "MESIN_797": "192.168.1.95",
-            "10B": "172.16.110.160",
-            "TD12": "172.16.110.101",
-            "A002": "172.16.110.102",
-            "A003": "172.16.110.103",
-            "1A": "172.16.110.104"
-        }
-        ip = known_ips.get(clean_code, "172.16.110.160")
+        raise HTTPException(
+            status_code=400,
+            detail=f"Mesin {clean_code} belum punya alamat IP di Konfigurasi Mesin. Program tidak dikirim."
+        )
 
     is_797 = (
         ip in ("192.168.1.95", "172.16.120.102", "172.16.120.103", "172.16.120.105", "172.16.120.108", "172.16.120.109", "172.16.120.154") or 

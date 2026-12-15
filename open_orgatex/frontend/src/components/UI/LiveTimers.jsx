@@ -42,11 +42,11 @@ export function computeLiveRemaining(startTimeStr, targetMin, nowMs = Date.now()
     const targetSec = Number(targetMin) * 60;
     if (elapsedSec > targetSec + 30) {
       const overMin = Math.floor((elapsedSec - targetSec) / 60);
-      return { isOvertime: true, text: `⚠️ Molor +${overMin} mnt` };
+      return { isOvertime: true, text: `Molor +${overMin} mnt` };
     }
     const remSec = targetSec - elapsedSec;
     const remMin = Math.max(0, Math.ceil(remSec / 60));
-    return { isOvertime: false, text: `⏱ Sisa ~${remMin} mnt` };
+    return { isOvertime: false, text: `Sisa ~${remMin} mnt` };
   } catch {
     return null;
   }

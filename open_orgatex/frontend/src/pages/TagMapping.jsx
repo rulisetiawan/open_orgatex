@@ -123,7 +123,7 @@ const TagMapping = () => {
   return (
     <div className="space-y-6">
       {/* HEADER SECTION */}
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 bg-white dark:bg-[#0c1520] p-5 rounded-xl border border-stroke dark:border-strokedark shadow-xs">
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 bg-white dark:bg-[#1C1C1E] p-5 rounded-xl border border-stroke dark:border-strokedark shadow-xs">
         <div>
           <div className="flex items-center gap-2 text-primary font-bold text-xs uppercase tracking-wider mb-1">
             <Tags className="h-4 w-4" />
@@ -150,7 +150,7 @@ const TagMapping = () => {
             >
               {machines.length > 0 ? (
                 machines.map(m => (
-                  <option key={m.machine_no} value={m.machine_no} className="bg-white dark:bg-[#0c1520]">
+                  <option key={m.machine_no} value={m.machine_no} className="bg-white dark:bg-[#1C1C1E]">
                     {m.machine_no} - {m.display_name} ({m.total_mapped_tags} tags)
                   </option>
                 ))
@@ -205,7 +205,7 @@ const TagMapping = () => {
 
       {/* STATS OVERVIEW CARDS */}
       <div className="grid grid-cols-2 sm:grid-cols-4 gap-4">
-        <div className="bg-white dark:bg-[#0c1520] p-4 rounded-xl border border-stroke dark:border-strokedark shadow-xs">
+        <div className="bg-white dark:bg-[#1C1C1E] p-4 rounded-xl border border-stroke dark:border-strokedark shadow-xs">
           <div className="flex items-center justify-between">
             <span className="text-[11px] font-bold text-body dark:text-bodydark uppercase tracking-wider">Total Register</span>
             <div className="p-2 rounded-lg bg-primary/10 text-primary">
@@ -216,7 +216,7 @@ const TagMapping = () => {
           <p className="text-[10px] text-body dark:text-bodydark mt-0.5">Terkalibrasi dari TYPECONF</p>
         </div>
 
-        <div className="bg-white dark:bg-[#0c1520] p-4 rounded-xl border border-stroke dark:border-strokedark shadow-xs">
+        <div className="bg-white dark:bg-[#1C1C1E] p-4 rounded-xl border border-stroke dark:border-strokedark shadow-xs">
           <div className="flex items-center justify-between">
             <span className="text-[11px] font-bold text-success uppercase tracking-wider">Actual Values (PV)</span>
             <div className="p-2 rounded-lg bg-success/10 text-success">
@@ -227,7 +227,7 @@ const TagMapping = () => {
           <p className="text-[10px] text-body dark:text-bodydark mt-0.5">Suhu, Level, Speed, Pressure</p>
         </div>
 
-        <div className="bg-white dark:bg-[#0c1520] p-4 rounded-xl border border-stroke dark:border-strokedark shadow-xs">
+        <div className="bg-white dark:bg-[#1C1C1E] p-4 rounded-xl border border-stroke dark:border-strokedark shadow-xs">
           <div className="flex items-center justify-between">
             <span className="text-[11px] font-bold text-primary uppercase tracking-wider">Setpoints (SV)</span>
             <div className="p-2 rounded-lg bg-primary/10 text-primary">
@@ -238,7 +238,7 @@ const TagMapping = () => {
           <p className="text-[10px] text-body dark:text-bodydark mt-0.5">Target Operasi Otomatis</p>
         </div>
 
-        <div className="bg-white dark:bg-[#0c1520] p-4 rounded-xl border border-stroke dark:border-strokedark shadow-xs">
+        <div className="bg-white dark:bg-[#1C1C1E] p-4 rounded-xl border border-stroke dark:border-strokedark shadow-xs">
           <div className="flex items-center justify-between">
             <span className="text-[11px] font-bold text-warning uppercase tracking-wider">Koneksi Telemetry</span>
             <div className="p-2 rounded-lg bg-warning/10 text-warning">
@@ -258,7 +258,7 @@ const TagMapping = () => {
       </div>
 
       {/* FILTER & SEARCH BAR */}
-      <div className="flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-3 bg-white dark:bg-[#0c1520] p-3 rounded-xl border border-stroke dark:border-strokedark">
+      <div className="flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-3 bg-white dark:bg-[#1C1C1E] p-3 rounded-xl border border-stroke dark:border-strokedark">
         {/* Search Box */}
         <div className="relative flex-1">
           <Search className="absolute left-3.5 top-1/2 -translate-y-1/2 h-4 w-4 text-body dark:text-bodydark" />
@@ -295,7 +295,7 @@ const TagMapping = () => {
       </div>
 
       {/* DATA TABLE */}
-      <div className="bg-white dark:bg-[#0c1520] rounded-xl border border-stroke dark:border-strokedark shadow-xs overflow-hidden">
+      <div className="bg-white dark:bg-[#1C1C1E] rounded-xl border border-stroke dark:border-strokedark shadow-xs overflow-hidden">
         <div className="max-h-[650px] overflow-y-auto overflow-x-auto no-scrollbar">
           <table className="w-full text-left border-collapse">
             <thead className="sticky top-0 z-10 bg-gray-50 dark:bg-meta-4/70 backdrop-blur-md border-b border-stroke dark:border-strokedark text-[11px] font-bold uppercase text-body dark:text-bodydark tracking-wider">

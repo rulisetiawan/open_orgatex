@@ -207,7 +207,9 @@ class LogIngestionService:
                 telemetry_records.extend(recs)
 
         # 3.3 Synthesize live point from IW (Priority) or verified live STATUS.ACT reading
-        now_str = datetime.utcnow().strftime("%Y-%m-%d %H:%M:%S")
+        # Jam lokal (WIB), sama dengan log siklik dari file controller yang masuk ke kolom yang sama.
+        # utcnow() di sini membuat titik live tercatat 7 jam lebih awal dari log file.
+        now_str = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
         live_step = status_info.get("current_step") or machine.current_step or 1
 
         if iw_data and iw_data.get("online") and iw_t1 is not None and 10.0 <= float(iw_t1) <= 150.0:

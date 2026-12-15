@@ -39,6 +39,11 @@ echo Memulai server backend dan frontend di port 8743...
 echo Tekan Ctrl+C untuk menghentikan server.
 echo.
 
+:: Konfigurasi jembatan Dashboard DA (opsional, lihat da_bridge.env.example)
+if exist "%~dp0da_bridge.env" (
+    for /f "usebackq eol=# tokens=1,* delims==" %%a in ("%~dp0da_bridge.env") do set "%%a=%%b"
+)
+
 if not defined ENABLE_EMBEDDED_WORKER set "ENABLE_EMBEDDED_WORKER=true"
 set "PYTHONPATH=%~dp0;%~dp0..;%PYTHONPATH%"
 python -m uvicorn open_orgatex.backend.app:app --host 0.0.0.0 --port 8743

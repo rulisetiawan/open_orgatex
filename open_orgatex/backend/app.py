@@ -4,11 +4,12 @@ from contextlib import asynccontextmanager
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 from .database import init_db
-from .routes import auth, machines, machine_groups, programs, recipes, planning, logs, third_party_api, orgatex_exact_api, ftp, setpoints, iw_telemetry, formulas
+from .routes import auth, machines, machine_groups, programs, recipes, planning, logs, third_party_api, orgatex_exact_api, ftp, setpoints, iw_telemetry, formulas, da_bridge
 from .services.event_broker import broker
 from .services.intervention_service import InterventionService
 from .services.db_sync_service import DBSyncService
 from .services.background_ingestion_service import BackgroundIngestionService
+from .services.da_bridge_service import BridgeConfig, DABridgeService
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
@@ -53,9 +54,30 @@ async def lifespan(app: FastAPI):
         except Exception as ie:
             print(f"Warning starting controller ingestion worker: {ie}")
 
+    # Jembatan HTTP ke Dashboard DA (uji lokal). Hanya aktif bila DA_BRIDGE_ENABLED=true; di server,
+    # data DA dikirim oleh jalur resmi EMQX -> da-db-writer.
+    da_bridge_task = None
+    bridge_cfg = BridgeConfig()
+    if bridge_cfg.enabled:
+        async def periodic_da_bridge():
+            loop = asyncio.get_running_loop()
+            while True:
+                started = loop.time()
+                result = await asyncio.to_thread(DABridgeService.run_once)
+                if result.get("status") not in ("OK", "SEDANG_JALAN"):
+                    detail = result.get("errors", [])[:3] or result.get("pesan", "")
+                    print(f"[DA-BRIDGE] {result.get('status')}: {detail}")
+                # Jadwal tetap: lama kiriman tidak menambah jeda (heartbeat DA basi setelah 30 detik).
+                await asyncio.sleep(max(1.0, bridge_cfg.interval_sec - (loop.time() - started)))
+
+        da_bridge_task = asyncio.create_task(periodic_da_bridge())
+        print(f"[DA-BRIDGE] Aktif -> {bridge_cfg.base_url} setiap {bridge_cfg.interval_sec:.0f} detik")
+
     yield
 
     # Shutdown
+    if da_bridge_task:
+        da_bridge_task.cancel()
     if ingest_task:
         ingest_task.cancel()
 
@@ -91,6 +113,7 @@ app.include_router(third_party_api.router)
 app.include_router(orgatex_exact_api.router)
 app.include_router(ftp.router)
 app.include_router(setpoints.router)
+app.include_router(da_bridge.router)
 app.include_router(iw_telemetry.router)
 app.include_router(formulas.router)
 

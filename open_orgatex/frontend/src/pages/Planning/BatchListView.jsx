@@ -24,6 +24,7 @@ import {
 import { useNavigate } from 'react-router-dom';
 import { useToast } from '../../context/ToastContext';
 import BatchFormulaPreview from '../../components/Formulas/BatchFormulaPreview';
+import BatchParameters from '../../components/Planning/BatchParameters';
 import MachineAutocomplete from '../../components/Forms/MachineAutocomplete';
 import { FABRIC_TYPE_OPTIONS, COLOR_SHADE_OPTIONS, DYE_TYPE_OPTIONS } from '../../utils/formulaEval';
 
@@ -454,48 +455,48 @@ const BatchListView = () => {
         <div className="flex flex-wrap items-center gap-2.5">
           <button
             onClick={handleOpenCreateModal}
-            className="flex items-center gap-2 bg-primary hover:bg-opacity-90 text-white text-xs font-semibold px-4 py-2 rounded shadow transition"
+            className="order-last flex items-center gap-1.5 bg-primary hover:bg-opacity-90 text-white text-xs font-medium px-3.5 py-2 rounded-lg transition"
           >
             <Plus className="h-4 w-4" />
             Buat Batch Baru
           </button>
           <button
             onClick={() => window.open(`${API_BASE}/export-multi-zip`, '_blank')}
-            className="flex items-center gap-2 bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold px-3.5 py-2 rounded shadow transition"
+            className="flex items-center gap-1.5 bg-white hover:bg-gray-100 dark:bg-boxdark dark:hover:bg-meta-4 border border-stroke dark:border-strokedark text-black dark:text-white text-xs px-3 py-2 rounded-lg transition"
             title="Unduh seluruh antrean batch yang ada sebagai bundle zip OrgaTEX (lengkap dengan QUEUE.BTD dan folder batch)"
           >
             <Download className="h-4 w-4" />
-            Unduh Antrean Lengkap (ZIP)
+            Unduh antrean
           </button>
           <button
             onClick={() => navigate('/ftp')}
-            className="flex items-center gap-2 bg-gray-100 hover:bg-gray-200 dark:bg-[#24303f] dark:hover:bg-[#2d3a4d] border border-stroke dark:border-gray-700 text-gray-700 dark:text-gray-200 text-xs px-3.5 py-2 rounded shadow-xs transition"
+            className="flex items-center gap-1.5 bg-white hover:bg-gray-100 dark:bg-boxdark dark:hover:bg-meta-4 border border-stroke dark:border-strokedark text-black dark:text-white text-xs px-3 py-2 rounded-lg transition"
           >
-            <Send className="h-4 w-4 text-emerald-500 dark:text-emerald-400" />
-            Buka FTP Explorer
+            <Send className="h-4 w-4" />
+            FTP Explorer
           </button>
           <button
             onClick={handleSyncAllBatchFoldersToFTP}
             disabled={isSyncingFTP}
-            className="flex items-center gap-2 bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-semibold px-3.5 py-2 rounded shadow-xs transition"
+            className="flex items-center gap-1.5 bg-white hover:bg-gray-100 dark:bg-boxdark dark:hover:bg-meta-4 border border-stroke dark:border-strokedark text-black dark:text-white text-xs px-3 py-2 rounded-lg transition"
             title="Sinkronkan seluruh nomor batch_ref_no sebagai folder baru di ftp://192.168.1.95/Network/F/OT/BATCH/<batch_ref_no>/"
           >
             <RefreshCw className={`h-4 w-4 ${isSyncingFTP ? 'animate-spin' : ''}`} />
-            {isSyncingFTP ? 'Syncing FTP...' : 'Sync Batch ke FTP (192.168.1.95)'}
+            {isSyncingFTP ? 'Syncing FTP...' : 'Sync ke FTP DA01'}
           </button>
           <button
             onClick={handleSyncDB}
             disabled={syncing}
-            className="flex items-center gap-1.5 bg-blue-50 hover:bg-blue-100 dark:bg-blue-900/40 dark:hover:bg-blue-800/60 border border-blue-200 dark:border-blue-600/50 text-blue-700 dark:text-blue-300 text-xs px-3 py-2 rounded shadow-xs transition"
+            className="flex items-center gap-1.5 bg-white hover:bg-gray-100 dark:bg-boxdark dark:hover:bg-meta-4 border border-stroke dark:border-strokedark text-black dark:text-white text-xs px-3 py-2 rounded-lg transition"
             title="Sinkronkan data antara PostgreSQL pt_smm_jetflow dan SQLite lokal"
           >
-            <RefreshCw className={`h-4 w-4 ${syncing ? 'animate-spin text-blue-600 dark:text-blue-400' : 'text-blue-600 dark:text-blue-400'}`} />
+            <RefreshCw className={`h-4 w-4 ${syncing ? 'animate-spin' : ''}`} />
             {syncing ? 'Syncing...' : 'Sync DB'}
           </button>
           <button
             onClick={fetchBatches}
             disabled={loading}
-            className="flex items-center gap-1.5 bg-gray-100 hover:bg-gray-200 dark:bg-[#24303f] dark:hover:bg-[#2d3a4d] border border-stroke dark:border-gray-700 text-gray-700 dark:text-gray-300 text-xs px-3 py-2 rounded shadow-xs transition"
+            className="flex items-center gap-1.5 bg-white hover:bg-gray-100 dark:bg-boxdark dark:hover:bg-meta-4 border border-stroke dark:border-strokedark text-black dark:text-white text-xs px-3 py-2 rounded-lg transition"
           >
             <RefreshCw className={`h-4 w-4 ${loading ? 'animate-spin text-primary' : ''}`} />
           </button>
@@ -600,10 +601,10 @@ const BatchListView = () => {
             <thead className="bg-gray-100 dark:bg-meta-4 text-[11px] uppercase tracking-wider text-gray-600 dark:text-gray-400 font-semibold border-b border-stroke dark:border-strokedark">
               <tr>
                 <th className="py-2.5 px-3 w-10 text-center">Pos</th>
-                <th className="py-2.5 px-3 w-28">Ref / Lot No</th>
+                <th className="py-2.5 px-3 w-28">Lot</th>
                 <th className="py-2.5 px-3 w-16 text-center">Mesin</th>
-                <th className="py-2.5 px-3">Program & Resep Formula</th>
-                <th className="py-2.5 px-3">Customer / Artikel Kain</th>
+                <th className="py-2.5 px-3">Program</th>
+                <th className="py-2.5 px-3 min-w-[110px]">Customer</th>
                 <th className="py-2.5 px-3 text-right">Berat / Air</th>
                 <th className="py-2.5 px-3 w-32 text-center">Status</th>
                 <th className="py-2.5 px-3 w-40 text-center">Aksi</th>
@@ -636,7 +637,7 @@ const BatchListView = () => {
                       {/* Ref & Lot */}
                       <td className="py-2.5 px-3">
                         <div className="font-mono font-bold text-black dark:text-white flex items-center gap-1.5 flex-wrap">
-                          <span className="text-amber-600 dark:text-amber-400">{b.batch_no}</span>
+                          <span className="text-black dark:text-white">{b.batch_no}</span>
                           {Number(b.redye) > 0 && (
                             <span
                               className="px-1.5 py-0.5 text-[9px] font-semibold rounded bg-rose-100 text-rose-700 dark:bg-rose-900/40 dark:text-rose-300 border border-rose-200 dark:border-rose-800"
@@ -646,7 +647,7 @@ const BatchListView = () => {
                             </span>
                           )}
                         </div>
-                        <span className="text-[10px] text-gray-500 dark:text-gray-400 font-mono block">
+                        <span className="whitespace-nowrap text-[10px] text-gray-500 dark:text-gray-400 font-mono block">
                           Ref: {b.reference_no}
                         </span>
                       </td>
@@ -677,32 +678,7 @@ const BatchListView = () => {
                             Warna: <span className="text-gray-700 dark:text-gray-300 font-medium">{b.color_name}</span> ({b.color_code})
                           </span>
                         </div>
-                        {b.parameters && Object.keys(b.parameters).length > 0 && (
-                          <div className="flex flex-wrap gap-1 mt-1">
-                            {Object.entries(b.parameters)
-                              .sort(([a], [c]) => Number(a) - Number(c))
-                              .map(([slot, val]) => {
-                                const paramLabels = {
-                                  '11': 'Cycle Time',
-                                  '15': 'Soda',
-                                  '16': 'Salt',
-                                  '17': 'Dye',
-                                  '18': 'Water',
-                                  '20': 'Fabric Width',
-                                };
-                                const label = paramLabels[String(slot)] || `Parameter ${slot}`;
-                                return (
-                                  <span
-                                    key={slot}
-                                    title={`${label} (Parameter${slot})`}
-                                    className="px-1.5 py-0.5 rounded bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 text-[9px] font-mono border border-slate-200 dark:border-slate-700"
-                                  >
-                                    P{slot}: {val}
-                                  </span>
-                                );
-                              })}
-                          </div>
-                        )}
+                        <BatchParameters batch={b} />
                       </td>
 
                       {/* Customer / Artikel */}
@@ -720,7 +696,7 @@ const BatchListView = () => {
                       </td>
 
                       {/* Berat & Air */}
-                      <td className="py-2.5 px-3 text-right font-mono">
+                      <td className="whitespace-nowrap py-2.5 px-3 text-right">
                         <span className="text-black dark:text-white font-bold">{b.fabric_weight_kg} kg</span>
                         <span className="text-[10px] text-gray-500 dark:text-gray-400 block">
                           LR 1:{b.liquor_ratio} ({b.total_water_l || Math.round(b.fabric_weight_kg * b.liquor_ratio)} L)
@@ -1351,7 +1327,7 @@ const BatchListView = () => {
                   onChange={(e) => setTargetMachine(e.target.value)}
                   className="w-full bg-white dark:bg-slate-900 border border-stroke dark:border-gray-700 text-black dark:text-white px-3 py-2 rounded font-mono outline-none"
                 >
-                  <optgroup label="⭐ SETEX 797CE">
+                  <optgroup label="SETEX 797CE">
                     {['M_95', 'DA01'].filter(m => m !== transferBatch.machine_no).map(m => (
                       <option key={m} value={m}>{m} - SETEX 797CE (192.168.1.95)</option>
                     ))}

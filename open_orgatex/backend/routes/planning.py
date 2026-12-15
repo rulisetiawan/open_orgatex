@@ -12,7 +12,7 @@ import os
 import json
 import time
 import struct
-from datetime import datetime
+from datetime import datetime, timedelta
 
 from ..database import get_db, IS_POSTGRES
 from ..models.schema_pg import BatchHeader, Machine, MachineQueue
@@ -86,6 +86,9 @@ class UpdateBatchStatusRequest(BaseModel):
     status: Optional[str] = None
     position: Optional[int] = None
     machine_no: Optional[str] = None
+
+class ScheduleRequest(BaseModel):
+    planned_start_time: Optional[datetime] = Field(None, description="Rencana mulai (ISO 8601 dengan zona waktu); null = hapus jadwal")
 
 class ReorderRequest(BaseModel):
     machine_no: str
@@ -167,6 +170,7 @@ def _batch_to_dict(b: BatchHeader, position: Optional[int] = None) -> Dict[str, 
         "resolved_formula_params": resolved_formula_params,
         "status": b.status or "QUEUED",
         "position": pos,
+        "planned_start_time": b.planned_start_time.isoformat() if getattr(b, "planned_start_time", None) else None,
         "created_at": created_str
     }
 
@@ -580,6 +584,52 @@ def update_batch(batch_id: str, req: UpdateBatchStatusRequest, db: Session = Dep
     all_batches = [_batch_to_dict(b) for b in db.query(BatchHeader).all()]
     threading.Thread(target=_sync_planning_json, args=(all_batches,), daemon=True).start()
 
+    return {"status": "success", "batch": _batch_to_dict(target)}
+
+@router.get("/reminders")
+def get_schedule_reminders(db: Session = Depends(get_db)):
+    """Batch terjadwal yang belum jalan, dari yang terlambat sampai dua hari ke depan (untuk pengingat)."""
+    until = datetime.now().astimezone() + timedelta(days=2)
+    rows = (
+        db.query(BatchHeader.batch_ref_no, BatchHeader.batch_no, BatchHeader.machine_no, BatchHeader.status, BatchHeader.planned_start_time)
+        .filter(
+            BatchHeader.planned_start_time.isnot(None),
+            BatchHeader.planned_start_time < until,
+            func.upper(BatchHeader.status).in_(["PLANNING", "QUEUED"]),
+        )
+        .order_by(BatchHeader.planned_start_time.asc())
+        .limit(500)
+        .all()
+    )
+    return [
+        {
+            "id": f"b-{r.batch_ref_no}",
+            "batch_no": r.batch_no or r.batch_ref_no,
+            "machine_no": r.machine_no,
+            "status": r.status,
+            "planned_start_time": r.planned_start_time.isoformat(),
+        }
+        for r in rows
+    ]
+
+@router.put("/{batch_id}/schedule")
+def schedule_batch(batch_id: str, req: ScheduleRequest, db: Session = Depends(get_db)):
+    """
+    Menyimpan atau menghapus rencana mulai batch. Hanya mengubah planned_start_time di database:
+    status, posisi antrean, mesin, dan berkas di controller tidak disentuh.
+    """
+    target = _find_batch(db, batch_id)
+    if not target:
+        raise HTTPException(status_code=404, detail=f"Batch '{batch_id}' tidak ditemukan di database.")
+    if (target.status or "PLANNING").strip().upper() not in ("PLANNING", "QUEUED"):
+        raise HTTPException(status_code=400, detail=f"Batch '{target.batch_no}' berstatus {target.status} sehingga tidak bisa dijadwalkan.")
+
+    start = req.planned_start_time
+    if start is not None and start.tzinfo is None:
+        start = start.astimezone()  # tanpa zona waktu = jam lokal server
+    target.planned_start_time = start
+    db.commit()
+    db.refresh(target)
     return {"status": "success", "batch": _batch_to_dict(target)}
 
 @router.delete("/{batch_id}")

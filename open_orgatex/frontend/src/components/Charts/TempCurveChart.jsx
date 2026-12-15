@@ -16,10 +16,10 @@ const TempCurveChart = ({
     (typeof document !== 'undefined' && document.documentElement.classList.contains('dark'));
 
   const options = useMemo(() => {
-    // Digital Automation Dashboard trend palette (--green #16866c, --amber #d78b24, --blue #6895a6, --red #d26060)
+    // Digital Automation Dashboard trend palette (--green #16866c, biru, --blue #6895a6, --red #d26060)
     const chartColors = isDark
-      ? ['#10b981', '#f59e0b', '#38bdf8', '#f87171', '#a855f7']
-      : ['#16866c', '#d78b24', '#6895a6', '#d26060', '#7c3aed'];
+      ? ['#10b981', '#64b5ff', '#94a3b8', '#f87171', '#a855f7']
+      : ['#16866c', '#0071e3', '#8fa9bd', '#d26060', '#7c3aed'];
 
     const seriesCount = Math.max(1, (series || []).length);
     const fillTypes = Array.from({ length: seriesCount }, (_, i) => (i === 0 ? 'gradient' : 'solid'));

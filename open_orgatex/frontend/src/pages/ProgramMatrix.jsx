@@ -1,65 +1,23 @@
 import React, { useState, useEffect, useMemo, useCallback, useRef } from 'react';
 import { useNavigate } from 'react-router-dom';
 import axios from 'axios';
-import {
-  Plus,
-  Save,
-  FileCode,
-  Search,
-  Copy,
-  Trash2,
-  Cpu,
-  CheckCircle2,
-  AlertTriangle,
-  LayoutGrid,
-  Download,
-  GripVertical,
-  ArrowLeft,
-  ArrowRight,
-  List,
-  X,
-  ClipboardCopy,
-  ClipboardPaste,
-  Send,
-  Server,
-  RefreshCw
-} from 'lucide-react';
+import { Plus, Search, Copy, Trash2, GripVertical, ArrowLeft, ArrowRight, ClipboardCopy, ClipboardPaste, FolderDown, Import } from 'lucide-react';
 import typeconfFallback from '../data/typeconf_da02_da03.json';
 import { useToast } from '../context/ToastContext';
 import MatrixParameterPanel from '../components/Programs/MatrixParameterPanel';
+import ProgramHeader, { TOOL_BUTTON } from '../components/Programs/ProgramHeader';
+import ImportProgramModal from '../components/Programs/ImportProgramModal';
+import { usePrograms } from '../hooks/usePrograms';
+import { useProgramSaving } from '../hooks/useProgramSaving';
+import { useProgramSource } from '../hooks/useProgramSource';
+import { useProgramTransfer } from '../hooks/useProgramTransfer';
+import { appendSteps, blankSteps, errorText, programKey, reindexSteps } from '../utils/programs';
 import {
   getFunctionIconMeta,
   buildDefaultParams,
   getCompactParamBadge,
   getOrderedResourceRows
 } from '../utils/typeconfIcons';
-
-const FOCUS_MACHINES = [
-  { code: '16F', label: 'Mesin 16F (SETEX)' },
-  { code: '17F', label: 'Mesin 17F (SETEX)' }
-];
-
-function createDefaultSteps() {
-  return [
-    {
-      step_no: 1,
-      label: 'Mulai Siklus Mesin',
-      functions: [{ function_id: 1, name: 'Program Start', column: 1, flags: 0, params: [], param_formulas: {} }]
-    },
-    {
-      step_no: 2,
-      label: 'Selesai Siklus',
-      functions: [{ function_id: 2, name: 'Program End', column: 1, flags: 0, params: [], param_formulas: {} }]
-    }
-  ];
-}
-
-function reindexSteps(list) {
-  return (list || []).map((st, idx) => ({
-    ...st,
-    step_no: idx + 1
-  }));
-}
 
 const STEP_CLIPBOARD_KEY = 'orgatex_matrix_step_clipboard_v1';
 
@@ -74,18 +32,18 @@ function readStepClipboard() {
 }
 
 export default function ProgramMatrix() {
-  const toast = useToast();
+  const { toast } = useToast();
   const navigate = useNavigate();
+  const { programs, machines, fetchPrograms } = usePrograms();
+  const { busy, download, send } = useProgramTransfer(machines);
 
-  // View mode: 'LIST' (table list) | 'GRID' (2D matrix editor)
-  const [viewMode, setViewMode] = useState('LIST');
-  const [showCreateChoiceModal, setShowCreateChoiceModal] = useState(false);
-
-  // Machine & Program metadata
-  const [activeMachine, setActiveMachine] = useState('16F');
-  const [programNo, setProgramNo] = useState('901');
-  const [programName, setProgramName] = useState('PROGRAM BARU 16F');
-  const [steps, setSteps] = useState(createDefaultSteps);
+  // Program yang sedang disusun
+  const [activeMachine, setActiveMachine] = useState('');
+  const [programNo, setProgramNo] = useState('');
+  const [programName, setProgramName] = useState('');
+  const [steps, setSteps] = useState(blankSteps);
+  const [ready, setReady] = useState(false);
+  const [showImport, setShowImport] = useState(false);
 
   // Machine-specific TYPECONF state
   const [machineFunctions, setMachineFunctions] = useState(typeconfFallback.functions || {});
@@ -93,12 +51,11 @@ export default function ProgramMatrix() {
   const [machineResources, setMachineResources] = useState(typeconfFallback.resources || {});
   const [machineTextChoices, setMachineTextChoices] = useState(typeconfFallback.text_choices || {});
   const [configLoading, setConfigLoading] = useState(false);
+  const [usesBaseline, setUsesBaseline] = useState(false);
 
-  // Formulas & Saved Programs
+  // Formula grup mesin
   const [availableFormulas, setAvailableFormulas] = useState([]);
   const [activeMachineGroupName, setActiveMachineGroupName] = useState('');
-  const [programList, setProgramList] = useState([]);
-  const [programSearch, setProgramSearch] = useState('');
 
   // Selection, Popup & Drag/Drop state
   const [selectedCell, setSelectedCell] = useState({ stepIdx: 0, slotId: 1 });
@@ -119,70 +76,30 @@ export default function ProgramMatrix() {
   const [paletteSlotFilter, setPaletteSlotFilter] = useState('ALL');
   const [paletteSearch, setPaletteSearch] = useState('');
 
-  // Action states
-  const [isSaving, setIsSaving] = useState(false);
-  const [isCompiling, setIsCompiling] = useState(false);
-  const [isTransferringFtp, setIsTransferringFtp] = useState(false);
-  const [isSyncingPrograms, setIsSyncingPrograms] = useState(false);
-  const [ftpModal, setFtpModal] = useState(null);
-  const [machinesInfo, setMachinesInfo] = useState([]);
-
+  // Fungsi, resource, dan parameter dari TYPECONF mesin terpilih
   useEffect(() => {
+    if (!activeMachine) return undefined;
     let cancelled = false;
-    axios
-      .get('/api/machines')
-      .then((res) => {
-        if (!cancelled && Array.isArray(res.data)) {
-          setMachinesInfo(res.data);
-        }
-      })
-      .catch(() => {});
-    return () => {
-      cancelled = true;
+    // Tanpa data mesin, pakai daftar acuan; jangan menyisakan fungsi milik mesin sebelumnya
+    const applyConfig = (data) => {
+      const own = Object.keys(data?.functions || {}).length > 0;
+      const pick = (key) => (own && Object.keys(data[key] || {}).length > 0 ? data[key] : typeconfFallback[key] || {});
+      setMachineFunctions(pick('functions'));
+      setMachineParameters(pick('parameters'));
+      setMachineResources(pick('resources'));
+      setMachineTextChoices(pick('text_choices'));
+      setUsesBaseline(!own || data.config_sources?.has_machine_typeconf === false);
     };
-  }, []);
-
-  // Dirty tracking: program TIDAK disimpan otomatis, hanya lewat tombol Simpan.
-  const snapshotOf = (no, name, st) => JSON.stringify({ no: String(no), name, steps: st });
-  const baselineRef = useRef(snapshotOf('901', 'PROGRAM BARU 16F', createDefaultSteps()));
-  const [baseline, setBaseline] = useState(baselineRef.current);
-  const isDirty = viewMode === 'GRID' && snapshotOf(programNo, programName, steps) !== baseline;
-  const markSaved = () => setBaseline(snapshotOf(programNo, programName, steps));
-
-  useEffect(() => {
-    if (!isDirty) return undefined;
-    const handler = (e) => {
-      e.preventDefault();
-      e.returnValue = '';
-    };
-    window.addEventListener('beforeunload', handler);
-    return () => window.removeEventListener('beforeunload', handler);
-  }, [isDirty]);
-
-  // Fetch machine TYPECONF.CNF (16F / 17F)
-  useEffect(() => {
-    let cancelled = false;
     const loadConfig = async () => {
       setConfigLoading(true);
       try {
         const res = await axios.get(`/api/programs/machine-workspace/${activeMachine}/config`);
         if (cancelled) return;
-        if (res.data?.functions && Object.keys(res.data.functions).length > 0) {
-          setMachineFunctions(res.data.functions);
-          setMachineParameters(res.data.parameters || typeconfFallback.parameters || {});
-          setMachineResources(
-            res.data.resources && Object.keys(res.data.resources).length > 0
-              ? res.data.resources
-              : (typeconfFallback.resources || {})
-          );
-          setMachineTextChoices(
-            res.data.text_choices && Object.keys(res.data.text_choices).length > 0
-              ? res.data.text_choices
-              : (typeconfFallback.text_choices || {})
-          );
-        }
-      } catch {
-        // Fallback already loaded from typeconf_da02_da03.json
+        applyConfig(res.data);
+      } catch (err) {
+        if (cancelled) return;
+        applyConfig(null);
+        toast.error(`Fungsi mesin ${activeMachine} gagal dimuat: ${errorText(err)}`);
       } finally {
         if (!cancelled) setConfigLoading(false);
       }
@@ -195,6 +112,7 @@ export default function ProgramMatrix() {
 
   // Fetch formulas for active machine
   useEffect(() => {
+    if (!activeMachine) return undefined;
     let cancelled = false;
     axios
       .get('/api/formulas/', { params: { machine_no: activeMachine } })
@@ -210,36 +128,6 @@ export default function ProgramMatrix() {
       cancelled = true;
     };
   }, [activeMachine]);
-
-  // Fetch saved programs
-  const fetchProgramList = useCallback(async () => {
-    try {
-      const res = await axios.get('/api/programs/');
-      const all = Array.isArray(res.data) ? res.data : (res.data?.programs || []);
-      setProgramList(all);
-    } catch {
-      setProgramList([]);
-    }
-  }, []);
-
-  useEffect(() => {
-    fetchProgramList();
-  }, [fetchProgramList]);
-
-  // Filtered programs for 16F/17F
-  const filteredPrograms = useMemo(() => {
-    const q = programSearch.trim().toLowerCase();
-    return programList.filter((p) => {
-      const mc = String(p.machine_code || '').toUpperCase().replace('MESIN_', '');
-      const matchMachine = mc === activeMachine || !mc;
-      if (!matchMachine) return false;
-      if (!q) return true;
-      return (
-        String(p.program_number || p.program_no || '').toLowerCase().includes(q) ||
-        String(p.name || p.program_name || '').toLowerCase().includes(q)
-      );
-    });
-  }, [programList, activeMachine, programSearch]);
 
   // Ordered rows: Slot 6..2 on top, Slot 1 (main tank) at bottom
   const resourceRows = useMemo(() => getOrderedResourceRows(machineResources), [machineResources]);
@@ -295,44 +183,51 @@ export default function ProgramMatrix() {
     [resourceRows, selectedCell]
   );
 
-  // Open existing program in Grid Matrix
-  const handleOpenInGrid = async (prog) => {
-    const pNo = prog.program_number || prog.program_no;
-    const mc = String(prog.machine_code || activeMachine).toUpperCase().replace('MESIN_', '');
-    try {
-      const res = await axios.get(`/api/programs/${pNo}`, { params: { machine_code: mc } });
-      const data = res.data;
-      const loadedNo = String(data.program_number || pNo);
-      const loadedName = data.name || data.program_name || `PROGRAM ${pNo}`;
-      const loadedSteps =
-        Array.isArray(data.steps) && data.steps.length > 0 ? reindexSteps(data.steps) : createDefaultSteps();
-      setProgramNo(loadedNo);
-      setProgramName(loadedName);
-      setSteps(loadedSteps);
-      setBaseline(snapshotOf(loadedNo, loadedName, loadedSteps));
-      selectSingleStep(0, 1);
-      setCopiedSteps(readStepClipboard());
-      setIsParamModalOpen(false);
-      setViewMode('GRID');
-    } catch (err) {
-      toast.error(`Gagal memuat program #${pNo}: ${err.response?.data?.detail || err.message}`);
-    }
+  const saving = useProgramSaving({
+    active: ready,
+    programNo,
+    programName,
+    machineCode: activeMachine,
+    steps,
+    invalidCount: invalidFunctions.length,
+    fetchPrograms,
+    onSaved: (saved) => onSaved(saved),
+  });
+
+  const showProgram = (p) => {
+    setProgramNo(p.programNo);
+    setProgramName(p.programName);
+    setActiveMachine(p.machineCode);
+    setSteps(p.steps);
+    selectSingleStep(0, 1);
+    setIsParamModalOpen(false);
+    setReady(true);
+  };
+  const onSaved = useProgramSource('grid', {
+    onDraft: (p) => {
+      showProgram(p);
+      saving.markNew();
+    },
+    onLoaded: (p) => {
+      showProgram(p);
+      saving.markLoaded(p);
+    },
+  });
+
+  const handleImport = (imported, source, mode) => {
+    setSteps((prev) => (mode === 'APPEND' ? appendSteps(prev, imported) : reindexSteps(imported)));
+    selectSingleStep(0, 1);
+    toast.success(`Langkah dari "${source.program_name}" masuk ke grid. Periksa lalu simpan.`);
   };
 
-  // Start a new program in Grid Matrix
-  const handleStartNewGridProgram = () => {
-    const newName = `PROGRAM BARU ${activeMachine}`;
-    const newSteps = createDefaultSteps();
-    setProgramNo('901');
-    setProgramName(newName);
-    setSteps(newSteps);
-    // Program baru belum tersimpan: baseline kosong agar tombol Simpan menandai perubahan
-    setBaseline('');
-    selectSingleStep(0, 1);
-    setCopiedSteps(readStepClipboard());
-    setIsParamModalOpen(false);
-    setShowCreateChoiceModal(false);
-    setViewMode('GRID');
+  const handleExport = async () => {
+    if (!(await saving.ensureSaved())) return;
+    try {
+      const res = await axios.post(`/api/programs/export-to-machine/${activeMachine}/${Number(programNo)}`);
+      toast.success(`${res.data?.filename || 'Berkas .PRG'} disimpan ke folder mesin ${activeMachine}.`);
+    } catch (err) {
+      toast.error(`Gagal mengekspor: ${errorText(err)}`);
+    }
   };
 
   // Place or replace a function at (stepIdx, slotId)
@@ -548,9 +443,8 @@ export default function ProgramMatrix() {
   };
 
   useEffect(() => {
-    if (viewMode !== 'GRID') return undefined;
     const onKeyDown = (e) => {
-      if (isParamModalOpen || showCreateChoiceModal || ftpModal) return;
+      if (isParamModalOpen || showImport || document.querySelector('dialog[open]')) return;
       const tag = document.activeElement?.tagName;
       if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || document.activeElement?.isContentEditable) {
         return;
@@ -565,7 +459,7 @@ export default function ProgramMatrix() {
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [viewMode, isParamModalOpen, showCreateChoiceModal, ftpModal, handleCopySteps, handlePasteSteps]);
+  }, [isParamModalOpen, showImport, handleCopySteps, handlePasteSteps]);
 
   // Parameter Panel handlers
   const handleChangeLabel = (stepIdx, newLabel) => {
@@ -749,454 +643,40 @@ export default function ProgramMatrix() {
   };
 
   // Save, Compile, Export
-  const handleSaveProgram = async () => {
-    const pNo = parseInt(programNo, 10);
-    if (Number.isNaN(pNo) || pNo < 1 || pNo > 9999) {
-      toast.error('Nomor program harus antara 1 sampai 9999.');
-      return;
-    }
-    if (invalidFunctions.length > 0) {
-      toast.error(`Ada ${invalidFunctions.length} fungsi yang tidak terdaftar di TYPECONF ${activeMachine}.`);
-      return;
-    }
-    setIsSaving(true);
-    try {
-      const payload = {
-        program_no: pNo,
-        program_name: (programName || `PROGRAM ${pNo}`).trim().toUpperCase(),
-        machine_code: activeMachine,
-        sub_programs: [],
-        steps: reindexSteps(steps)
-      };
-      const res = await axios.post('/api/programs/', payload);
-      toast.success(res.data?.message || `Program #${pNo} (${activeMachine}) tersimpan.`);
-      markSaved();
-      fetchProgramList();
-    } catch (err) {
-      toast.error(`Gagal menyimpan: ${err.response?.data?.detail || err.message}`);
-    } finally {
-      setIsSaving(false);
-    }
-  };
-
-  const handleCompileAndExport = async (withExport = false, overrideNo = null) => {
-    const pNo = parseInt(overrideNo ?? programNo, 10);
-    if (Number.isNaN(pNo) || pNo < 1 || pNo > 9999) {
-      toast.error('Nomor program harus antara 1 sampai 9999.');
-      return;
-    }
-    setIsCompiling(true);
-    try {
-      const res = await axios.post(`/api/programs/compile/${pNo}`, null, {
-        params: { machine_code: activeMachine }
-      });
-      toast.success(res.data?.message || `Kompilasi M_${String(pNo).padStart(4, '0')}.PRG berhasil.`);
-      if (withExport) {
-        const exp = await axios.post(`/api/programs/export-to-machine/${activeMachine}/${pNo}`);
-        toast.success(exp.data?.message || `Berhasil diekspor ke workspace ${activeMachine}.`);
-      }
-    } catch (err) {
-      toast.error(`Proses gagal: ${err.response?.data?.detail || err.message}`);
-    } finally {
-      setIsCompiling(false);
-    }
-  };
-
-  const openFtpModal = (pNo, pName, machineCode) => {
-    const num = parseInt(pNo, 10);
-    if (Number.isNaN(num) || num < 1 || num > 9999) {
-      toast.error('Nomor program harus antara 1 sampai 9999.');
-      return;
-    }
-    setFtpModal({
-      program_number: num,
-      program_name: pName || `PROGRAM ${num}`,
-      machine_code: machineCode || activeMachine
-    });
-  };
-
-  const handleSendFtp = async () => {
-    if (!ftpModal) return;
-    const pNo = ftpModal.program_number;
-    const targetM = (ftpModal.machine_code || activeMachine).trim().toUpperCase();
-    const targetObj = machinesInfo.find(
-      (m) => String(m.machine_no || '').trim().toUpperCase() === targetM
-    );
-
-    setIsTransferringFtp(true);
-    try {
-      const res = await axios.post(`/api/programs/transfer-ftp/${pNo}`, {
-        machine_code: targetM,
-        ip_address: targetObj?.ip_address || undefined,
-        ftp_port: targetObj?.ftp_port || 21,
-        controller_type: targetObj?.controller_type || undefined,
-        timeout: 6.0
-      });
-      toast.success(
-        res.data?.message ||
-          `Program M_${String(pNo).padStart(4, '0')}.PRG berhasil dikirim ke FTP Mesin ${targetM}.`
-      );
-      setFtpModal(null);
-    } catch (err) {
-      toast.error(`Gagal kirim FTP: ${err.response?.data?.detail || err.message}`);
-    } finally {
-      setIsTransferringFtp(false);
-    }
-  };
-
-  const handleSyncPrograms = async () => {
-    const targetM = String(activeMachine || '16F').trim().toUpperCase();
-    const targetObj = machinesInfo.find(
-      (m) => String(m.machine_no || '').trim().toUpperCase() === targetM
-    );
-
-    setIsSyncingPrograms(true);
-    try {
-      const res = await axios.post(`/api/programs/fetch-from-machine/${targetM}`, {
-        ip_address: targetObj?.ip_address || undefined,
-        ftp_port: targetObj?.ftp_port || 21,
-        controller_type: targetObj?.controller_type || undefined,
-        timeout: 10.0
-      });
-      const msg = res.data?.message || `Sinkronisasi program Mesin ${targetM} selesai.`;
-      if (res.data?.success) {
-        toast.success(msg);
-      } else {
-        toast.warning(msg);
-      }
-      await fetchProgramList();
-    } catch (err) {
-      toast.error(`Gagal sinkronisasi program: ${err.response?.data?.detail || err.message}`);
-    } finally {
-      setIsSyncingPrograms(false);
-    }
-  };
+  if (!ready) {
+    return <p className="py-20 text-center text-sm text-body dark:text-bodydark">Membuka program…</p>;
+  }
 
   return (
-    <div className="space-y-4">
-      {/* ============================================================ */}
-      {/* VIEW MODE 1: TABLE LIST PROGRAM (16F & 17F)                  */}
-      {/* ============================================================ */}
-      {viewMode === 'LIST' && (
-        <>
-          {/* Header Bar */}
-          <div className="rounded-xl border border-stroke bg-white dark:border-strokedark dark:bg-boxdark px-5 py-4 shadow-xs flex flex-wrap items-center justify-between gap-4">
-            <div className="flex items-center gap-3">
-              <div className="w-10 h-10 rounded-xl bg-primary/10 text-primary flex items-center justify-center">
-                <LayoutGrid className="w-5 h-5" />
-              </div>
-              <div>
-                <h1 className="text-base font-extrabold text-black dark:text-white leading-tight">
-                  Daftar Program Mesin (16F & 17F)
-                </h1>
-                <p className="text-xs text-body dark:text-bodydark mt-0.5">
-                  Pilih program untuk dibuka dalam tampilan <strong>Grid Matrix</strong> atau <strong>Editor Biasa</strong>.
-                </p>
-              </div>
-            </div>
-
-            <div className="flex items-center gap-3 flex-wrap">
-              {/* Machine Switcher */}
-              <div className="flex items-center gap-1 bg-gray-100 dark:bg-meta-4/60 p-1 rounded-lg border border-stroke dark:border-strokedark">
-                <Cpu className="w-3.5 h-3.5 text-primary ml-1.5" />
-                {FOCUS_MACHINES.map((m) => (
-                  <button
-                    key={m.code}
-                    type="button"
-                    onClick={() => setActiveMachine(m.code)}
-                    className={`px-3 py-1.5 rounded-md text-xs font-bold transition ${
-                      activeMachine === m.code
-                        ? 'bg-primary text-white shadow-xs'
-                        : 'text-gray-600 dark:text-gray-300 hover:bg-white/70 dark:hover:bg-boxdark'
-                    }`}
-                  >
-                    {m.code}
-                  </button>
-                ))}
-              </div>
-
-              {/* Search */}
-              <div className="relative w-56">
-                <Search className="w-4 h-4 text-gray-400 absolute left-3 top-1/2 -translate-y-1/2" />
-                <input
-                  type="text"
-                  value={programSearch}
-                  onChange={(e) => setProgramSearch(e.target.value)}
-                  placeholder="Cari no / nama program..."
-                  className="w-full rounded-lg border border-stroke dark:border-strokedark bg-gray-50 dark:bg-slate-900 pl-9 pr-3 py-2 text-xs text-black dark:text-white outline-none focus:border-primary"
-                />
-              </div>
-
-              {/* Sinkronisasi Program button */}
-              <button
-                type="button"
-                onClick={handleSyncPrograms}
-                disabled={isSyncingPrograms}
-                title={`Sinkronkan / tarik program .PRG dari Mesin ${activeMachine} (HMI/FTP & workspace) ke Database`}
-                className="inline-flex items-center gap-1.5 rounded-lg border border-emerald-300 dark:border-emerald-700 bg-emerald-50 dark:bg-emerald-950/40 px-3 py-2 text-xs font-bold text-emerald-700 dark:text-emerald-300 hover:bg-emerald-100 dark:hover:bg-emerald-900/60 disabled:opacity-60 transition"
-              >
-                <RefreshCw className={`w-3.5 h-3.5 ${isSyncingPrograms ? 'animate-spin' : ''}`} />
-                <span>{isSyncingPrograms ? 'Menyinkronkan...' : 'Sinkronisasi Program'}</span>
-              </button>
-
-              {/* Prominent + Tambah Program button */}
-              <button
-                type="button"
-                onClick={() => setShowCreateChoiceModal(true)}
-                className="inline-flex items-center gap-2 rounded-lg bg-primary px-4 py-2 text-xs font-extrabold text-white hover:bg-primary/90 shadow-sm transition"
-              >
-                <Plus className="w-4 h-4" />
-                <span>Tambah Program</span>
-              </button>
-            </div>
-          </div>
-
-          {/* Table List */}
-          <div className="rounded-xl border border-stroke bg-white dark:border-strokedark dark:bg-boxdark shadow-xs overflow-hidden">
-            <div className="overflow-x-auto">
-              <table className="w-full text-left border-collapse">
-                <thead>
-                  <tr className="border-b border-stroke dark:border-strokedark bg-gray-50 dark:bg-meta-4/40 text-[11px] font-extrabold uppercase tracking-wider text-gray-500 dark:text-gray-300">
-                    <th className="py-3 px-4 w-32">No. Program</th>
-                    <th className="py-3 px-4">Nama Program</th>
-                    <th className="py-3 px-4 w-28">Mesin</th>
-                    <th className="py-3 px-4 w-32 text-center">Langkah</th>
-                    <th className="py-3 px-4 w-80 text-right">Aksi</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-stroke/70 dark:divide-strokedark/70 text-xs">
-                  {filteredPrograms.length === 0 ? (
-                    <tr>
-                      <td colSpan={5} className="py-12 text-center text-gray-400">
-                        <p className="text-sm font-bold text-gray-600 dark:text-gray-300 mb-2">
-                          Belum ada program tersimpan untuk {activeMachine}
-                        </p>
-                        <button
-                          type="button"
-                          onClick={() => setShowCreateChoiceModal(true)}
-                          className="inline-flex items-center gap-1.5 rounded-lg bg-primary px-4 py-2 text-xs font-bold text-white hover:bg-primary/90 transition"
-                        >
-                          <Plus className="w-4 h-4" />
-                          <span>Tambah Program Baru</span>
-                        </button>
-                      </td>
-                    </tr>
-                  ) : (
-                    filteredPrograms.map((p) => {
-                      const pNum = p.program_number || p.program_no;
-                      const mc = String(p.machine_code || activeMachine).toUpperCase().replace('MESIN_', '');
-                      const stepCount = p.steps_count ?? p.step_count ?? (Array.isArray(p.steps) ? p.steps.length : '-');
-                      return (
-                        <tr
-                          key={`${mc}-${pNum}`}
-                          className="hover:bg-gray-50/80 dark:hover:bg-meta-4/30 transition"
-                        >
-                          <td className="py-3 px-4">
-                            <span className="font-mono font-extrabold text-xs px-2 py-1 rounded bg-gray-100 dark:bg-meta-4 text-black dark:text-white">
-                              {String(pNum).padStart(4, '0')}
-                            </span>
-                          </td>
-                          <td className="py-3 px-4 font-bold text-black dark:text-white">
-                            {p.name || p.program_name || `PROGRAM ${pNum}`}
-                          </td>
-                          <td className="py-3 px-4">
-                            <span className="inline-flex items-center px-2 py-0.5 rounded-full text-[11px] font-bold bg-primary/10 text-primary">
-                              {mc}
-                            </span>
-                          </td>
-                          <td className="py-3 px-4 text-center font-semibold text-gray-600 dark:text-gray-300">
-                            {stepCount}
-                          </td>
-                          <td className="py-3 px-4">
-                            <div className="flex items-center justify-end gap-2">
-                              <button
-                                type="button"
-                                onClick={() => handleOpenInGrid(p)}
-                                className="inline-flex items-center gap-1.5 rounded-lg bg-primary px-3 py-1.5 text-[11px] font-bold text-white hover:bg-primary/90 transition shadow-xs"
-                              >
-                                <LayoutGrid className="w-3.5 h-3.5" />
-                                <span>Buka Grid</span>
-                              </button>
-                              <button
-                                type="button"
-                                onClick={() => navigate('/programs')}
-                                className="inline-flex items-center gap-1.5 rounded-lg border border-stroke dark:border-strokedark px-2.5 py-1.5 text-[11px] font-bold text-gray-700 dark:text-gray-200 hover:bg-gray-100 dark:hover:bg-meta-4 transition"
-                              >
-                                <List className="w-3.5 h-3.5" />
-                                <span>Editor Biasa</span>
-                              </button>
-                              <button
-                                type="button"
-                                onClick={() => handleCompileAndExport(false, pNum)}
-                                disabled={isCompiling}
-                                className="inline-flex items-center gap-1 rounded-lg border border-indigo-300 dark:border-indigo-700 bg-indigo-50 dark:bg-indigo-950/40 px-2.5 py-1.5 text-[11px] font-bold text-indigo-700 dark:text-indigo-300 hover:bg-indigo-100 dark:hover:bg-indigo-900/60 transition"
-                              >
-                                <FileCode className="w-3.5 h-3.5" />
-                                <span>.PRG</span>
-                              </button>
-                              <button
-                                type="button"
-                                onClick={() => openFtpModal(pNum, p.name || p.program_name || `PROGRAM ${pNum}`, mc)}
-                                disabled={isTransferringFtp}
-                                title={`Kirim M_${String(pNum).padStart(4, '0')}.PRG via FTP ke Mesin ${mc}`}
-                                className="inline-flex items-center gap-1 rounded-lg border border-sky-300 dark:border-sky-700 bg-sky-50 dark:bg-sky-950/40 px-2.5 py-1.5 text-[11px] font-bold text-sky-700 dark:text-sky-300 hover:bg-sky-100 dark:hover:bg-sky-900/60 disabled:opacity-60 transition"
-                              >
-                                <Send className="w-3.5 h-3.5" />
-                                <span>Kirim FTP</span>
-                              </button>
-                            </div>
-                          </td>
-                        </tr>
-                      );
-                    })
-                  )}
-                </tbody>
-              </table>
-            </div>
-          </div>
-        </>
-      )}
-
-      {/* ============================================================ */}
-      {/* VIEW MODE 2: FULL-WIDTH PROPORTIONAL 2D MATRIX GRID          */}
-      {/* ============================================================ */}
-      {viewMode === 'GRID' && (
+    <>
         <div className="flex flex-col gap-3">
-          {/* TOP EDITOR BAR */}
-          <div className="rounded-xl border border-stroke bg-white dark:border-strokedark dark:bg-boxdark px-4 py-3 shadow-xs flex flex-wrap items-center justify-between gap-3">
-            <div className="flex items-center gap-2.5 flex-wrap">
-              <button
-                type="button"
-                onClick={() => {
-                  if (isDirty && !window.confirm('Ada perubahan yang belum disimpan. Tetap keluar tanpa menyimpan?')) return;
-                  setViewMode('LIST');
-                }}
-                className="inline-flex items-center gap-1.5 rounded-lg border border-stroke dark:border-strokedark px-3 py-1.5 text-xs font-bold text-gray-700 dark:text-gray-200 hover:bg-gray-100 dark:hover:bg-meta-4 transition"
-              >
-                <ArrowLeft className="w-3.5 h-3.5" />
-                <span>Daftar Program</span>
-              </button>
-
-              {/* Machine Selector (16F / 17F only) */}
-              <div className="flex items-center gap-1 bg-gray-100 dark:bg-meta-4/60 p-1 rounded-lg border border-stroke dark:border-strokedark">
-                <Cpu className="w-3.5 h-3.5 text-primary ml-1.5" />
-                {FOCUS_MACHINES.map((m) => (
-                  <button
-                    key={m.code}
-                    type="button"
-                    onClick={() => setActiveMachine(m.code)}
-                    className={`px-2.5 py-1 rounded-md text-xs font-bold transition ${
-                      activeMachine === m.code
-                        ? 'bg-primary text-white shadow-xs'
-                        : 'text-gray-600 dark:text-gray-300 hover:bg-white/70 dark:hover:bg-boxdark'
-                    }`}
-                  >
-                    {m.code}
-                  </button>
-                ))}
-              </div>
-
-              {/* Program Number & Name */}
-              <div className="flex items-center gap-2">
-                <input
-                  type="number"
-                  min={1}
-                  max={9999}
-                  value={programNo}
-                  onChange={(e) => setProgramNo(e.target.value)}
-                  className="w-20 rounded-lg border border-stroke dark:border-strokedark bg-gray-50 dark:bg-slate-900 px-2.5 py-1.5 text-xs font-extrabold text-black dark:text-white outline-none focus:border-primary"
-                  title="Nomor Program (1-9999)"
-                />
-                <input
-                  type="text"
-                  value={programName}
-                  onChange={(e) => setProgramName(e.target.value)}
-                  placeholder="Nama Program"
-                  className="w-56 rounded-lg border border-stroke dark:border-strokedark bg-gray-50 dark:bg-slate-900 px-2.5 py-1.5 text-xs font-bold text-black dark:text-white outline-none focus:border-primary uppercase"
-                />
-              </div>
-
-              {/* Typeconf Status Badge */}
-              {invalidFunctions.length === 0 ? (
-                <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-[10px] font-bold bg-emerald-50 text-emerald-700 border border-emerald-200 dark:bg-emerald-950/40 dark:text-emerald-300 dark:border-emerald-800">
-                  <CheckCircle2 className="w-3 h-3" />
-                  {configLoading ? 'Memuat CNF...' : `TYPECONF ${activeMachine} Valid`}
-                </span>
-              ) : (
-                <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-[10px] font-bold bg-rose-50 text-rose-700 border border-rose-200 dark:bg-rose-950/40 dark:text-rose-300 dark:border-rose-800">
-                  <AlertTriangle className="w-3 h-3" />
-                  {invalidFunctions.length} Fungsi Tidak Cocok
-                </span>
-              )}
-            </div>
-
-            {/* Action Buttons */}
-            <div className="flex items-center gap-2 flex-wrap">
-              <button
-                type="button"
-                onClick={handleSyncPrograms}
-                disabled={isSyncingPrograms}
-                title={`Sinkronkan / tarik program .PRG dari Mesin ${activeMachine} (HMI/FTP & workspace) ke Database`}
-                className="inline-flex items-center gap-1.5 rounded-lg border border-emerald-300 dark:border-emerald-700 bg-emerald-50 dark:bg-emerald-950/40 px-2.5 py-1.5 text-xs font-bold text-emerald-700 dark:text-emerald-300 hover:bg-emerald-100 dark:hover:bg-emerald-900/60 disabled:opacity-60 transition"
-              >
-                <RefreshCw className={`w-3.5 h-3.5 ${isSyncingPrograms ? 'animate-spin' : ''}`} />
-                <span>{isSyncingPrograms ? 'Menyinkronkan...' : 'Sinkronisasi Program'}</span>
-              </button>
-
-              <button
-                type="button"
-                onClick={handleStartNewGridProgram}
-                className="inline-flex items-center gap-1.5 rounded-lg border border-stroke dark:border-strokedark px-2.5 py-1.5 text-xs font-bold text-gray-700 dark:text-gray-200 hover:bg-gray-50 dark:hover:bg-meta-4 transition"
-              >
-                <Plus className="w-3.5 h-3.5 text-primary" />
-                <span>Tambah Program</span>
-              </button>
-
-              <button
-                type="button"
-                onClick={handleSaveProgram}
-                disabled={isSaving}
-                className={`inline-flex items-center gap-1.5 rounded-lg px-3.5 py-1.5 text-xs font-bold text-white disabled:opacity-60 transition shadow-xs ${
-                  isDirty ? 'bg-amber-500 hover:bg-amber-600 ring-2 ring-amber-300' : 'bg-primary hover:bg-primary/90'
-                }`}
-                title={isDirty ? 'Ada perubahan belum disimpan — klik Simpan' : 'Tidak ada perubahan'}
-              >
-                <Save className="w-3.5 h-3.5" />
-                <span>{isSaving ? 'Menyimpan...' : isDirty ? 'Simpan *' : 'Simpan'}</span>
-              </button>
-
-              <button
-                type="button"
-                onClick={() => handleCompileAndExport(false)}
-                disabled={isCompiling}
-                className="inline-flex items-center gap-1.5 rounded-lg border border-indigo-300 dark:border-indigo-700 bg-indigo-50 dark:bg-indigo-950/40 px-2.5 py-1.5 text-xs font-bold text-indigo-700 dark:text-indigo-300 hover:bg-indigo-100 dark:hover:bg-indigo-900/60 transition"
-              >
-                <FileCode className="w-3.5 h-3.5" />
-                <span>Compile .PRG</span>
-              </button>
-
-              <button
-                type="button"
-                onClick={() => handleCompileAndExport(true)}
-                disabled={isCompiling}
-                className="inline-flex items-center gap-1.5 rounded-lg border border-emerald-300 dark:border-emerald-700 bg-emerald-50 dark:bg-emerald-950/40 px-2.5 py-1.5 text-xs font-bold text-emerald-700 dark:text-emerald-300 hover:bg-emerald-100 dark:hover:bg-emerald-900/60 transition"
-              >
-                <Download className="w-3.5 h-3.5" />
-                <span>Export {activeMachine}</span>
-              </button>
-
-              <button
-                type="button"
-                onClick={() => openFtpModal(programNo, programName, activeMachine)}
-                disabled={isTransferringFtp}
-                title={`Kirim M_${String(parseInt(programNo, 10) || 0).padStart(4, '0')}.PRG via FTP ke Mesin ${activeMachine}`}
-                className="inline-flex items-center gap-1.5 rounded-lg border border-sky-300 dark:border-sky-700 bg-sky-50 dark:bg-sky-950/40 px-2.5 py-1.5 text-xs font-bold text-sky-700 dark:text-sky-300 hover:bg-sky-100 dark:hover:bg-sky-900/60 disabled:opacity-60 transition"
-              >
-                <Send className="w-3.5 h-3.5" />
-                <span>Kirim FTP</span>
-              </button>
-            </div>
-          </div>
+          <ProgramHeader
+            programNo={programNo}
+            onProgramNo={setProgramNo}
+            programName={programName}
+            onProgramName={setProgramName}
+            machines={machines}
+            machineCode={activeMachine}
+            onMachine={setActiveMachine}
+            invalid={invalidFunctions}
+            loadingConfig={configLoading}
+            usesBaseline={usesBaseline}
+            onBack={() => saving.leave(() => navigate('/programs'))}
+            onDownload={async () => (await saving.ensureSaved()) && download(Number(programNo), activeMachine)}
+            onSend={async () => (await saving.ensureSaved()) && send(Number(programNo), programName, activeMachine)}
+            sending={busy === 'send'}
+            onSave={saving.save}
+            isSaving={saving.isSaving}
+            isDirty={saving.isDirty}
+          >
+            <button type="button" onClick={() => setShowImport(true)} className={TOOL_BUTTON}>
+              <Import className="h-3.5 w-3.5" />
+              Impor langkah
+            </button>
+            <button type="button" onClick={handleExport} title="Simpan .PRG ke folder mesin di server" aria-label="Simpan .PRG ke folder mesin di server" className={`${TOOL_BUTTON} w-8 !px-0`}>
+              <FolderDown className="h-3.5 w-3.5" />
+            </button>
+          </ProgramHeader>
 
           {/* FULL-WIDTH PROPORTIONAL 2D MATRIX GRID */}
           <div className="rounded-xl border border-stroke bg-white dark:border-strokedark dark:bg-boxdark flex flex-col overflow-hidden shadow-xs">
@@ -1287,7 +767,7 @@ export default function ProgramMatrix() {
             </div>
 
             {/* 2D Scrollable Matrix (All 6 rows clearly visible, px-0 so sticky left-0 sits flush at x=0) */}
-            <div className="overflow-x-auto py-2 px-0 bg-slate-50/70 dark:bg-[#0b131e]">
+            <div className="overflow-x-auto py-2 px-0 bg-slate-50/70 dark:bg-[#161618]">
               <table className="border-collapse min-w-full">
                 <tbody>
                   {resourceRows.map((row) => {
@@ -1670,183 +1150,16 @@ export default function ProgramMatrix() {
             onInfoToast={(msg) => toast.info(msg)}
           />
         </div>
+      {showImport && (
+        <ImportProgramModal
+          programs={programs}
+          machines={machines}
+          machineCode={activeMachine}
+          excludeKey={programKey(activeMachine, programNo)}
+          onImport={handleImport}
+          onClose={() => setShowImport(false)}
+        />
       )}
-
-      {/* MODAL PILIH MODE PEMBUATAN PROGRAM (GRID VS BIASA) */}
-      {showCreateChoiceModal && (
-        <div
-          className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 backdrop-blur-[2px] p-4"
-          onClick={() => setShowCreateChoiceModal(false)}
-          role="dialog"
-          aria-modal="true"
-          aria-label="Pilih Mode Pembuatan Program"
-        >
-          <div
-            className="w-full max-w-lg rounded-2xl border border-stroke bg-white dark:border-strokedark dark:bg-boxdark shadow-2xl overflow-hidden"
-            onClick={(e) => e.stopPropagation()}
-          >
-            <div className="px-5 py-4 border-b border-stroke dark:border-strokedark flex items-center justify-between bg-gray-50/70 dark:bg-meta-4/30">
-              <div>
-                <h3 className="text-sm font-extrabold text-black dark:text-white">
-                  Tambah Program Baru ({activeMachine})
-                </h3>
-                <p className="text-[11px] text-gray-500 dark:text-gray-400">
-                  Pilih tampilan editor yang ingin digunakan untuk membuat program.
-                </p>
-              </div>
-              <button
-                type="button"
-                onClick={() => setShowCreateChoiceModal(false)}
-                className="p-1.5 rounded-lg hover:bg-gray-200 dark:hover:bg-meta-4 text-gray-500"
-              >
-                <X className="w-4 h-4" />
-              </button>
-            </div>
-
-            <div className="p-5 grid grid-cols-1 sm:grid-cols-2 gap-3">
-              <button
-                type="button"
-                onClick={handleStartNewGridProgram}
-                className="group text-left p-4 rounded-xl border-2 border-primary/40 bg-primary/5 hover:border-primary hover:bg-primary/10 transition flex flex-col gap-2"
-              >
-                <div className="w-10 h-10 rounded-xl bg-primary text-white flex items-center justify-center shadow-xs group-hover:scale-105 transition">
-                  <LayoutGrid className="w-5 h-5" />
-                </div>
-                <div>
-                  <div className="text-xs font-extrabold text-black dark:text-white">
-                    Grid Matrix (Kotak-Kotak)
-                  </div>
-                  <p className="text-[11px] text-gray-600 dark:text-gray-300 mt-1 leading-relaxed">
-                    Tampilan visual 2D ala OrgaTEX dengan drag & drop fungsi dan popup parameter.
-                  </p>
-                </div>
-              </button>
-
-              <button
-                type="button"
-                onClick={() => {
-                  setShowCreateChoiceModal(false);
-                  navigate('/programs');
-                }}
-                className="group text-left p-4 rounded-xl border border-stroke dark:border-strokedark bg-gray-50/60 dark:bg-meta-4/20 hover:border-primary/60 hover:bg-gray-100/80 dark:hover:bg-meta-4/40 transition flex flex-col gap-2"
-              >
-                <div className="w-10 h-10 rounded-xl bg-slate-700 text-white flex items-center justify-center shadow-xs group-hover:scale-105 transition">
-                  <List className="w-5 h-5" />
-                </div>
-                <div>
-                  <div className="text-xs font-extrabold text-black dark:text-white">
-                    Editor Biasa (Urutan Langkah)
-                  </div>
-                  <p className="text-[11px] text-gray-600 dark:text-gray-300 mt-1 leading-relaxed">
-                    Buka Program Studio dengan tampilan daftar langkah berurutan ke bawah.
-                  </p>
-                </div>
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
-
-      {/* MODAL KONFIRMASI KIRIM PROGRAM VIA FTP */}
-      {ftpModal && (
-        <div
-          className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 backdrop-blur-[2px] p-4"
-          onClick={() => !isTransferringFtp && setFtpModal(null)}
-          role="dialog"
-          aria-modal="true"
-          aria-label="Kirim Program via FTP"
-        >
-          <div
-            className="w-full max-w-md rounded-2xl border border-stroke bg-white dark:border-strokedark dark:bg-boxdark shadow-2xl overflow-hidden"
-            onClick={(e) => e.stopPropagation()}
-          >
-            <div className="px-5 py-4 border-b border-stroke dark:border-strokedark flex items-center justify-between bg-sky-50/70 dark:bg-sky-950/30">
-              <div className="flex items-center gap-2.5">
-                <div className="w-9 h-9 rounded-xl bg-sky-600 text-white flex items-center justify-center">
-                  <Server className="w-4 h-4" />
-                </div>
-                <div>
-                  <h3 className="text-sm font-extrabold text-black dark:text-white">
-                    Kirim Program ke FTP Mesin
-                  </h3>
-                  <p className="text-[11px] text-gray-500 dark:text-gray-400">
-                    M_{String(ftpModal.program_number).padStart(4, '0')}.PRG · {ftpModal.program_name}
-                  </p>
-                </div>
-              </div>
-              <button
-                type="button"
-                disabled={isTransferringFtp}
-                onClick={() => setFtpModal(null)}
-                className="p-1.5 rounded-lg hover:bg-gray-200 dark:hover:bg-meta-4 text-gray-500 disabled:opacity-40"
-              >
-                <X className="w-4 h-4" />
-              </button>
-            </div>
-
-            <div className="p-5 space-y-4">
-              <div>
-                <label className="block text-[11px] font-bold text-gray-600 dark:text-gray-300 mb-1.5">
-                  Target Mesin FTP
-                </label>
-                <select
-                  value={ftpModal.machine_code}
-                  disabled={isTransferringFtp}
-                  onChange={(e) =>
-                    setFtpModal((prev) => (prev ? { ...prev, machine_code: e.target.value } : prev))
-                  }
-                  className="w-full rounded-lg border border-stroke dark:border-strokedark bg-gray-50 dark:bg-meta-4 px-3 py-2 text-xs font-bold text-black dark:text-white focus:border-primary focus:outline-none"
-                >
-                  {FOCUS_MACHINES.map((m) => {
-                    const mInfo = machinesInfo.find(
-                      (item) => String(item.machine_no || '').trim().toUpperCase() === m.code
-                    );
-                    return (
-                      <option key={m.code} value={m.code}>
-                        {m.code}
-                        {mInfo?.ip_address ? ` (${mInfo.ip_address}:${mInfo.ftp_port || 21})` : ''}
-                      </option>
-                    );
-                  })}
-                </select>
-              </div>
-
-              {isDirty && (
-                <div className="rounded-lg border border-amber-300 dark:border-amber-700 bg-amber-50 dark:bg-amber-950/30 px-3 py-2 text-[11px] text-amber-800 dark:text-amber-300 flex items-start gap-2">
-                  <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5" />
-                  <span>
-                    Ada perubahan di editor yang belum disimpan. Klik <strong>Simpan</strong> dulu jika ingin perubahan terbaru ikut terkirim.
-                  </span>
-                </div>
-              )}
-
-              <p className="text-[11px] text-gray-600 dark:text-gray-300 leading-relaxed">
-                File <strong>M_{String(ftpModal.program_number).padStart(4, '0')}.PRG</strong> akan dikompilasi, divalidasi terhadap <code>TYPECONF</code>, lalu dikirim langsung via FTP ke kontroler mesin <strong>{ftpModal.machine_code}</strong>.
-              </p>
-
-              <div className="flex items-center justify-end gap-2 pt-1">
-                <button
-                  type="button"
-                  disabled={isTransferringFtp}
-                  onClick={() => setFtpModal(null)}
-                  className="rounded-lg border border-stroke dark:border-strokedark px-3.5 py-2 text-xs font-bold text-gray-700 dark:text-gray-200 hover:bg-gray-100 dark:hover:bg-meta-4 disabled:opacity-40 transition"
-                >
-                  Batal
-                </button>
-                <button
-                  type="button"
-                  disabled={isTransferringFtp}
-                  onClick={handleSendFtp}
-                  className="inline-flex items-center gap-1.5 rounded-lg bg-sky-600 hover:bg-sky-700 px-4 py-2 text-xs font-bold text-white disabled:opacity-60 transition shadow-xs"
-                >
-                  <Send className="w-3.5 h-3.5" />
-                  <span>{isTransferringFtp ? 'Mengirim ke FTP...' : `Kirim ke FTP ${ftpModal.machine_code}`}</span>
-                </button>
-              </div>
-            </div>
-          </div>
-        </div>
-      )}
-    </div>
+    </>
   );
 }

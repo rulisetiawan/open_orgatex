@@ -1,7 +1,6 @@
 import React, { useState } from 'react';
 import { Navigate, useLocation, useNavigate } from 'react-router-dom';
 import {
-  Layers,
   Lock,
   User,
   Eye,
@@ -11,6 +10,7 @@ import {
   Moon,
   LogIn,
 } from 'lucide-react';
+import Logo from '../components/UI/Logo';
 import { useAuth } from '../context/AuthContext';
 import { useTheme } from '../context/ThemeContext';
 import { getApiErrorMessage } from '../services/api';
@@ -58,37 +58,35 @@ const Login = () => {
   const isDark = theme === 'dark';
 
   return (
-    <div className="min-h-screen flex flex-col justify-center items-center bg-whiten dark:bg-boxdark-2 px-4 py-8 transition-colors duration-200 relative">
+    <div className="min-h-screen flex flex-col justify-center items-center app-backdrop login-backdrop px-4 py-8 transition-colors duration-200 relative">
       {/* Theme Toggle */}
       <button
         type="button"
         onClick={toggleTheme}
         aria-label={isDark ? 'Switch to Light Mode' : 'Switch to Dark Mode'}
         title={isDark ? 'Mode Terang' : 'Mode Gelap'}
-        className="fixed top-4 right-4 flex h-10 w-10 items-center justify-center rounded-lg border border-stroke bg-white hover:bg-gray-2 dark:border-strokedark dark:bg-boxdark dark:text-white shadow-sm transition-colors cursor-pointer"
+        className="fixed top-4 right-4 flex h-10 w-10 items-center justify-center rounded-full text-body hover:bg-black/5 dark:text-bodydark dark:hover:bg-white/10 transition-colors cursor-pointer"
       >
         {isDark ? (
-          <Sun className="h-4 w-4 text-amber-400" />
+          <Sun className="h-4 w-4" />
         ) : (
-          <Moon className="h-4 w-4 text-slate-700" />
+          <Moon className="h-4 w-4" />
         )}
       </button>
 
-      <div className="w-full max-w-md">
+      <div className="w-full max-w-sm">
         {/* Brand Header */}
         <div className="flex flex-col items-center mb-6">
-          <div className="flex h-12 w-12 items-center justify-center rounded-xl bg-primary text-white shadow-md mb-3">
-            <Layers className="h-6 w-6" />
-          </div>
-          <h1 className="text-xl font-bold tracking-tight text-black dark:text-white">
+          <Logo className="mb-4 h-24 w-auto" />
+          <h1 className="text-sm text-body dark:text-bodydark">
             SMM Digital Automation
           </h1>
         </div>
 
         {/* Login Card */}
-        <div className="rounded-xl border border-stroke bg-white dark:border-strokedark dark:bg-boxdark shadow-default p-6 sm:p-8">
+        <div className="glass rounded-3xl p-6 sm:p-8">
           <div className="mb-6">
-            <h2 className="text-lg font-bold text-black dark:text-white">
+            <h2 className="text-base font-medium text-black dark:text-white">
               Masuk ke Sistem
             </h2>
             <p className="text-xs text-body dark:text-bodydark mt-1">
@@ -110,7 +108,7 @@ const Login = () => {
             <div>
               <label
                 htmlFor="login-username"
-                className="block text-xs font-semibold text-black dark:text-white mb-1.5"
+                className="block text-xs text-black dark:text-white mb-1.5"
               >
                 Username atau Email
               </label>
@@ -135,7 +133,7 @@ const Login = () => {
             <div>
               <label
                 htmlFor="login-password"
-                className="block text-xs font-semibold text-black dark:text-white mb-1.5"
+                className="block text-xs text-black dark:text-white mb-1.5"
               >
                 Password
               </label>

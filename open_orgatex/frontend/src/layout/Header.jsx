@@ -1,5 +1,5 @@
 import React, { useState, useEffect } from 'react';
-import { Menu, Sun, Moon, Clock, PanelLeftClose, PanelLeftOpen, LogOut, Loader2 } from 'lucide-react';
+import { Menu, Sun, Moon, PanelLeftClose, PanelLeftOpen, LogOut, Loader2 } from 'lucide-react';
 import { useTheme } from '../context/ThemeContext';
 import { useAuth } from '../context/AuthContext';
 import { useApiLoading } from '../components/UI/GlobalApiLoader';
@@ -45,8 +45,8 @@ const Header = ({ sidebarOpen, setSidebarOpen, desktopCollapsed, setDesktopColla
   const handleToggle = setDarkMode ? () => setDarkMode(!darkMode) : toggleTheme;
 
   return (
-    <header className="sticky top-0 z-40 flex w-full border-b border-stroke bg-white/95 backdrop-blur shadow-sm dark:border-strokedark dark:bg-boxdark/95 transition-colors duration-200">
-      <div className="flex flex-grow items-center justify-between px-4 py-3 md:px-6 2xl:px-8">
+    <header className="sticky top-0 z-40 glass-bar flex w-full transition-colors duration-200">
+      <div className="flex flex-grow items-center justify-between px-4 py-2.5 md:px-6 2xl:px-8">
         <div className="flex items-center gap-3 sm:gap-4">
           {/* Hamburger Toggle for Mobile */}
           <button
@@ -54,7 +54,7 @@ const Header = ({ sidebarOpen, setSidebarOpen, desktopCollapsed, setDesktopColla
             onClick={() => setSidebarOpen(!sidebarOpen)}
             aria-expanded={sidebarOpen}
             aria-label="Toggle Navigation"
-            className="block rounded-lg border border-stroke bg-white p-2 shadow-sm dark:border-strokedark dark:bg-meta-4 lg:hidden hover:border-primary transition-colors"
+            className="flex h-8 w-8 items-center justify-center rounded-lg text-body hover:bg-black/5 hover:text-black dark:text-bodydark dark:hover:bg-white/10 dark:hover:text-white transition-colors cursor-pointer lg:hidden"
           >
             <Menu className="h-5 w-5 text-black dark:text-white" />
           </button>
@@ -65,9 +65,9 @@ const Header = ({ sidebarOpen, setSidebarOpen, desktopCollapsed, setDesktopColla
               type="button"
               onClick={() => setDesktopCollapsed(!desktopCollapsed)}
               aria-expanded={!desktopCollapsed}
-              aria-label={desktopCollapsed ? 'Buka Sidebar' : 'Tutup Sidebar'}
-              title={desktopCollapsed ? 'Tampilkan Sidebar' : 'Tutup Sidebar'}
-              className="hidden lg:flex items-center justify-center rounded-lg border border-stroke bg-white p-2 shadow-sm dark:border-strokedark dark:bg-meta-4 hover:border-primary hover:text-primary transition-colors text-black dark:text-white"
+              aria-label={desktopCollapsed ? 'Perlebar menu' : 'Perkecil menu'}
+              title={desktopCollapsed ? 'Perlebar menu' : 'Perkecil menu'}
+              className="hidden lg:flex h-8 w-8 items-center justify-center rounded-lg text-body hover:bg-black/5 hover:text-black dark:text-bodydark dark:hover:bg-white/10 dark:hover:text-white transition-colors cursor-pointer"
             >
               {desktopCollapsed ? (
                 <PanelLeftOpen className="h-4 w-4" />
@@ -81,18 +81,18 @@ const Header = ({ sidebarOpen, setSidebarOpen, desktopCollapsed, setDesktopColla
           <div
             role="status"
             aria-live="polite"
-            className={`hidden sm:flex items-center gap-1.5 px-2.5 py-1 rounded-full border ${
+            className={`hidden sm:flex items-center gap-1.5 text-xs ${
               isOnline
-                ? 'bg-emerald-500/10 border-emerald-500/20 text-emerald-600 dark:text-emerald-400'
-                : 'bg-rose-500/10 border-rose-500/30 text-rose-600 dark:text-rose-400'
+                ? 'text-body dark:text-bodydark'
+                : 'text-rose-600 dark:text-rose-400'
             }`}
           >
             <span
-              className={`h-2 w-2 rounded-full ${
-                isOnline ? 'bg-emerald-500 animate-pulse' : 'bg-rose-500'
+              className={`h-1.5 w-1.5 rounded-full ${
+                isOnline ? 'bg-emerald-500' : 'bg-rose-500'
               }`}
             />
-            <span className="text-xs font-semibold">{isOnline ? 'Online' : 'Offline'}</span>
+            <span>{isOnline ? 'Online' : 'Offline'}</span>
           </div>
 
           {/* Global API Loading Indicator */}
@@ -100,25 +100,24 @@ const Header = ({ sidebarOpen, setSidebarOpen, desktopCollapsed, setDesktopColla
             <div
               role="status"
               aria-live="polite"
-              className="flex items-center gap-1.5 px-2.5 py-1 rounded-full border border-primary/25 dark:border-secondary/30 bg-primary/10 dark:bg-secondary/15 text-primary dark:text-secondary"
+              className="flex items-center gap-1.5 text-xs text-body dark:text-bodydark"
             >
               <Loader2 className="h-3.5 w-3.5 animate-spin motion-reduce:animate-none" />
-              <span className="text-xs font-semibold">Memuat data...</span>
+              <span>Memuat data...</span>
             </div>
           )}
         </div>
 
         {/* Center / Right: Shift, Clock, Dark/Light Mode, User Profile */}
-        <div className="flex items-center gap-3 sm:gap-6">
+        <div className="flex items-center gap-1.5 sm:gap-2">
           {/* Shift & Real-time Clock */}
-          <div className="hidden md:flex items-center gap-3 border-r border-stroke dark:border-strokedark pr-5">
-            <div className="flex items-center gap-1.5 px-2.5 py-1 rounded-md bg-gray dark:bg-meta-4 text-xs font-semibold text-black dark:text-white">
-              <Clock className="w-3.5 h-3.5 text-primary" />
+          <div className="hidden md:flex items-center gap-3 pr-3 text-xs text-body dark:text-bodydark">
+            <div className="flex items-center text-black dark:text-white">
               <span className="font-mono tabular-nums">{clock || '--:--:--'}</span>
             </div>
-            <div className="text-xs font-medium text-body dark:text-bodydark flex items-center gap-1.5">
-              <span className="font-semibold text-black dark:text-white">{shiftInfo.label}</span>
-              <span className="text-gray-400">({shiftInfo.time})</span>
+            <div className="flex items-center gap-1.5">
+              <span className="text-black dark:text-white">{shiftInfo.label}</span>
+              <span>{shiftInfo.time}</span>
             </div>
           </div>
 
@@ -126,25 +125,25 @@ const Header = ({ sidebarOpen, setSidebarOpen, desktopCollapsed, setDesktopColla
           <button
             onClick={handleToggle}
             type="button"
-            className="relative flex h-9 w-9 items-center justify-center rounded-lg border border-stroke bg-gray hover:bg-gray-2 hover:text-primary dark:border-strokedark dark:bg-meta-4 dark:text-white dark:hover:bg-slate-800 transition-all shadow-sm cursor-pointer"
+            className="flex h-8 w-8 items-center justify-center rounded-lg text-body hover:bg-black/5 hover:text-black dark:text-bodydark dark:hover:bg-white/10 dark:hover:text-white transition-colors cursor-pointer"
             aria-label={isDark ? 'Switch to Light Mode' : 'Switch to Dark Mode'}
             title={isDark ? 'Mode Terang' : 'Mode Gelap'}
           >
             {isDark ? (
-              <Sun className="h-4 w-4 text-amber-400 transition-transform hover:rotate-45" />
+              <Sun className="h-4 w-4" />
             ) : (
-              <Moon className="h-4 w-4 text-slate-700 transition-transform hover:-rotate-12" />
+              <Moon className="h-4 w-4" />
             )}
           </button>
 
           {/* User Profile Info & Logout */}
           <div className="flex items-center gap-2.5 pl-2">
             <div className="hidden text-right lg:block">
-              <span className="block text-xs font-bold text-black dark:text-bodydark1 leading-tight">
+              <span className="block text-xs font-medium text-black dark:text-bodydark1 leading-tight">
                 {user?.display_name || user?.username || 'Operator'}
               </span>
               {user?.role_name || user?.role_code ? (
-                <span className="block text-[10px] font-medium text-body dark:text-bodydark">
+                <span className="block text-[11px] text-body dark:text-bodydark">
                   {user.role_name || user.role_code}
                 </span>
               ) : null}
@@ -152,7 +151,7 @@ const Header = ({ sidebarOpen, setSidebarOpen, desktopCollapsed, setDesktopColla
             <div
               aria-hidden="true"
               title={user?.display_name || user?.username || 'Operator'}
-              className="h-8 w-8 rounded-lg bg-primary/10 border border-primary/20 text-primary dark:bg-primary/20 dark:text-secondary flex items-center justify-center font-bold text-xs shadow-xs"
+              className="h-8 w-8 rounded-full bg-primary/10 text-primary dark:bg-primary/25 dark:text-secondary flex items-center justify-center font-medium text-[11px]"
             >
               {(user?.display_name || user?.username || 'OP')
                 .split(/[\s-]+/)
@@ -166,7 +165,7 @@ const Header = ({ sidebarOpen, setSidebarOpen, desktopCollapsed, setDesktopColla
               onClick={logout}
               aria-label="Keluar"
               title="Keluar (Logout)"
-              className="flex h-8 w-8 items-center justify-center rounded-lg border border-stroke bg-gray text-body hover:border-rose-500/40 hover:bg-rose-500/10 hover:text-rose-600 dark:border-strokedark dark:bg-meta-4 dark:text-bodydark dark:hover:text-rose-400 transition-colors cursor-pointer"
+              className="flex h-8 w-8 items-center justify-center rounded-lg text-body hover:bg-black/5 hover:text-black dark:text-bodydark dark:hover:bg-white/10 dark:hover:text-white transition-colors cursor-pointer"
             >
               <LogOut className="h-4 w-4" />
             </button>

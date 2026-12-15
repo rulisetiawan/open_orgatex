@@ -30,7 +30,7 @@ export const isValueFunctionRecord = (f) => {
 
 export default function ValueFunctions() {
   const navigate = useNavigate();
-  const { toast } = useToast();
+  const { toast, confirm } = useToast();
   const [formulas, setFormulas] = useState([]);
   const [machineGroups, setMachineGroups] = useState([]);
   const [loading, setLoading] = useState(false);
@@ -98,7 +98,12 @@ export default function ValueFunctions() {
   };
 
   const handleDelete = async (f) => {
-    if (!window.confirm(`Hapus fungsi "${f.name}" (${f.code})?`)) return;
+    const ok = await confirm(`"${f.name}" (${f.code}) akan dihapus.`, {
+      title: 'Hapus fungsi?',
+      confirmText: 'Hapus',
+      danger: true,
+    });
+    if (!ok) return;
     try {
       await api.delete(`/formulas/${f.id}`);
       toast.success(`Fungsi "${f.name}" dihapus.`);
@@ -143,7 +148,7 @@ export default function ValueFunctions() {
           <button
             type="button"
             onClick={handleCreateNew}
-            className="flex items-center gap-1.5 px-4 py-2 text-xs font-bold rounded-lg bg-emerald-600 text-white hover:bg-emerald-700 shadow-sm transition"
+            className="flex items-center gap-1.5 px-4 py-2 text-xs font-bold rounded-lg bg-primary text-white hover:bg-primary/90 shadow-sm transition"
           >
             <Plus className="h-4 w-4" />
             <span>Buat Fungsi Baru</span>
@@ -190,7 +195,7 @@ export default function ValueFunctions() {
           <button
             type="button"
             onClick={handleCreateNew}
-            className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-bold rounded-lg bg-emerald-600 text-white hover:bg-emerald-700 transition"
+            className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-bold rounded-lg bg-primary text-white hover:bg-primary/90 transition"
           >
             <Plus className="h-4 w-4" /> Buat Fungsi Baru
           </button>

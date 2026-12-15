@@ -1,0 +1,8 @@
+{
+  "_keterangan": "Override pemetaan mesin Orgatex -> asset_id Dashboard DA. Mesin berformat nomor+lane (1A, 10B) otomatis menjadi JF-L<lane>-<nomor>, misalnya 1A -> JF-LA-01. Isi null untuk mesin yang tidak boleh dikirim ke DA.",
+  "overrides": {
+    "DA01": null,
+    "M_95": null,
+    "A003": null
+  }
+}

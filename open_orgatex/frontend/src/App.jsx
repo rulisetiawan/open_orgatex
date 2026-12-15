@@ -41,6 +41,8 @@ const MachineGroups = lazyWithRetry(() => import('./pages/MachineGroups'));
 const Recipes = lazyWithRetry(() => import('./pages/Recipes'));
 const Programs = lazyWithRetry(() => import('./pages/Programs'));
 const ProgramMatrix = lazyWithRetry(() => import('./pages/ProgramMatrix'));
+const ProgramList = lazyWithRetry(() => import('./pages/ProgramList'));
+const ProgramNew = lazyWithRetry(() => import('./pages/ProgramNew'));
 const Formulas = lazyWithRetry(() => import('./pages/Formulas'));
 const FormulaEditorPage = lazyWithRetry(() => import('./pages/FormulaEditorPage'));
 const ValueFunctions = lazyWithRetry(() => import('./pages/ValueFunctions'));
@@ -107,17 +109,18 @@ function App() {
                   <Suspense fallback={<PageLoader />}>
                     <Routes>
                       <Route path="/" element={<Dashboard />} />
-                      <Route path="/process-analyser" element={<Logs />} />
-                      <Route path="/batch-history" element={<Logs defaultTab="archive" />} />
-                      <Route path="/logs" element={<Navigate to="/process-analyser" replace />} />
+                      <Route path="/process-analyser" element={<Navigate to="/" replace />} />
+                      <Route path="/batch-history" element={<Logs />} />
+                      <Route path="/logs" element={<Navigate to="/batch-history" replace />} />
                       <Route path="/machines" element={<Machines />} />
                       <Route path="/machine-groups" element={<MachineGroups />} />
                       <Route path="/tag-mapping" element={<TagMapping />} />
                       <Route path="/recipes" element={<Recipes />} />
-                      <Route path="/programs" element={<Programs routeMode="LIST" />} />
-                      <Route path="/programs/new" element={<Programs routeMode="NEW" />} />
-                      <Route path="/programs/:programNo/edit" element={<Programs routeMode="EDITOR" />} />
-                      <Route path="/programs-matrix" element={<ProgramMatrix />} />
+                      <Route path="/programs" element={<ProgramList />} />
+                      <Route path="/programs/new" element={<ProgramNew />} />
+                      <Route path="/programs/:programNo/edit" element={<Programs />} />
+                      <Route path="/programs/:programNo/grid" element={<ProgramMatrix />} />
+                      <Route path="/programs-matrix" element={<Navigate to="/programs" replace />} />
                       <Route path="/formulas" element={<Formulas />} />
                       <Route path="/formulas/new" element={<FormulaEditorPage functionOnly={false} />} />
                       <Route path="/formulas/:id/edit" element={<FormulaEditorPage functionOnly={false} />} />

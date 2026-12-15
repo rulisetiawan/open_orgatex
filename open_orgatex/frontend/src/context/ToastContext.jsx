@@ -35,6 +35,7 @@ export function ToastProvider({ children }) {
   // Native <dialog> confirmation state
   const [confirmState, setConfirmState] = useState(null);
   const dialogRef = useRef(null);
+  const confirmButtonRef = useRef(null);
 
   const dismiss = useCallback((id) => {
     const timer = timersRef.current.get(id);
@@ -81,6 +82,7 @@ export function ToastProvider({ children }) {
     [notify, dismiss]
   );
 
+  // Hasil: true (lanjut), false (batal), atau 'discard' bila `discardText` diisi dan dipilih
   const confirm = useCallback((message, options = {}) => {
     return new Promise((resolve) => {
       setConfirmState({
@@ -88,6 +90,7 @@ export function ToastProvider({ children }) {
         title: options.title || 'Konfirmasi Tindakan',
         confirmText: options.confirmText || 'Ya, Lanjutkan',
         cancelText: options.cancelText || 'Batal',
+        discardText: options.discardText || null,
         danger: Boolean(options.danger),
         resolve,
       });
@@ -134,6 +137,8 @@ export function ToastProvider({ children }) {
     if (!dlg) return;
     if (confirmState) {
       if (!dlg.open) dlg.showModal();
+      // showModal memfokuskan tombol pertama; jangan sampai Enter membuang perubahan
+      if (confirmState.discardText) confirmButtonRef.current?.focus();
     } else if (dlg.open) {
       dlg.close();
     }
@@ -203,44 +208,40 @@ export function ToastProvider({ children }) {
             handleConfirmClose(false);
           }
         }}
-        className="m-auto w-full max-w-md rounded-2xl border border-stroke dark:border-strokedark bg-white dark:bg-boxdark p-0 text-black dark:text-white shadow-2xl backdrop:bg-black/60 backdrop:backdrop-blur-sm"
+        aria-labelledby="confirm-title"
+        aria-describedby="confirm-message"
+        className="m-auto w-[calc(100%-2rem)] max-w-sm rounded-2xl border border-stroke bg-white p-0 text-black shadow-2xl backdrop:bg-black/25 backdrop:backdrop-blur-sm dark:border-strokedark dark:bg-boxdark dark:text-white"
       >
         {confirmState && (
-          <div className="p-5 space-y-4">
-            <div className="flex items-start gap-3">
-              <div
-                className={`p-2 rounded-xl shrink-0 ${
-                  confirmState.danger
-                    ? 'bg-rose-500/10 text-rose-600 dark:text-rose-400'
-                    : 'bg-primary/10 text-primary dark:text-secondary'
-                }`}
-              >
-                <AlertTriangle className="h-5 w-5" />
-              </div>
-              <div className="flex-1 min-w-0">
-                <h3 className="text-sm font-bold text-black dark:text-white">{confirmState.title}</h3>
-                <p className="mt-1.5 text-xs text-body dark:text-bodydark whitespace-pre-line leading-relaxed">
-                  {confirmState.message}
-                </p>
-              </div>
-            </div>
+          <div className="p-5">
+            <h3 id="confirm-title" className="text-base font-semibold tracking-tight">{confirmState.title}</h3>
+            <p id="confirm-message" className="mt-1.5 whitespace-pre-line break-words text-sm leading-relaxed text-body dark:text-bodydark">
+              {confirmState.message}
+            </p>
 
-            <div className="flex items-center justify-end gap-2 pt-3 border-t border-stroke dark:border-strokedark">
+            <div className="mt-5 flex flex-wrap items-center justify-end gap-2">
+              {confirmState.discardText && (
+                <button
+                  type="button"
+                  onClick={() => handleConfirmClose('discard')}
+                  className="-ml-3 mr-auto h-9 rounded-lg px-3 text-sm text-danger transition-colors hover:bg-danger/10"
+                >
+                  {confirmState.discardText}
+                </button>
+              )}
               <button
                 type="button"
                 onClick={() => handleConfirmClose(false)}
-                className="px-4 py-2 rounded-lg text-xs font-semibold border border-stroke dark:border-strokedark bg-gray hover:bg-gray-200 dark:bg-meta-4 dark:hover:bg-meta-4/80 text-black dark:text-white transition"
+                className="h-9 rounded-lg bg-gray-100 px-4 text-sm text-black transition-colors hover:bg-gray-200 dark:bg-meta-4 dark:text-white dark:hover:bg-meta-4/80"
               >
                 {confirmState.cancelText}
               </button>
               <button
                 type="button"
-                autoFocus
+                ref={confirmButtonRef}
                 onClick={() => handleConfirmClose(true)}
-                className={`px-4 py-2 rounded-lg text-xs font-bold text-white shadow-sm transition ${
-                  confirmState.danger
-                    ? 'bg-rose-600 hover:bg-rose-700'
-                    : 'bg-primary hover:bg-primary/90'
+                className={`min-h-9 rounded-lg px-4 py-1.5 text-sm font-medium text-white transition-colors ${
+                  confirmState.danger ? 'bg-danger hover:bg-danger/90' : 'bg-primary hover:bg-primary/90'
                 }`}
               >
                 {confirmState.confirmText}

@@ -2,27 +2,20 @@ import React, { useState, useEffect, useMemo } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useToast } from '../context/ToastContext';
 import {
-  Server,
   Plus,
   Search,
-  Trash2,
   CheckCircle2,
-  AlertCircle,
   RefreshCw,
   Database,
-  Activity,
-  LineChart,
   Radar,
-  Sliders,
   Network,
   Settings,
-  FlaskConical,
-  Check,
-  ExternalLink,
   Edit,
-  ShieldCheck,
-  Flame
+  LayoutGrid,
+  List,
 } from 'lucide-react';
+import { MachineCards, MachineTable, STATUS_LABEL } from '../components/Machines/MachineConfigList';
+import { OTHER_LANE, groupByLane, machineLane } from '../utils/machineLane';
 
 const API_BASE = '/api';
 
@@ -33,6 +26,24 @@ const Machines = () => {
   const [loading, setLoading] = useState(false);
   const [searchTerm, setSearchTerm] = useState('');
   const [groupFilter, setGroupFilter] = useState('ALL');
+  const [laneFilter, setLaneFilter] = useState('ALL');
+  const [statusFilter, setStatusFilter] = useState('ALL');
+  const [viewMode, setViewMode] = useState(() => {
+    try {
+      return localStorage.getItem('machines_view') === 'CARD' ? 'CARD' : 'TABLE';
+    } catch {
+      return 'TABLE';
+    }
+  });
+
+  const changeView = (mode) => {
+    setViewMode(mode);
+    try {
+      localStorage.setItem('machines_view', mode);
+    } catch {
+      // Pilihan tampilan hanya kenyamanan; abaikan bila penyimpanan diblokir
+    }
+  };
 
   // Modals
   const [editModalOpen, setEditModalOpen] = useState(false);
@@ -309,12 +320,25 @@ const Machines = () => {
     machines.forEach((m) => {
       if (m.group_name) groups.add(m.group_name);
     });
-    return ['ALL', ...Array.from(groups)];
+    return Array.from(groups).sort((a, b) => a.localeCompare(b, 'id', { numeric: true }));
   }, [machines]);
+
+  const laneOptions = useMemo(() => groupByLane(machines).map(({ lane, items }) => ({ lane, count: items.length })), [machines]);
+  const statusOptions = useMemo(() => Array.from(new Set(machines.map((m) => m.status).filter(Boolean))).sort(), [machines]);
+  const filtersActive = groupFilter !== 'ALL' || laneFilter !== 'ALL' || statusFilter !== 'ALL' || searchTerm.trim() !== '';
+
+  const resetFilters = () => {
+    setGroupFilter('ALL');
+    setLaneFilter('ALL');
+    setStatusFilter('ALL');
+    setSearchTerm('');
+  };
 
   const filteredMachines = useMemo(() => {
     return machines.filter((m) => {
       if (groupFilter !== 'ALL' && m.group_name !== groupFilter) return false;
+      if (laneFilter !== 'ALL' && machineLane(m.machine_no).lane !== laneFilter) return false;
+      if (statusFilter !== 'ALL' && m.status !== statusFilter) return false;
       if (!searchTerm.trim()) return true;
       const q = searchTerm.toLowerCase();
       return (
@@ -324,7 +348,10 @@ const Machines = () => {
         (m.controller_type || '').toLowerCase().includes(q)
       );
     });
-  }, [machines, groupFilter, searchTerm]);
+  }, [machines, groupFilter, laneFilter, statusFilter, searchTerm]);
+
+  const lanes = useMemo(() => groupByLane(filteredMachines), [filteredMachines]);
+  const openChart = (m) => navigate(`/process-analyser?machine=${m.machine_no}`);
 
   return (
     <div className="space-y-6">
@@ -401,149 +428,89 @@ const Machines = () => {
         </div>
       )}
 
-      {/* SEARCH & GROUP FILTER BAR */}
-      <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-3 bg-white dark:bg-boxdark p-3 rounded-xl border border-stroke dark:border-strokedark shadow-xs">
-        <div className="relative flex-1">
-          <Search className="h-4 w-4 absolute left-3 top-1/2 -translate-y-1/2 text-gray-400" />
+      {/* FILTER: cari, lane, grup, status, tampilan */}
+      <div className="flex flex-wrap items-center gap-2.5">
+        <div className="relative w-full sm:w-64">
+          <Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-gray-400" />
           <input
             type="text"
             value={searchTerm}
             onChange={(e) => setSearchTerm(e.target.value)}
-            placeholder="Cari nomor mesin, nama tampilan, IP HMI, atau tipe kontroler..."
-            className="w-full pl-9 pr-3 py-1.5 text-xs bg-gray dark:bg-meta-4/50 border border-stroke dark:border-strokedark rounded-lg text-black dark:text-white outline-none focus:border-primary"
+            placeholder="Cari mesin, IP, atau tipe..."
+            aria-label="Cari mesin"
+            className="w-full rounded-lg border border-stroke bg-white py-1.5 pl-9 pr-3 text-xs text-black dark:border-strokedark dark:bg-boxdark dark:text-white"
           />
         </div>
-        <div className="flex items-center gap-1.5 overflow-x-auto">
-          {machineGroups.map((g) => (
+
+        <div role="group" aria-label="Filter lane" className="flex flex-wrap items-center gap-0.5 rounded-xl bg-black/5 p-1 dark:bg-white/10">
+          {[{ lane: 'ALL', count: machines.length }, ...laneOptions].map(({ lane, count }) => (
             <button
-              key={g}
+              key={lane}
               type="button"
-              onClick={() => setGroupFilter(g)}
-              className={`px-3 py-1.5 rounded-lg text-xs font-semibold whitespace-nowrap transition ${
-                groupFilter === g
-                  ? 'bg-primary text-white shadow-xs'
-                  : 'bg-gray dark:bg-meta-4 text-body dark:text-bodydark hover:text-black dark:hover:text-white'
-              }`}
+              aria-pressed={laneFilter === lane}
+              title={`${lane === 'ALL' ? 'Semua lane' : lane === OTHER_LANE ? 'Mesin di luar lane' : `Lane ${lane}`}: ${count} mesin`}
+              onClick={() => setLaneFilter(lane)}
+              className={`rounded-lg px-2.5 py-1 text-xs transition-colors ${laneFilter === lane ? 'bg-white text-black shadow-xs dark:bg-slate-700 dark:text-white' : 'text-body hover:text-black dark:text-bodydark dark:hover:text-white'}`}
             >
-              {g === 'ALL' ? `Semua (${machines.length})` : g}
+              {lane === 'ALL' ? 'Semua' : lane}
             </button>
           ))}
         </div>
+
+        <select value={groupFilter} onChange={(e) => setGroupFilter(e.target.value)} aria-label="Filter grup mesin" className="rounded-lg border border-stroke bg-white py-1.5 pl-2.5 text-xs text-black dark:border-strokedark dark:bg-boxdark dark:text-white">
+          <option value="ALL">Semua grup</option>
+          {machineGroups.map((g) => (
+            <option key={g} value={g}>{g}</option>
+          ))}
+        </select>
+
+        <select value={statusFilter} onChange={(e) => setStatusFilter(e.target.value)} aria-label="Filter status" className="rounded-lg border border-stroke bg-white py-1.5 pl-2.5 text-xs text-black dark:border-strokedark dark:bg-boxdark dark:text-white">
+          <option value="ALL">Semua status</option>
+          {statusOptions.map((st) => (
+            <option key={st} value={st}>{STATUS_LABEL[st] || st}</option>
+          ))}
+        </select>
+
+        {filtersActive && (
+          <button type="button" onClick={resetFilters} className="rounded-lg px-2 py-1.5 text-xs text-primary hover:bg-primary/10 dark:text-secondary transition-colors">
+            Reset
+          </button>
+        )}
+
+        <div className="ml-auto flex items-center gap-3">
+          <span className="text-xs text-body dark:text-bodydark">
+            {filtersActive ? `${filteredMachines.length} dari ${machines.length}` : machines.length} mesin
+          </span>
+          <div role="group" aria-label="Tampilan" className="flex items-center gap-0.5 rounded-xl bg-black/5 p-1 dark:bg-white/10">
+            {[['TABLE', 'Tabel', List], ['CARD', 'Kartu', LayoutGrid]].map(([mode, label, Icon]) => (
+              <button
+                key={mode}
+                type="button"
+                aria-pressed={viewMode === mode}
+                onClick={() => changeView(mode)}
+                className={`inline-flex items-center gap-1.5 rounded-lg px-2.5 py-1 text-xs transition-colors ${viewMode === mode ? 'bg-white text-black shadow-xs dark:bg-slate-700 dark:text-white' : 'text-body hover:text-black dark:text-bodydark dark:hover:text-white'}`}
+              >
+                <Icon className="h-3.5 w-3.5" /> {label}
+              </button>
+            ))}
+          </div>
+        </div>
       </div>
 
-      {/* MACHINE TILES LIST (UCMachineList) */}
-      <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-5">
-        {filteredMachines.map((m) => {
-          const isOnline = m.status === 'ONLINE' || m.status === 'RUNNING';
-          return (
-            <div
-              key={m.machine_no}
-              className="rounded-lg border border-stroke bg-white dark:border-strokedark dark:bg-boxdark shadow-sm hover:shadow-md transition-shadow overflow-hidden"
-            >
-              <div className="flex items-center justify-between p-4 border-b border-stroke dark:border-strokedark">
-                <div className="flex items-center gap-2.5">
-                  <div className={`w-3 h-3 rounded-full ${isOnline ? 'bg-success animate-pulse' : 'bg-gray-400'}`} />
-                  <div>
-                    <h3 className="font-extrabold text-base text-black dark:text-white">
-                      Mesin {m.machine_no}
-                    </h3>
-                    <span className="text-[11px] text-gray-500">{m.display_name}</span>
-                  </div>
-                </div>
-                <span className={`px-2.5 py-0.5 rounded text-xs font-bold ${m.status === 'RUNNING'
-                  ? 'bg-meta-3 text-white'
-                  : isOnline
-                    ? 'bg-success/10 text-success'
-                    : 'bg-gray-100 text-gray-500 dark:bg-meta-4'
-                  }`}>
-                  {m.status}
-                </span>
-              </div>
-
-              <div className="p-4 space-y-2 text-xs">
-                <div className="flex justify-between">
-                  <span className="text-gray-500">IP Kontroler HMI:</span>
-                  <span className="font-mono font-bold text-primary">{m.ip_address}</span>
-                </div>
-                <div className="flex justify-between">
-                  <span className="text-gray-500">Grup Mesin:</span>
-                  <span className="font-medium text-black dark:text-white">{m.group_name}</span>
-                </div>
-                <div className="flex justify-between">
-                  <span className="text-gray-500">Tipe Kontroler:</span>
-                  <span className="font-medium text-black dark:text-white">{m.controller_type}</span>
-                </div>
-                <div className="flex justify-between">
-                  <span className="text-gray-500">Kapasitas / Liquor Ratio:</span>
-                  <span className="font-medium text-black dark:text-white">{m.capacity_kg} kg | 1:{m.default_liquor_ratio}</span>
-                </div>
-                <div className="flex justify-between">
-                  <span className="text-gray-500">Folder Data:</span>
-                  <span className="font-mono text-gray-600 dark:text-gray-400 truncate max-w-[160px]">{m.share_folder_path}</span>
-                </div>
-
-                <div className="flex justify-between items-center">
-                  <span className="text-gray-500">Scan FTP Otomatis:</span>
-                  <button
-                    type="button"
-                    onClick={() => handleToggleScanFtp(m)}
-                    title="Klik untuk mengaktifkan/menonaktifkan polling FTP untuk mesin ini"
-                    className={`px-2 py-0.5 rounded text-[11px] font-bold transition ${
-                      (m.scan_ftp !== false)
-                        ? 'bg-success/10 text-success hover:bg-success/20'
-                        : 'bg-red-100 text-red-700 dark:bg-red-500/15 dark:text-red-400 hover:bg-red-200 dark:hover:bg-red-500/25'
-                    }`}
-                  >
-                    {(m.scan_ftp !== false) ? 'Aktif (Scan FTP)' : 'Non-aktif (Skip)'}
-                  </button>
-                </div>
-
-                <div className="flex justify-between items-center py-1.5 px-2 bg-gray-50 dark:bg-meta-4/20 rounded border border-stroke/50 dark:border-strokedark/50">
-                  <span className="text-gray-500 text-[11px]">Konfigurasi HMI:</span>
-                  {m.has_custom_hmi_config ? (
-                    <span className="text-success font-bold flex items-center gap-1 text-[11px]">
-                      <CheckCircle2 className="h-3.5 w-3.5 text-success" />
-                      HMI Ready (Asli)
-                    </span>
-                  ) : (
-                    <span className="text-amber-500 font-bold flex items-center gap-1 text-[11px]">
-                      <AlertCircle className="h-3.5 w-3.5 text-amber-500" />
-                      Baseline Standar
-                    </span>
-                  )}
-                </div>
-
-                {/* ACTION BUTTONS */}
-                <div className="pt-3 border-t border-stroke dark:border-strokedark flex items-center justify-between gap-1.5">
-                  <button
-                    onClick={() => navigate(`/process-analyser?machine=${m.machine_no}`)}
-                    className="flex-1 flex items-center justify-center gap-1 py-1.5 px-2 bg-primary/10 hover:bg-primary/20 text-primary rounded font-bold text-[11px]"
-                  >
-                    <LineChart className="h-3 w-3" />
-                    Grafik
-                  </button>
-
-                  <button
-                    onClick={() => handleOpenEdit(m)}
-                    className="p-1.5 text-gray-500 hover:text-primary rounded hover:bg-gray-100 dark:hover:bg-meta-4"
-                    title="Edit Konfigurasi"
-                  >
-                    <Edit className="h-4 w-4" />
-                  </button>
-
-                  <button
-                    onClick={() => handleDeleteMachine(m.machine_no)}
-                    className="p-1.5 text-gray-500 hover:text-danger rounded hover:bg-gray-100 dark:hover:bg-meta-4"
-                    title="Hapus Mesin"
-                  >
-                    <Trash2 className="h-4 w-4" />
-                  </button>
-                </div>
-              </div>
-            </div>
-          );
-        })}
-      </div>
+      {/* DAFTAR MESIN PER LANE */}
+      {lanes.length > 0 ? (
+        React.createElement(viewMode === 'CARD' ? MachineCards : MachineTable, {
+          lanes,
+          onEdit: handleOpenEdit,
+          onChart: openChart,
+          onDelete: handleDeleteMachine,
+          onToggleScan: handleToggleScanFtp,
+        })
+      ) : (
+        <div className="rounded-xl border border-stroke bg-white py-14 text-center text-xs text-body dark:border-strokedark dark:bg-boxdark dark:text-bodydark">
+          {loading ? 'Memuat daftar mesin...' : 'Tidak ada mesin yang cocok dengan filter.'}
+        </div>
+      )}
 
       {/* MODAL 1: ORGATEX SECOM CE SNIFFER (DlgAddOnlineMachine) */}
       {snifferModalOpen && (

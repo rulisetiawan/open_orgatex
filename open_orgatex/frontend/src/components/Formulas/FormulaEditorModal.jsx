@@ -3265,7 +3265,7 @@ export default function FormulaEditorModal({
         >
           <div
             onClick={(e) => e.stopPropagation()}
-            className="w-full max-w-2xl max-h-[90vh] rounded-xl border border-stroke dark:border-strokedark bg-gray-50 dark:bg-[#0d1624] shadow-2xl flex flex-col overflow-hidden"
+            className="w-full max-w-2xl max-h-[90vh] rounded-xl border border-stroke dark:border-strokedark bg-gray-50 dark:bg-[#161618] shadow-2xl flex flex-col overflow-hidden"
           >
             <div className="flex items-center justify-between px-5 py-3.5 border-b border-stroke dark:border-strokedark bg-white dark:bg-boxdark">
               <div className="flex items-center gap-2">
