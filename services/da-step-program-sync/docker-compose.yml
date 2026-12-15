@@ -1,0 +1,19 @@
+services:
+  da-step-program-sync:
+    build:
+      context: ..
+      dockerfile: da-step-program-sync/Dockerfile
+    image: da-step-program-sync:1.0.0
+    container_name: da_step_program_sync
+    restart: unless-stopped
+    network_mode: "host"
+    environment:
+      - TZ=Asia/Jakarta
+      - CONFIG_PATH=/app/config.yaml
+    volumes:
+      - ./config.yaml:/app/config.yaml:ro
+    logging:
+      driver: "json-file"
+      options:
+        max-size: "10m"
+        max-file: "3"

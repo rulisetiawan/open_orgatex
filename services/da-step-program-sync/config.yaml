@@ -1,0 +1,19 @@
+worker:
+  name: "DA-Step-Program-Sync"
+  poll_interval_sec: 60
+  max_workers: 6
+  socket_timeout_sec: 0.5
+  ftp_timeout_sec: 3.5
+  per_machine_timeout_sec: 12.0
+  include_scan_ftp_false: true
+  target_machines: []
+
+emqx:
+  host: "192.168.100.30"
+  port: 1883
+  username: "admin"
+  password: "sensorSMM!"
+  gateway_id: "da-step-program-sync"
+
+database:
+  url: "postgresql://postgres:sensorSMM!@192.168.100.30:5433/pt_smm_jetflow"
