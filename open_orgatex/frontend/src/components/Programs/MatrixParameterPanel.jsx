@@ -1,13 +1,8 @@
 import React, { useEffect } from 'react';
 import { Calculator, Trash2, X, AlertCircle, Check } from 'lucide-react';
 import { getFunctionIconMeta } from '../../utils/typeconfIcons';
-
-function getChoicesForParam(paramDef, textChoices) {
-  if (!paramDef || !paramDef.scale || paramDef.scale.mode !== 16) return [];
-  const textGroup = paramDef.scale2?.text_group ?? paramDef.scale?.text_table_id;
-  const choices = textChoices?.[String(textGroup)] || [];
-  return [...choices].sort((a, b) => a.value - b.value);
-}
+import { getChoicesForParam } from '../../utils/programParams';
+import FunctionIcon from './FunctionIcon';
 
 function formulaMatchesFunctionIds(f, fnIds) {
   const idSet = new Set((fnIds || []).map((id) => Number(id)).filter((id) => !Number.isNaN(id)));
@@ -57,7 +52,6 @@ export default function MatrixParameterPanel({
   const fId = Number(fn.function_id);
   const fDef = machineFunctions?.[String(fId)] || null;
   const meta = getFunctionIconMeta(fId, fDef);
-  const Icon = meta.icon;
   const isBoundary = fId === 1 || fId === 2;
 
   const slotOptions = Object.values(machineFunctions || {})
@@ -85,22 +79,16 @@ export default function MatrixParameterPanel({
         {/* Modal Header */}
         <div className="px-5 py-4 border-b border-stroke dark:border-strokedark flex items-start justify-between gap-3 bg-gray-50/80 dark:bg-meta-4/30">
           <div className="flex items-center gap-3 min-w-0">
-            <div className={`w-11 h-11 rounded-xl border flex items-center justify-center shrink-0 shadow-xs ${meta.bgColor} ${meta.borderColor}`}>
-              <Icon size={24} weight="duotone" className={meta.color} />
-            </div>
+            <FunctionIcon meta={meta} size={44} />
             <div className="min-w-0">
               <div className="flex items-center gap-1.5 flex-wrap">
-                <span className="text-[10px] font-black uppercase px-2 py-0.5 rounded bg-primary/10 text-primary">
+                <span className="text-[11px] font-medium px-2 py-0.5 rounded bg-primary/10 text-primary">
                   Langkah #{step.step_no || stepIdx + 1}
                 </span>
                 <span className="text-[10px] font-bold px-2 py-0.5 rounded bg-gray-200 dark:bg-meta-4 text-gray-700 dark:text-gray-300">
                   Slot {slotId}: {slotName}
                 </span>
-                {meta.badge && (
-                  <span className={`text-[10px] font-extrabold px-1.5 py-0.5 rounded border ${meta.bgColor} ${meta.borderColor} ${meta.color}`}>
-                    {meta.badge}
-                  </span>
-                )}
+                <span className={`text-[11px] font-medium ${meta.text}`}>{meta.group}</span>
                 <span className="text-[10px] font-mono font-bold px-1.5 py-0.5 rounded bg-black/5 dark:bg-white/10 text-gray-600 dark:text-gray-300">
                   ID {fId}
                 </span>
@@ -311,6 +299,11 @@ export default function MatrixParameterPanel({
                             Min: {minVal} · Maks: {maxVal}
                           </p>
                         </div>
+                      )}
+                      {!boundFormulaId && fn.treatment_params?.[String(pIdx)] && (
+                        <p className="mt-1 text-[10px] text-primary">
+                          Diganti parameter batch {fn.treatment_params[String(pIdx)]} bila batch mengisinya
+                        </p>
                       )}
                     </div>
                   );

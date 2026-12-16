@@ -1,5 +1,6 @@
 import { api } from '../services/api';
 import { batchStatus } from './batchStatus';
+import { planToBatch } from './processPlans';
 
 export const SCHEDULE_CHANGED = 'orgatex:schedule-changed';
 
@@ -48,9 +49,10 @@ export const reminderOf = (batch, now = new Date()) => {
 
 /** start: Date, atau null untuk menghapus jadwal. Mengembalikan batch terbaru. */
 export const saveSchedule = async (batch, start) => {
-  const res = await api.put(`/planning/${encodeURIComponent(batch.id)}/schedule`, {
-    planned_start_time: start ? start.toISOString() : null,
-  });
+  const url = batch.plan_id
+    ? `/process-planning/${batch.plan_id}/schedule`
+    : `/planning/${encodeURIComponent(batch.id)}/schedule`;
+  const res = await api.put(url, { planned_start_time: start ? start.toISOString() : null });
   window.dispatchEvent(new Event(SCHEDULE_CHANGED));
-  return res.data.batch;
+  return batch.plan_id ? planToBatch(res.data) : res.data.batch;
 };

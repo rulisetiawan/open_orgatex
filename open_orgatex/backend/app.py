@@ -4,7 +4,7 @@ from contextlib import asynccontextmanager
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 from .database import init_db, close_db, get_db_context
-from .routes import auth, machines, machine_groups, programs, recipes, planning, logs, third_party_api, orgatex_exact_api, ftp, setpoints, iw_telemetry, formulas, da_bridge
+from .routes import auth, machines, machine_groups, programs, recipes, planning, logs, third_party_api, orgatex_exact_api, ftp, setpoints, iw_telemetry, formulas, da_bridge, process_planning
 from .services.event_broker import broker
 from .services.intervention_service import InterventionService
 from .services.db_sync_service import DBSyncService
@@ -111,6 +111,7 @@ app.include_router(machine_groups.router)
 app.include_router(programs.router)
 app.include_router(recipes.router)
 app.include_router(planning.router)
+app.include_router(process_planning.router)
 app.include_router(logs.router)
 app.include_router(third_party_api.router)
 app.include_router(orgatex_exact_api.router)

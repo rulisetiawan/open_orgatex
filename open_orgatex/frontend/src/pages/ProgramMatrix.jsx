@@ -1,7 +1,7 @@
 import React, { useState, useEffect, useMemo, useCallback, useRef } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { useLocation, useNavigate } from 'react-router-dom';
 import axios from 'axios';
-import { Plus, Search, Copy, Trash2, GripVertical, ArrowLeft, ArrowRight, ClipboardCopy, ClipboardPaste, FolderDown, Import } from 'lucide-react';
+import { Plus, Search, Copy, Trash2, ArrowLeft, ArrowRight, ClipboardCopy, ClipboardPaste, Eraser, FolderDown, Import, Undo2 } from 'lucide-react';
 import typeconfFallback from '../data/typeconf_da02_da03.json';
 import { useToast } from '../context/ToastContext';
 import MatrixParameterPanel from '../components/Programs/MatrixParameterPanel';
@@ -11,8 +11,12 @@ import { usePrograms } from '../hooks/usePrograms';
 import { useProgramSaving } from '../hooks/useProgramSaving';
 import { useProgramSource } from '../hooks/useProgramSource';
 import { useProgramTransfer } from '../hooks/useProgramTransfer';
+import { clearCells, copyCells, insertSteps, isEdgeStep, moveSteps, pasteCells, shiftCells } from '../utils/programBlocks';
 import { appendSteps, blankSteps, errorText, programKey, reindexSteps } from '../utils/programs';
+import FunctionIcon from '../components/Programs/FunctionIcon';
+import Segmented from '../components/UI/Segmented';
 import {
+  FUNCTION_GROUPS,
   getFunctionIconMeta,
   buildDefaultParams,
   getCompactParamBadge,
@@ -21,19 +25,24 @@ import {
 
 const STEP_CLIPBOARD_KEY = 'orgatex_matrix_step_clipboard_v1';
 
-function readStepClipboard() {
+/** { kind: 'steps', steps } atau { kind: 'cells', width, cells }. Format lama berupa daftar langkah. */
+function readClipboard() {
   try {
-    const raw = localStorage.getItem(STEP_CLIPBOARD_KEY);
-    const parsed = raw ? JSON.parse(raw) : [];
-    return Array.isArray(parsed) ? parsed : [];
+    const parsed = JSON.parse(localStorage.getItem(STEP_CLIPBOARD_KEY) || 'null');
+    if (Array.isArray(parsed)) return parsed.length > 0 ? { kind: 'steps', steps: parsed } : null;
+    return parsed?.kind ? parsed : null;
   } catch {
-    return [];
+    return null;
   }
 }
+
+const clipSize = (clip) => (clip?.kind === 'cells' ? clip.cells.length : clip?.steps?.length || 0);
 
 export default function ProgramMatrix() {
   const { toast } = useToast();
   const navigate = useNavigate();
+  // Terisi bila dibuka dari halaman program batch
+  const { state: origin } = useLocation();
   const { programs, machines, fetchPrograms } = usePrograms();
   const { busy, download, send } = useProgramTransfer(machines);
 
@@ -61,7 +70,10 @@ export default function ProgramMatrix() {
   const [selectedCell, setSelectedCell] = useState({ stepIdx: 0, slotId: 1 });
   const [selectedStepIndices, setSelectedStepIndices] = useState([0]);
   const selectionAnchorRef = useRef(0);
-  const [copiedSteps, setCopiedSteps] = useState(() => readStepClipboard());
+  const [clipboard, setClipboard] = useState(readClipboard);
+  // Blok kotak { a, b }: dua sudut berisi { stepIdx, slotId }. null = yang dipilih langkah utuh.
+  const [cellBlock, setCellBlock] = useState(null);
+  const selectingRef = useRef(null);
   const [isParamModalOpen, setIsParamModalOpen] = useState(false);
   const [dragPayload, setDragPayload] = useState(null);
   const [hoverTarget, setHoverTarget] = useState(null);
@@ -69,7 +81,52 @@ export default function ProgramMatrix() {
   const selectSingleStep = useCallback((stepIdx, slotId = 1) => {
     setSelectedCell({ stepIdx, slotId });
     setSelectedStepIndices([stepIdx]);
+    setCellBlock(null);
     selectionAnchorRef.current = stepIdx;
+  }, []);
+
+  const selectCells = useCallback((a, b = a) => {
+    setSelectedCell(a);
+    setSelectedStepIndices([a.stepIdx]);
+    setCellBlock({ a, b });
+    selectionAnchorRef.current = a.stepIdx;
+  }, []);
+
+  const selectSteps = useCallback((indices) => {
+    if (indices.length === 0) return;
+    setSelectedStepIndices(indices);
+    setSelectedCell({ stepIdx: indices[0], slotId: 1 });
+    setCellBlock(null);
+    selectionAnchorRef.current = indices[0];
+  }, []);
+
+  // Riwayat untuk Urungkan (Ctrl+Z)
+  const historyRef = useRef([]);
+  const lastStepsRef = useRef(steps);
+  const skipHistoryRef = useRef(false);
+  const [canUndo, setCanUndo] = useState(false);
+  useEffect(() => {
+    if (lastStepsRef.current === steps) return;
+    if (!skipHistoryRef.current) historyRef.current = [...historyRef.current, lastStepsRef.current].slice(-50);
+    skipHistoryRef.current = false;
+    lastStepsRef.current = steps;
+    setCanUndo(historyRef.current.length > 0);
+  }, [steps]);
+
+  const handleUndo = useCallback(() => {
+    const previous = historyRef.current.pop();
+    if (!previous) return;
+    skipHistoryRef.current = true;
+    setSteps(previous);
+    selectSingleStep(Math.min(selectionAnchorRef.current, previous.length - 1), 1);
+  }, [selectSingleStep]);
+
+  useEffect(() => {
+    const stop = () => {
+      selectingRef.current = null;
+    };
+    window.addEventListener('mouseup', stop);
+    return () => window.removeEventListener('mouseup', stop);
   }, []);
 
   // Palette filter
@@ -131,6 +188,32 @@ export default function ProgramMatrix() {
 
   // Ordered rows: Slot 6..2 on top, Slot 1 (main tank) at bottom
   const resourceRows = useMemo(() => getOrderedResourceRows(machineResources), [machineResources]);
+
+  // Blok kotak terpilih: rentang langkah dan slot yang tercakup
+  const cellRect = useMemo(() => {
+    if (!cellBlock) return null;
+    const { a, b } = cellBlock;
+    const rows = [a, b].map((c) => resourceRows.findIndex((r) => r.id === Number(c.slotId)));
+    return {
+      from: Math.min(a.stepIdx, b.stepIdx),
+      to: Math.max(a.stepIdx, b.stepIdx),
+      slots: resourceRows.slice(Math.min(...rows), Math.max(...rows) + 1).map((r) => r.id)
+    };
+  }, [cellBlock, resourceRows]);
+  const isMultiCell = Boolean(cellRect && (cellRect.to > cellRect.from || cellRect.slots.length > 1));
+  const inRect = (stepIdx, slotId) =>
+    Boolean(cellRect && stepIdx >= cellRect.from && stepIdx <= cellRect.to && cellRect.slots.includes(slotId));
+
+  const pasteOptions = useMemo(
+    () => ({
+      isAllowed: (id, slot) => {
+        const def = machineFunctions?.[String(id)];
+        return Boolean(def) && (def.lines || []).includes(Number(slot));
+      },
+      nopName: machineFunctions?.['3']?.name
+    }),
+    [machineFunctions]
+  );
 
   // Palette functions grouped/filtered strictly from typeconf_functions.json
   const paletteFunctions = useMemo(() => {
@@ -198,11 +281,20 @@ export default function ProgramMatrix() {
     setProgramNo(p.programNo);
     setProgramName(p.programName);
     setActiveMachine(p.machineCode);
+    historyRef.current = [];
+    skipHistoryRef.current = true;
     setSteps(p.steps);
-    selectSingleStep(0, 1);
+    selectSingleStep(Math.min(origin?.stepIdx || 0, p.steps.length - 1), 1);
     setIsParamModalOpen(false);
     setReady(true);
   };
+  // Langkah yang tadi dibuka di halaman batch bisa jauh di kanan
+  useEffect(() => {
+    if (ready && origin?.stepIdx) {
+      document.querySelector(`[data-step-head="${origin.stepIdx}"]`)?.scrollIntoView({ block: 'nearest', inline: 'center' });
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [ready]);
   const onSaved = useProgramSource('grid', {
     onDraft: (p) => {
       showProgram(p);
@@ -314,6 +406,7 @@ export default function ProgramMatrix() {
       const range = [];
       for (let i = start; i <= end; i += 1) range.push(i);
       setSelectedStepIndices(range);
+      setCellBlock(null);
       setSelectedCell({ stepIdx, slotId: 1 });
       return;
     }
@@ -324,107 +417,121 @@ export default function ProgramMatrix() {
         return next.length > 0 ? next : [stepIdx];
       });
       setSelectedCell({ stepIdx, slotId: 1 });
+      setCellBlock(null);
       selectionAnchorRef.current = stepIdx;
       return;
     }
     selectSingleStep(stepIdx, 1);
   };
 
-  const handleCopySteps = useCallback(() => {
-    const indices = (selectedStepIndices.length > 0
-      ? selectedStepIndices
-      : selectedCell
-      ? [selectedCell.stepIdx]
-      : []
-    ).filter((idx) => idx >= 0 && idx < steps.length);
-
-    if (indices.length === 0) {
-      toast.info('Pilih minimal 1 langkah untuk disalin.');
+  const reportCells = useCallback((verb, r) => {
+    if (r.placed === 0) {
+      toast.error('Tidak ada yang ditempel: fungsinya tidak tersedia di mesin ini, atau tujuannya Program Start.');
       return;
     }
+    const notes = [
+      r.replaced > 0 && `${r.replaced} fungsi lama diganti`,
+      r.added > 0 && `${r.added} langkah baru ditambahkan`,
+      r.skipped > 0 && `${r.skipped} dilewati karena tidak bisa dipasang di sana`
+    ].filter(Boolean);
+    toast[r.skipped > 0 ? 'info' : 'success'](`${r.placed} fungsi ${verb}${notes.length > 0 ? `, ${notes.join(', ')}` : ''}.`);
+  }, [toast]);
 
-    const cloned = indices.map((idx) => JSON.parse(JSON.stringify(steps[idx])));
-    setCopiedSteps(cloned);
+  const handleCopy = useCallback(() => {
+    const clip = cellRect
+      ? copyCells(steps, cellRect)
+      : { kind: 'steps', steps: selectedStepIndices.filter((i) => steps[i]).map((i) => JSON.parse(JSON.stringify(steps[i]))) };
+    if (clipSize(clip) === 0) {
+      toast.info('Belum ada fungsi yang bisa disalin di bagian yang dipilih.');
+      return;
+    }
+    setClipboard(clip);
     try {
-      localStorage.setItem(STEP_CLIPBOARD_KEY, JSON.stringify(cloned));
+      localStorage.setItem(STEP_CLIPBOARD_KEY, JSON.stringify(clip));
     } catch {
-      // ignore storage quota errors
+      // tetap bisa ditempel di halaman ini
     }
-    const stepNumbers = indices.map((i) => steps[i]?.step_no || i + 1);
-    const labelText =
-      stepNumbers.length === 1
-        ? `Langkah #${stepNumbers[0]}`
-        : `${stepNumbers.length} langkah (#${stepNumbers[0]}–#${stepNumbers[stepNumbers.length - 1]})`;
-    toast.success(`${labelText} disalin. Bisa ditempel di program ini, program baru, atau program lain.`);
-  }, [selectedStepIndices, selectedCell, steps, toast]);
+    toast.success(
+      clip.kind === 'cells'
+        ? `${clip.cells.length} fungsi disalin. Pilih langkah tujuan lalu Ctrl+V.`
+        : `${clip.steps.length} langkah disalin. Pilih langkah tujuan lalu Ctrl+V, bisa juga di program lain.`
+    );
+  }, [cellRect, selectedStepIndices, steps, toast]);
 
-  const handlePasteSteps = useCallback(() => {
-    const sourceList = copiedSteps.length > 0 ? copiedSteps : readStepClipboard();
-    if (!sourceList || sourceList.length === 0) {
-      toast.info('Clipboard kosong. Salin langkah terlebih dahulu.');
+  const handlePaste = useCallback(() => {
+    const clip = readClipboard() || clipboard;
+    if (clipSize(clip) === 0) {
+      toast.info('Belum ada yang disalin.');
+      return;
+    }
+    const target = cellRect
+      ? Array.from({ length: cellRect.to - cellRect.from + 1 }, (_, i) => cellRect.from + i)
+      : selectedStepIndices;
+
+    if (clip.kind === 'steps') {
+      const r = insertSteps(steps, clip.steps, Math.max(...target) + 1);
+      if (r.indices.length === 0) {
+        toast.info('Program Start dan Program End sudah ada di program ini.');
+        return;
+      }
+      setSteps(r.steps);
+      selectSteps(r.indices);
+      toast.success(`${r.indices.length} langkah ditempel.`);
       return;
     }
 
-    const cloned = JSON.parse(JSON.stringify(sourceList));
-    const lastIsEnd =
-      steps.length > 0 && steps[steps.length - 1]?.functions?.some((f) => Number(f.function_id) === 2);
+    // Tujuan lebih lebar dari salinan: ulangi sampai penuh, seperti di Excel
+    const starts = clip.width === 1 ? target : target.filter((_, i) => i % clip.width === 0 && (i === 0 || i + clip.width <= target.length));
+    const total = { placed: 0, replaced: 0, skipped: 0, added: 0 };
+    let next = steps;
+    let from = null;
+    let to = 0;
+    starts.forEach((at) => {
+      const r = pasteCells(next, clip, at, pasteOptions);
+      next = r.steps;
+      from = from ?? r.from;
+      to = r.to;
+      Object.keys(total).forEach((k) => {
+        total[k] += r[k];
+      });
+    });
+    reportCells('ditempel', total);
+    if (total.placed === 0) return;
+    setSteps(next);
+    const slots = resourceRows.map((r) => r.id).filter((id) => clip.cells.some((c) => Number(c.fn.column || 1) === id));
+    selectCells({ stepIdx: from, slotId: slots[0] }, { stepIdx: to, slotId: slots[slots.length - 1] });
+  }, [clipboard, cellRect, selectedStepIndices, steps, pasteOptions, reportCells, resourceRows, selectCells, selectSteps, toast]);
 
-    let insertIdx;
-    if (selectedCell && selectedCell.stepIdx >= 0 && selectedCell.stepIdx < steps.length) {
-      if (selectedCell.stepIdx === steps.length - 1 && lastIsEnd) {
-        insertIdx = steps.length - 1;
-      } else {
-        insertIdx = selectedCell.stepIdx + 1;
-      }
-    } else {
-      insertIdx = lastIsEnd ? steps.length - 1 : steps.length;
+  const handleClearCells = useCallback(() => {
+    if (!cellRect) return;
+    const r = clearCells(steps, cellRect, pasteOptions.nopName);
+    if (r.cleared === 0) return;
+    setSteps(r.steps);
+    toast.success(`${r.cleared} fungsi dikosongkan. Ctrl+Z untuk membatalkan.`);
+  }, [cellRect, steps, pasteOptions, toast]);
+
+  const handleDuplicateStep = () => {
+    const r = insertSteps(steps, selectedStepIndices.map((i) => steps[i]).filter(Boolean), Math.max(...selectedStepIndices) + 1);
+    if (r.indices.length === 0) {
+      toast.info('Program Start dan Program End tidak bisa diduplikasi.');
+      return;
     }
-
-    setSteps((prev) => {
-      const next = [...prev];
-      next.splice(Math.min(insertIdx, next.length), 0, ...cloned);
-      return reindexSteps(next);
-    });
-
-    const newIndices = cloned.map((_, idx) => insertIdx + idx);
-    setSelectedStepIndices(newIndices);
-    setSelectedCell({ stepIdx: insertIdx, slotId: 1 });
-    selectionAnchorRef.current = insertIdx;
-    toast.success(`${cloned.length} langkah berhasil ditempel.`);
-  }, [copiedSteps, steps, selectedCell, toast]);
-
-  const handleDuplicateStep = (stepIdx) => {
-    const indices = (selectedStepIndices.length > 1 && selectedStepIndices.includes(stepIdx)
-      ? selectedStepIndices
-      : [stepIdx]
-    ).filter((idx) => idx >= 0 && idx < steps.length);
-
-    if (indices.length === 0) return;
-    const cloned = indices.map((idx) => JSON.parse(JSON.stringify(steps[idx])));
-    const insertAt = Math.max(...indices) + 1;
-
-    setSteps((prev) => {
-      const next = [...prev];
-      next.splice(insertAt, 0, ...cloned);
-      return reindexSteps(next);
-    });
-    const newIndices = cloned.map((_, idx) => insertAt + idx);
-    setSelectedStepIndices(newIndices);
-    setSelectedCell({ stepIdx: insertAt, slotId: 1 });
-    selectionAnchorRef.current = insertAt;
+    setSteps(r.steps);
+    selectSteps(r.indices);
   };
 
-  const handleMoveStep = (stepIdx, delta) => {
-    const target = stepIdx + delta;
-    if (target < 0 || target >= steps.length) return;
-    setSteps((prev) => {
-      const next = [...prev];
-      const [item] = next.splice(stepIdx, 1);
-      next.splice(target, 0, item);
-      return reindexSteps(next);
-    });
-    selectSingleStep(target, selectedCell?.slotId || 1);
+  const applyMoveSteps = (indices, at) => {
+    const r = moveSteps(steps, indices, at);
+    if (r.indices.length === 0) {
+      toast.info('Program Start dan Program End tidak bisa dipindah.');
+      return;
+    }
+    setSteps(r.steps);
+    selectSteps(r.indices);
   };
+
+  const handleMoveStep = (delta) =>
+    applyMoveSteps(selectedStepIndices, delta < 0 ? Math.min(...selectedStepIndices) - 1 : Math.max(...selectedStepIndices) + 2);
 
   const handleDeleteStep = (stepIdx) => {
     const indicesToDelete = (selectedStepIndices.length > 1 && selectedStepIndices.includes(stepIdx)
@@ -451,15 +558,23 @@ export default function ProgramMatrix() {
       }
       if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'c') {
         e.preventDefault();
-        handleCopySteps();
+        handleCopy();
       } else if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'v') {
         e.preventDefault();
-        handlePasteSteps();
+        handlePaste();
+      } else if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'z') {
+        e.preventDefault();
+        handleUndo();
+      } else if (e.key === 'Delete' && cellRect) {
+        e.preventDefault();
+        handleClearCells();
+      } else if (e.key === 'Escape') {
+        selectSingleStep(selectionAnchorRef.current, 1);
       }
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [isParamModalOpen, showImport, handleCopySteps, handlePasteSteps]);
+  }, [isParamModalOpen, showImport, handleCopy, handlePaste, handleUndo, handleClearCells, cellRect, selectSingleStep]);
 
   // Parameter Panel handlers
   const handleChangeLabel = (stepIdx, newLabel) => {
@@ -544,7 +659,46 @@ export default function ProgramMatrix() {
     e.dataTransfer.setData('text/plain', JSON.stringify(payload));
   };
 
+  const startDrag = (e, payload) => {
+    setDragPayload(payload);
+    e.dataTransfer.effectAllowed = 'copyMove';
+    e.dataTransfer.setData('text/plain', JSON.stringify(payload));
+  };
+  const endDrag = () => {
+    setDragPayload(null);
+    setHoverTarget(null);
+  };
+  const wantsCopy = (e) => e.ctrlKey || e.metaKey || e.altKey;
+
+  // Celah tujuan langkah: sebelum atau sesudah kolom, menurut posisi kursor
+  const insertIndexAt = (e, stepIdx) => {
+    const box = e.currentTarget.getBoundingClientRect();
+    return e.clientX > box.left + box.width / 2 ? stepIdx + 1 : stepIdx;
+  };
+  const overSteps = (e, stepIdx) => {
+    e.preventDefault();
+    e.dataTransfer.dropEffect = wantsCopy(e) ? 'copy' : 'move';
+    const insertAt = stepIdx == null ? steps.length : insertIndexAt(e, stepIdx);
+    setHoverTarget((prev) => (prev?.insertAt === insertAt ? prev : { insertAt }));
+  };
+  const dropSteps = (e, stepIdx) => {
+    e.preventDefault();
+    const at = stepIdx == null ? steps.length : insertIndexAt(e, stepIdx);
+    if (wantsCopy(e)) {
+      const r = insertSteps(steps, dragPayload.indices.map((i) => steps[i]), at);
+      setSteps(r.steps);
+      selectSteps(r.indices);
+    } else {
+      applyMoveSteps(dragPayload.indices, at);
+    }
+    endDrag();
+  };
+
   const handleCellDragStart = (e, stepIdx, slotId, fn) => {
+    if (isMultiCell && inRect(stepIdx, slotId)) {
+      startDrag(e, { source: 'block', rect: cellRect, grabIdx: stepIdx, allowedLines: [] });
+      return;
+    }
     const fDef = machineFunctions?.[String(fn.function_id)];
     const payload = {
       source: 'cell',
@@ -553,9 +707,7 @@ export default function ProgramMatrix() {
       fromStepIdx: stepIdx,
       fromSlotId: Number(slotId)
     };
-    setDragPayload(payload);
-    e.dataTransfer.effectAllowed = 'move';
-    e.dataTransfer.setData('text/plain', JSON.stringify(payload));
+    startDrag(e, payload);
   };
 
   const handleCellDrop = (e, stepIdx, slotId) => {
@@ -571,6 +723,28 @@ export default function ProgramMatrix() {
     }
     if (!payload) return;
 
+    if (payload.source === 'steps') {
+      dropSteps(e, stepIdx);
+      return;
+    }
+    if (payload.source === 'block') {
+      const delta = Math.max(-payload.rect.from, stepIdx - payload.grabIdx);
+      endDrag();
+      if (delta === 0) return;
+      const copy = wantsCopy(e);
+      const r = shiftCells(steps, payload.rect, delta, { copy, ...pasteOptions });
+      if (!copy && r.skipped > 0) {
+        toast.error('Blok tidak dipindah: sebagian fungsinya tidak bisa dipasang di sana.');
+        return;
+      }
+      reportCells(copy ? 'disalin' : 'dipindah', r);
+      if (r.placed === 0) return;
+      setSteps(r.steps);
+      const { slots } = payload.rect;
+      selectCells({ stepIdx: r.from, slotId: slots[0] }, { stepIdx: r.to, slotId: slots[slots.length - 1] });
+      return;
+    }
+
     if (!payload.allowedLines.includes(Number(slotId))) {
       toast.error(`Fungsi ID ${payload.functionId} tidak cocok untuk Slot ${slotId}.`);
       setDragPayload(null);
@@ -584,13 +758,19 @@ export default function ProgramMatrix() {
         setDragPayload(null);
         return;
       }
+      const copying = wantsCopy(e);
       setSteps((prev) => {
         const next = prev.map((st) => ({ ...st, functions: [...(st.functions || [])] }));
         const fromFuncs = next[payload.fromStepIdx]?.functions || [];
         const toFuncs = next[stepIdx]?.functions || [];
         const fromIdx = fromFuncs.findIndex((f) => Number(f.column || 1) === Number(payload.fromSlotId));
         if (fromIdx < 0) return prev;
-        const movingFn = { ...fromFuncs[fromIdx], column: Number(slotId) };
+        const movingFn = { ...JSON.parse(JSON.stringify(fromFuncs[fromIdx])), column: Number(slotId) };
+        if (copying) {
+          next[stepIdx].functions = [...toFuncs.filter((f) => Number(f.column || 1) !== Number(slotId)), movingFn]
+            .sort((a, b) => Number(a.column || 1) - Number(b.column || 1));
+          return reindexSteps(next);
+        }
         const toIdx = toFuncs.findIndex((f) => Number(f.column || 1) === Number(slotId));
 
         if (toIdx >= 0) {
@@ -616,7 +796,7 @@ export default function ProgramMatrix() {
         }
         return reindexSteps(next);
       });
-      setSelectedCell({ stepIdx, slotId: Number(slotId) });
+      selectCells({ stepIdx, slotId: Number(slotId) });
     }
     setDragPayload(null);
   };
@@ -661,7 +841,8 @@ export default function ProgramMatrix() {
             invalid={invalidFunctions}
             loadingConfig={configLoading}
             usesBaseline={usesBaseline}
-            onBack={() => saving.leave(() => navigate('/programs'))}
+            onBack={() => saving.leave(() => (origin?.from ? navigate(origin.from, { state: origin.fromState }) : navigate('/programs')))}
+            backLabel={origin?.from ? `Kembali ke batch ${origin.batchNo || ''}`.trim() : undefined}
             onDownload={async () => (await saving.ensureSaved()) && download(Number(programNo), activeMachine)}
             onSend={async () => (await saving.ensureSaved()) && send(Number(programNo), programName, activeMachine)}
             sending={busy === 'send'}
@@ -677,6 +858,11 @@ export default function ProgramMatrix() {
               <FolderDown className="h-3.5 w-3.5" />
             </button>
           </ProgramHeader>
+          {origin?.from && (
+            <p className="px-1 text-xs text-body dark:text-bodydark">
+              Dibuka dari batch {origin.batchNo || '-'}. Perubahan berlaku untuk semua batch yang memakai program ini, dan baru dipakai mesin setelah dikirim ulang.
+            </p>
+          )}
 
           {/* FULL-WIDTH PROPORTIONAL 2D MATRIX GRID */}
           <div className="rounded-xl border border-stroke bg-white dark:border-strokedark dark:bg-boxdark flex flex-col overflow-hidden shadow-xs">
@@ -684,13 +870,18 @@ export default function ProgramMatrix() {
             <div className="px-4 py-2.5 border-b border-stroke dark:border-strokedark bg-gray-50/70 dark:bg-meta-4/30 flex items-center justify-between gap-2 flex-wrap">
               <div className="flex items-center gap-2 text-xs text-gray-600 dark:text-gray-300 flex-wrap">
                 <span className="font-extrabold text-black dark:text-white">{steps.length} Langkah</span>
-                {selectedStepIndices.length > 1 && (
-                  <span className="inline-flex items-center rounded-md bg-primary/10 px-2 py-0.5 text-[11px] font-bold text-primary">
-                    {selectedStepIndices.length} langkah dipilih
+                {(isMultiCell || selectedStepIndices.length > 1) && (
+                  <span className="inline-flex items-center rounded-md bg-primary/10 px-2 py-0.5 text-[11px] font-medium text-primary">
+                    {isMultiCell
+                      ? `${cellRect.to - cellRect.from + 1} langkah × ${cellRect.slots.length} slot dipilih`
+                      : `${selectedStepIndices.length} langkah dipilih`}
                   </span>
                 )}
-                <span>·</span>
-                <span>Drag fungsi dari palet bawah ke grid. Shift+Klik di baris LANGKAH untuk pilih blok step.</span>
+                <span className="text-body dark:text-bodydark">
+                  {isMultiCell || selectedStepIndices.length > 1
+                    ? 'Seret blok untuk memindah, Ctrl+seret untuk menyalin.'
+                    : 'Klik untuk memilih, klik lagi untuk parameter. Seret di kotak kosong, di nomor langkah, atau Shift+klik untuk memblok.'}
+                </span>
               </div>
               <div className="flex items-center gap-1.5 flex-wrap">
                 <button
@@ -703,34 +894,51 @@ export default function ProgramMatrix() {
                 </button>
                 <button
                   type="button"
-                  onClick={handleCopySteps}
+                  onClick={handleCopy}
                   disabled={selectedStepIndices.length === 0 && !selectedCell}
-                  title="Salin langkah/blok terpilih ke clipboard (Ctrl+C) untuk ditempel di program ini, program baru, atau program lain"
+                  title={`Salin ${cellRect ? 'fungsi' : 'langkah'} terpilih (Ctrl+C)`}
                   className="inline-flex items-center gap-1 rounded-lg border border-stroke dark:border-strokedark bg-white dark:bg-boxdark px-2.5 py-1 text-xs font-bold text-gray-700 dark:text-gray-200 hover:bg-gray-100 dark:hover:bg-meta-4 disabled:opacity-35 transition"
                 >
                   <ClipboardCopy className="w-3.5 h-3.5" />
-                  <span>Salin{selectedStepIndices.length > 1 ? ` (${selectedStepIndices.length})` : ''}</span>
+                  <span>Salin {cellRect ? 'fungsi' : 'langkah'}</span>
                 </button>
                 <button
                   type="button"
-                  onClick={handlePasteSteps}
-                  disabled={copiedSteps.length === 0}
-                  title={
-                    copiedSteps.length > 0
-                      ? `Tempel ${copiedSteps.length} langkah dari clipboard (Ctrl+V)`
-                      : 'Belum ada langkah yang disalin'
-                  }
-                  className="inline-flex items-center gap-1 rounded-lg border border-emerald-300 dark:border-emerald-700 bg-emerald-50 dark:bg-emerald-950/40 px-2.5 py-1 text-xs font-bold text-emerald-700 dark:text-emerald-300 hover:bg-emerald-100 dark:hover:bg-emerald-900/60 disabled:opacity-35 transition"
+                  onClick={handlePaste}
+                  disabled={clipSize(clipboard) === 0}
+                  title={clipboard?.kind === 'cells' ? 'Tempel di langkah terpilih, pada slot yang sama (Ctrl+V)' : 'Tempel setelah langkah terpilih (Ctrl+V)'}
+                  className="inline-flex items-center gap-1 rounded-lg border border-stroke dark:border-strokedark bg-white dark:bg-boxdark px-2.5 py-1 text-xs font-bold text-gray-700 dark:text-gray-200 hover:bg-gray-100 dark:hover:bg-meta-4 disabled:opacity-35 transition"
                 >
                   <ClipboardPaste className="w-3.5 h-3.5" />
-                  <span>Tempel{copiedSteps.length > 0 ? ` (${copiedSteps.length})` : ''}</span>
+                  <span>Tempel{clipSize(clipboard) > 0 ? ` (${clipSize(clipboard)})` : ''}</span>
                 </button>
-                {selectedCell && (
+                <button
+                  type="button"
+                  onClick={handleUndo}
+                  disabled={!canUndo}
+                  title="Urungkan (Ctrl+Z)"
+                  aria-label="Urungkan"
+                  className="p-1.5 rounded-lg border border-stroke dark:border-strokedark text-gray-700 dark:text-gray-200 hover:bg-gray-100 dark:hover:bg-meta-4 disabled:opacity-35"
+                >
+                  <Undo2 className="w-3.5 h-3.5" />
+                </button>
+                {cellRect && (
+                  <button
+                    type="button"
+                    onClick={handleClearCells}
+                    title="Kosongkan fungsi terpilih (Delete)"
+                    aria-label="Kosongkan fungsi terpilih"
+                    className="p-1.5 rounded-lg border border-stroke dark:border-strokedark text-gray-700 dark:text-gray-200 hover:bg-gray-100 dark:hover:bg-meta-4"
+                  >
+                    <Eraser className="w-3.5 h-3.5" />
+                  </button>
+                )}
+                {selectedCell && !isMultiCell && (
                   <>
                     <button
                       type="button"
-                      onClick={() => handleMoveStep(selectedCell.stepIdx, -1)}
-                      disabled={selectedCell.stepIdx <= 0}
+                      onClick={() => handleMoveStep(-1)}
+                      disabled={Math.min(...selectedStepIndices) <= 0}
                       title="Geser Langkah ke Kiri"
                       className="p-1.5 rounded-lg border border-stroke dark:border-strokedark text-gray-700 dark:text-gray-200 hover:bg-gray-100 dark:hover:bg-meta-4 disabled:opacity-35"
                     >
@@ -738,8 +946,8 @@ export default function ProgramMatrix() {
                     </button>
                     <button
                       type="button"
-                      onClick={() => handleMoveStep(selectedCell.stepIdx, 1)}
-                      disabled={selectedCell.stepIdx >= steps.length - 1}
+                      onClick={() => handleMoveStep(1)}
+                      disabled={Math.max(...selectedStepIndices) >= steps.length - 1}
                       title="Geser Langkah ke Kanan"
                       className="p-1.5 rounded-lg border border-stroke dark:border-strokedark text-gray-700 dark:text-gray-200 hover:bg-gray-100 dark:hover:bg-meta-4 disabled:opacity-35"
                     >
@@ -747,7 +955,7 @@ export default function ProgramMatrix() {
                     </button>
                     <button
                       type="button"
-                      onClick={() => handleDuplicateStep(selectedCell.stepIdx)}
+                      onClick={handleDuplicateStep}
                       title={selectedStepIndices.length > 1 ? `Duplikasi ${selectedStepIndices.length} Langkah` : 'Duplikasi Langkah'}
                       className="p-1.5 rounded-lg border border-stroke dark:border-strokedark text-gray-700 dark:text-gray-200 hover:bg-gray-100 dark:hover:bg-meta-4"
                     >
@@ -781,7 +989,7 @@ export default function ProgramMatrix() {
                         key={row.id}
                         className={
                           row.isMain
-                            ? 'bg-emerald-50/40 dark:bg-emerald-950/15'
+                            ? 'bg-blue-50/60 dark:bg-blue-950/20'
                             : 'bg-white/80 dark:bg-boxdark/60'
                         }
                       >
@@ -802,36 +1010,22 @@ export default function ProgramMatrix() {
                           }
                           className={`sticky left-0 z-30 w-44 min-w-[176px] border border-stroke dark:border-strokedark px-2.5 py-2 text-left align-middle shadow-[4px_0_8px_-2px_rgba(0,0,0,0.08)] cursor-pointer select-none transition ${
                             row.isMain
-                              ? 'bg-emerald-100 dark:bg-emerald-950 border-t-2 border-t-emerald-500 hover:bg-emerald-200/70 dark:hover:bg-emerald-900/80'
-                              : 'bg-slate-100 dark:bg-slate-900 hover:bg-slate-200/80 dark:hover:bg-slate-800'
+                              ? 'bg-blue-50 dark:bg-blue-950 border-t-2 border-t-primary/60 hover:bg-blue-100 dark:hover:bg-blue-900'
+                              : 'bg-white dark:bg-slate-900 hover:bg-slate-100 dark:hover:bg-slate-800'
                           } ${isPaletteActive ? 'ring-2 ring-inset ring-primary' : ''}`}
                         >
-                          <div className="flex items-center gap-2">
-                            <div className={`w-8 h-8 rounded-lg border flex items-center justify-center shrink-0 shadow-xs ${row.bgColor} ${row.borderColor}`}>
-                              {row.icon && <row.icon size={18} weight="duotone" className={row.color} />}
-                            </div>
+                          <div className="flex items-center gap-2.5">
+                            <row.icon
+                              size={20}
+                              weight="duotone"
+                              className={`shrink-0 ${row.isMain ? 'text-primary' : 'text-slate-500 dark:text-slate-400'}`}
+                            />
                             <div className="min-w-0 flex-1">
                               <div className="flex items-center justify-between gap-1">
-                                <span
-                                  className={`text-[11px] font-extrabold truncate ${
-                                    row.isMain
-                                      ? 'text-emerald-900 dark:text-emerald-200'
-                                      : 'text-gray-800 dark:text-gray-200'
-                                  }`}
-                                >
-                                  {row.shortName}
-                                </span>
-                                <span className="text-[9px] font-mono font-bold px-1 py-0.5 rounded bg-black/5 dark:bg-white/10 text-gray-600 dark:text-gray-300 shrink-0">
-                                  S{row.id}
-                                </span>
+                                <span className="truncate text-xs font-medium text-black dark:text-white">{row.shortName}</span>
+                                <span className="shrink-0 text-[10px] font-normal tabular-nums text-body dark:text-bodydark">S{row.id}</span>
                               </div>
-                              <div
-                                className={`text-[9px] font-bold tracking-wider mt-0.5 ${
-                                  row.isMain
-                                    ? 'text-emerald-700 dark:text-emerald-400'
-                                    : 'text-gray-500 dark:text-gray-400'
-                                }`}
-                              >
+                              <div className={`text-[10px] font-normal ${row.isMain ? 'text-primary dark:text-blue-300' : 'text-body dark:text-bodydark'}`}>
                                 {row.roleLabel}
                               </div>
                             </div>
@@ -847,16 +1041,23 @@ export default function ProgramMatrix() {
                             selectedCell?.stepIdx === stepIdx &&
                             Number(selectedCell?.slotId) === row.id;
                           const isColInBlock =
-                            selectedStepIndices.length > 1 && selectedStepIndices.includes(stepIdx);
+                            !cellRect && selectedStepIndices.length > 1 && selectedStepIndices.includes(stepIdx);
+                          const isInCells = isMultiCell && inRect(stepIdx, row.id);
+                          // Bayangan tujuan saat blok diseret
+                          const isBlockPreview =
+                            dragPayload?.source === 'block' &&
+                            hoverTarget?.stepIdx != null &&
+                            dragPayload.rect.slots.includes(row.id) &&
+                            stepIdx - Math.max(0, dragPayload.rect.from + hoverTarget.stepIdx - dragPayload.grabIdx) >= 0 &&
+                            stepIdx - Math.max(0, dragPayload.rect.from + hoverTarget.stepIdx - dragPayload.grabIdx) <=
+                              dragPayload.rect.to - dragPayload.rect.from;
                           const isHovered =
-                            hoverTarget &&
-                            hoverTarget !== 'NEW_STEP' &&
-                            hoverTarget.stepIdx === stepIdx &&
+                            dragPayload?.source !== 'block' &&
+                            hoverTarget?.stepIdx === stepIdx &&
                             Number(hoverTarget.slotId) === row.id;
 
                           const fDef = fn ? machineFunctions?.[String(fn.function_id)] : null;
                           const meta = fn ? getFunctionIconMeta(fn.function_id, fDef) : null;
-                          const Icon = meta?.icon;
                           const paramBadge = fn
                             ? getCompactParamBadge(fn, fDef, machineParameters, machineTextChoices)
                             : '';
@@ -864,9 +1065,32 @@ export default function ProgramMatrix() {
                           return (
                             <td
                               key={`${row.id}-${stepIdx}`}
+                              data-step={stepIdx}
+                              data-slot={row.id}
+                              onMouseDown={(e) => {
+                                if (e.button !== 0 || e.ctrlKey || e.metaKey) return;
+                                const here = { stepIdx, slotId: row.id };
+                                if (e.shiftKey) {
+                                  e.preventDefault(); // jangan mulai menyeret kartu
+                                  document.activeElement?.blur?.();
+                                  const anchor = cellBlock?.a || selectedCell || here;
+                                  selectCells(anchor, here);
+                                  selectingRef.current = { kind: 'cells', anchor };
+                                } else if (!e.target.closest('[draggable="true"]')) {
+                                  selectingRef.current = { kind: 'cells', anchor: here };
+                                }
+                              }}
+                              onMouseEnter={(e) => {
+                                if (selectingRef.current?.kind === 'cells' && e.buttons === 1) {
+                                  selectCells(selectingRef.current.anchor, { stepIdx, slotId: row.id });
+                                }
+                              }}
                               onDragOver={(e) => {
-                                if (isAllowedDragRow) {
+                                if (dragPayload?.source === 'steps') {
+                                  overSteps(e, stepIdx);
+                                } else if (isAllowedDragRow || dragPayload?.source === 'block') {
                                   e.preventDefault();
+                                  e.dataTransfer.dropEffect = dragPayload.source === 'palette' || wantsCopy(e) ? 'copy' : 'move';
                                   setHoverTarget({ stepIdx, slotId: row.id });
                                 }
                               }}
@@ -882,24 +1106,30 @@ export default function ProgramMatrix() {
                               }}
                               onDrop={(e) => handleCellDrop(e, stepIdx, row.id)}
                               onClick={(e) => {
-                                if (e.shiftKey || e.ctrlKey || e.metaKey) {
+                                if (e.shiftKey) return;
+                                if (e.ctrlKey || e.metaKey) {
                                   handleSelectStepFooter(stepIdx, e);
                                   return;
                                 }
-                                selectSingleStep(stepIdx, row.id);
+                                const openParams = fn && isSelected && !isMultiCell;
+                                selectCells({ stepIdx, slotId: row.id });
                                 // Palet fungsi di bawah menyesuaikan baris (slot) yang diklik
                                 setPaletteSlotFilter(String(row.id));
-                                if (fn) {
+                                if (openParams) {
                                   setIsParamModalOpen(true);
                                 }
                               }}
-                              className={`w-[104px] min-w-[104px] h-[72px] border border-stroke dark:border-strokedark p-1 align-middle text-center cursor-pointer transition ${
-                                row.isMain ? 'border-t-2 border-t-emerald-500/70' : ''
-                              } ${
-                                isSelected
+                              className={`w-[104px] min-w-[104px] h-[72px] border border-stroke dark:border-strokedark p-1 align-middle text-center cursor-pointer select-none transition ${
+                                row.isMain ? 'border-t-2 border-t-primary/60' : ''
+                              } ${hoverTarget?.insertAt === stepIdx ? '!border-l-[3px] !border-l-primary' : ''} ${
+                                isBlockPreview
+                                  ? 'bg-blue-200 dark:bg-blue-900/60'
+                                  : isInCells
+                                  ? 'bg-blue-100 dark:bg-blue-900/40'
+                                  : isSelected
                                   ? 'ring-2 ring-inset ring-primary bg-primary/5 dark:bg-primary/15'
                                   : isHovered
-                                  ? 'ring-2 ring-inset ring-emerald-500 bg-emerald-50 dark:bg-emerald-950/40'
+                                  ? 'ring-2 ring-inset ring-primary bg-blue-100 dark:bg-blue-900/50'
                                   : isColInBlock
                                   ? 'bg-primary/5 dark:bg-primary/10'
                                   : isAllowedDragRow
@@ -911,37 +1141,25 @@ export default function ProgramMatrix() {
                                 <div
                                   draggable
                                   onDragStart={(e) => handleCellDragStart(e, stepIdx, row.id, fn)}
-                                  title={`${meta.name} (ID ${fn.function_id}) — Klik untuk parameter`}
-                                  className={`h-full w-full rounded-lg border px-1.5 py-1 flex flex-col items-center justify-between shadow-xs select-none ${meta.bgColor} ${meta.borderColor}`}
+                                  onDragEnd={endDrag}
+                                  title={`${meta.name} (ID ${fn.function_id}). Klik dua kali untuk parameter`}
+                                  className="flex h-full w-full select-none flex-col justify-between rounded-lg border border-stroke bg-white p-1.5 text-left shadow-xs dark:border-strokedark dark:bg-slate-800"
                                 >
-                                  <div className="w-full flex items-center justify-between gap-0.5">
-                                    <span className="text-[8px] font-mono font-bold text-gray-500 dark:text-gray-400">
-                                      {fn.function_id}
-                                    </span>
-                                    {meta.badge ? (
-                                      <span className={`text-[7px] font-extrabold px-1 rounded bg-white/80 dark:bg-black/35 ${meta.color}`}>
-                                        {meta.badge}
-                                      </span>
-                                    ) : (
-                                      <GripVertical className="w-2.5 h-2.5 opacity-35 dark:text-gray-300" />
-                                    )}
-                                  </div>
-                                  <div className="flex items-center justify-center">
-                                    <Icon size={20} weight="duotone" className={meta.color} />
-                                  </div>
-                                  <div className="w-full">
-                                    <div className="text-[10px] font-extrabold leading-tight truncate text-gray-800 dark:text-gray-100">
-                                      {meta.short}
+                                  <div className="flex items-start justify-between gap-1">
+                                    <FunctionIcon meta={meta} size={24} />
+                                    <div className="min-w-0 text-right leading-tight">
+                                      <div className="text-[9px] tabular-nums text-body dark:text-bodydark">{fn.function_id}</div>
+                                      {paramBadge && (
+                                        <div className={`truncate text-[10px] font-medium tabular-nums ${meta.text}`}>{paramBadge}</div>
+                                      )}
                                     </div>
-                                    {paramBadge && (
-                                      <div className={`text-[9px] font-bold truncate leading-tight ${meta.color}`}>
-                                        {paramBadge}
-                                      </div>
-                                    )}
+                                  </div>
+                                  <div className="line-clamp-2 text-[10px] font-medium leading-[12px] text-black dark:text-white">
+                                    {meta.name}
                                   </div>
                                 </div>
                               ) : (
-                                <div className="h-full w-full flex items-center justify-center">
+                                <div className="pointer-events-none flex h-full w-full items-center justify-center">
                                   {isAllowedDragRow ? (
                                     <span className="text-[9px] font-bold text-sky-600 dark:text-sky-400 border border-dashed border-sky-400 rounded px-1.5 py-0.5">
                                       Drop
@@ -958,7 +1176,9 @@ export default function ProgramMatrix() {
                         {/* Drop column to add a new step (on Slot 1) */}
                         <td
                           onDragOver={(e) => {
-                            if (row.isMain && dragPayload?.allowedLines?.includes(1)) {
+                            if (dragPayload?.source === 'steps') {
+                              overSteps(e, null);
+                            } else if (row.isMain && dragPayload?.source === 'palette' && dragPayload.allowedLines.includes(1)) {
                               e.preventDefault();
                               setHoverTarget('NEW_STEP');
                             }
@@ -967,7 +1187,8 @@ export default function ProgramMatrix() {
                             if (hoverTarget === 'NEW_STEP') setHoverTarget(null);
                           }}
                           onDrop={(e) => {
-                            if (row.isMain) handleDropNewStep(e);
+                            if (dragPayload?.source === 'steps') dropSteps(e, null);
+                            else if (row.isMain) handleDropNewStep(e);
                           }}
                           onClick={() => {
                             if (row.isMain) handleAddStep();
@@ -975,7 +1196,7 @@ export default function ProgramMatrix() {
                           className={`w-[88px] min-w-[88px] border border-dashed border-stroke dark:border-strokedark p-1 text-center align-middle transition ${
                             row.isMain
                               ? hoverTarget === 'NEW_STEP'
-                                ? 'bg-emerald-100 dark:bg-emerald-950/50 border-emerald-500 cursor-pointer'
+                                ? 'bg-blue-100 dark:bg-blue-900/50 border-primary cursor-pointer'
                                 : 'bg-gray-50/80 dark:bg-meta-4/20 hover:bg-primary/5 cursor-pointer'
                               : 'bg-transparent opacity-30'
                           }`}
@@ -996,18 +1217,45 @@ export default function ProgramMatrix() {
                     <th className="sticky left-0 z-30 border border-stroke dark:border-strokedark bg-slate-200 dark:bg-slate-800 px-2.5 py-1.5 text-[10px] font-extrabold text-gray-700 dark:text-gray-200 text-left shadow-[4px_0_8px_-2px_rgba(0,0,0,0.08)]">
                       <div>LANGKAH / STEP</div>
                       <div className="text-[8px] font-medium text-gray-500 dark:text-gray-400">
-                        Shift+Klik: pilih blok
+                        Seret atau Shift+klik: blok
                       </div>
                     </th>
                     {steps.map((step, stepIdx) => {
-                      const isPrimaryCol = selectedCell?.stepIdx === stepIdx;
-                      const isInBlock = selectedStepIndices.includes(stepIdx);
+                      const isPrimaryCol = !isMultiCell && selectedCell?.stepIdx === stepIdx;
+                      const isInBlock = isMultiCell
+                        ? stepIdx >= cellRect.from && stepIdx <= cellRect.to
+                        : selectedStepIndices.includes(stepIdx);
+                      const canDrag = !cellRect && isInBlock && selectedStepIndices.some((i) => steps[i] && !isEdgeStep(steps[i]));
                       return (
                         <th
                           key={`step-footer-${stepIdx}`}
+                          data-step-head={stepIdx}
+                          draggable={canDrag}
+                          onMouseDown={(e) => {
+                            if (e.button === 0 && !canDrag && !e.shiftKey && !e.ctrlKey && !e.metaKey) {
+                              selectingRef.current = { kind: 'steps', anchor: stepIdx };
+                            }
+                          }}
+                          onMouseEnter={(e) => {
+                            if (selectingRef.current?.kind !== 'steps' || e.buttons !== 1) return;
+                            const { anchor } = selectingRef.current;
+                            const from = Math.min(anchor, stepIdx);
+                            selectSteps(Array.from({ length: Math.abs(anchor - stepIdx) + 1 }, (_, i) => from + i));
+                            selectionAnchorRef.current = anchor;
+                          }}
+                          onDragStart={(e) => startDrag(e, { source: 'steps', indices: selectedStepIndices, allowedLines: [] })}
+                          onDragEnd={endDrag}
+                          onDragOver={(e) => dragPayload?.source === 'steps' && overSteps(e, stepIdx)}
+                          onDrop={(e) => dragPayload?.source === 'steps' && dropSteps(e, stepIdx)}
                           onClick={(e) => handleSelectStepFooter(stepIdx, e)}
-                          title="Klik: pilih 1 langkah | Shift+Klik: pilih blok langkah | Ctrl+Klik: tambah/lepas pilihan"
-                          className={`border border-stroke dark:border-strokedark px-1.5 py-1.5 text-center cursor-pointer select-none transition ${
+                          title={
+                            canDrag
+                              ? 'Seret untuk memindah langkah, Ctrl+seret untuk menyalin'
+                              : 'Klik: pilih langkah. Seret atau Shift+klik: pilih beberapa. Ctrl+klik: tambah atau lepas'
+                          }
+                          className={`border border-stroke dark:border-strokedark px-1.5 py-1.5 text-center select-none transition ${canDrag ? 'cursor-grab' : 'cursor-pointer'} ${
+                            hoverTarget?.insertAt === stepIdx ? '!border-l-[3px] !border-l-primary' : ''
+                          } ${
                             isPrimaryCol
                               ? 'bg-primary text-white'
                               : isInBlock
@@ -1039,32 +1287,21 @@ export default function ProgramMatrix() {
           {/* BOTTOM: DRAG & DROP FUNCTION PALETTE */}
           <div className="rounded-xl border border-stroke bg-white dark:border-strokedark dark:bg-boxdark p-3 shadow-xs">
             <div className="flex flex-wrap items-center justify-between gap-2 mb-2.5">
-              <div className="flex items-center gap-1.5 flex-wrap">
-                <span className="text-xs font-extrabold text-black dark:text-white mr-1">
-                  Palet Fungsi ({paletteFunctions.length}):
+              <div className="flex min-w-0 max-w-full flex-wrap items-center gap-2">
+                <span className="text-xs font-semibold text-black dark:text-white">
+                  Palet fungsi <span className="font-normal tabular-nums text-body dark:text-bodydark">{paletteFunctions.length}</span>
                 </span>
-                {[
-                  { key: 'ALL', label: 'Semua' },
-                  { key: '1', label: 'Main Tank (Utama)' },
-                  { key: '2', label: 'Pump' },
-                  { key: '3', label: 'Winch' },
-                  { key: '4', label: 'AT1' },
-                  { key: '5', label: 'AT2' },
-                  { key: '6', label: 'ST1' }
-                ].map((tab) => (
-                  <button
-                    key={tab.key}
-                    type="button"
-                    onClick={() => setPaletteSlotFilter(tab.key)}
-                    className={`px-2.5 py-1 rounded-md text-[11px] font-bold transition ${
-                      paletteSlotFilter === tab.key
-                        ? 'bg-primary text-white shadow-xs'
-                        : 'bg-gray-100 dark:bg-meta-4 text-gray-600 dark:text-gray-300 hover:bg-gray-200 dark:hover:bg-meta-4/80'
-                    }`}
-                  >
-                    {tab.label}
-                  </button>
-                ))}
+                <Segmented
+                  label="Saring palet menurut slot"
+                  value={paletteSlotFilter}
+                  onChange={setPaletteSlotFilter}
+                  options={[
+                    { value: 'ALL', label: 'Semua' },
+                    ...[...resourceRows]
+                      .sort((a, b) => a.id - b.id)
+                      .map((r) => ({ value: String(r.id), label: r.shortName, title: `Slot ${r.id}` }))
+                  ]}
+                />
               </div>
 
               <div className="relative w-60">
@@ -1082,7 +1319,6 @@ export default function ProgramMatrix() {
             <div className="flex items-stretch gap-2 overflow-x-auto pb-1.5">
               {paletteFunctions.map((func) => {
                 const meta = getFunctionIconMeta(func.id, func);
-                const Icon = meta.icon;
                 const slotLabel = (func.lines || []).map((l) => `S${l}`).join(',');
 
                 return (
@@ -1104,27 +1340,29 @@ export default function ProgramMatrix() {
                       }
                     }}
                     title={`${func.name} (ID ${func.id}) · Slot ${slotLabel} — Drag ke grid atau klik`}
-                    className={`shrink-0 w-[108px] rounded-lg border p-2 cursor-grab active:cursor-grabbing hover:scale-[1.03] transition flex flex-col items-center justify-between gap-1.5 select-none ${meta.bgColor} ${meta.borderColor}`}
+                    className="flex w-[112px] shrink-0 cursor-grab select-none flex-col gap-2 rounded-xl border border-stroke bg-white p-2 transition hover:border-primary/50 hover:shadow-md active:cursor-grabbing dark:border-strokedark dark:bg-slate-800"
                   >
-                    <div className="w-full flex items-center justify-between text-[9px] font-mono font-bold text-gray-500 dark:text-gray-400">
-                      <span>#{func.id}</span>
-                      {meta.badge ? (
-                        <span className={`px-1 rounded text-[8px] font-extrabold bg-white/85 dark:bg-black/35 ${meta.color}`}>
-                          {meta.badge}
-                        </span>
-                      ) : (
-                        <span className="px-1 rounded bg-black/10 dark:bg-white/15">{slotLabel}</span>
-                      )}
+                    <div className="flex items-start justify-between">
+                      <FunctionIcon meta={meta} size={30} />
+                      <div className="text-right text-[10px] leading-tight tabular-nums text-body dark:text-bodydark">
+                        <div>{func.id}</div>
+                        <div className="opacity-70">{slotLabel}</div>
+                      </div>
                     </div>
-                    <div className="flex items-center justify-center">
-                      <Icon size={24} weight="duotone" className={meta.color} />
-                    </div>
-                    <div className="text-[10px] font-bold text-center leading-tight line-clamp-2 w-full text-gray-800 dark:text-gray-100">
-                      {func.name}
+                    <div className="line-clamp-2 min-h-[26px] text-[11px] font-medium leading-[13px] text-black dark:text-white">
+                      {meta.name}
                     </div>
                   </div>
                 );
               })}
+            </div>
+            <div className="mt-2 flex flex-wrap gap-x-4 gap-y-1 text-[11px] text-body dark:text-bodydark">
+              {Object.values(FUNCTION_GROUPS).map((g) => (
+                <span key={g.label} className="inline-flex items-center gap-1.5">
+                  <span className={`h-2 w-2 rounded-[3px] ${g.tile}`} />
+                  {g.label}
+                </span>
+              ))}
             </div>
           </div>
 

@@ -39,7 +39,7 @@ const ScheduleLine = ({ batch }) => {
   );
 };
 
-const KanbanView = () => {
+const KanbanView = ({ tabs = null }) => {
   const [detail, setDetail] = useState(null);
   const closeDetail = useCallback(() => setDetail(null), []);
   // Klik di kartu membuka detail, kecuali pada tombol atau pilihan di dalamnya
@@ -569,6 +569,8 @@ const KanbanView = () => {
           Batch
         </button>
       </div>
+
+      {tabs}
 
       <div className="flex flex-wrap items-center gap-2">
         <Segmented

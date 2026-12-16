@@ -86,6 +86,7 @@ class StepFunctionIn(BaseModel):
     flags: Optional[int] = 0
     params: Optional[List[float]] = []
     param_formulas: Optional[Dict[str, Any]] = {}
+    treatment_params: Optional[Dict[str, int]] = {}
 
 class StepIn(BaseModel):
     step_no: int
@@ -1288,7 +1289,8 @@ def save_program(p: ProcedureIn, db: Session = Depends(get_db)):
                             function_parameter_number=idx + 1,
                             value=val,
                             formula_id=f_id,
-                            formula_output_key=f_out_key
+                            formula_output_key=f_out_key,
+                            treatment_parameter_number=(fn.treatment_params or {}).get(str(idx))
                         )
                         db.add(new_p)
 

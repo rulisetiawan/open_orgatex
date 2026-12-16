@@ -11,14 +11,14 @@ const ProgramHeader = ({
   programNo, onProgramNo, programName, onProgramName,
   machines, machineCode, onMachine,
   invalid, loadingConfig, usesBaseline,
-  onBack, onDownload, onSend, sending, onSave, isSaving, isDirty,
+  onBack, backLabel = 'Kembali ke daftar program', onDownload, onSend, sending, onSave, isSaving, isDirty,
   children,
 }) => {
   const badNo = !isValidProgramNo(programNo);
   return (
     <div className="rounded-2xl border border-stroke bg-white p-3 dark:border-strokedark dark:bg-boxdark">
       <div className="flex flex-wrap items-center gap-2">
-        <button type="button" onClick={onBack} disabled={isSaving} title="Daftar program" aria-label="Kembali ke daftar program" className={`${TOOL_BUTTON} w-8 !px-0`}>
+        <button type="button" onClick={onBack} disabled={isSaving} title={backLabel} aria-label={backLabel} className={`${TOOL_BUTTON} w-8 !px-0`}>
           <ArrowLeft className="h-4 w-4" />
         </button>
         <input

@@ -21,6 +21,21 @@ const has = (v) => v != null && v !== '' && v !== '-';
 
 const detailRows = (b, order) => {
   const start = plannedStart(b);
+  if (b.plan_id) {
+    return [
+      start && ['Jadwal mulai', formatSchedule(start)],
+      b.started_at && ['Mulai', formatSchedule(new Date(b.started_at))],
+      order && ['Urutan di mesin', order],
+      ['Proses', b.process_label],
+      ['Mesin', b.machine_name || NO_MACHINE],
+      ['Customer', b.customer || '-'],
+      ['Artikel', b.article || '-'],
+      ['Warna', b.color_name || '-', b.color_hex],
+      ['Berat', has(b.fabric_weight_kg) ? `${b.fabric_weight_kg} kg` : '-'],
+      ['Panjang', has(b.fabric_length_m) ? `${b.fabric_length_m} m` : '-'],
+      has(b.note) && ['Catatan', b.note],
+    ].filter(Boolean);
+  }
   return [
     start && ['Jadwal mulai', formatSchedule(start)],
     order && ['Urutan di mesin', order],
@@ -153,7 +168,7 @@ export const BatchDetailModal = ({ batch, order, onClose, onSaved }) => {
         </div>
 
         <BatchSummary batch={batch} order={order} />
-        <BatchParameters batch={batch} />
+        {!batch.plan_id && <BatchParameters batch={batch} />}
 
         {canSchedule(batch) && (
           <form

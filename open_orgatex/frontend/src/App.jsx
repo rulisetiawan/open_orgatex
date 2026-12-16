@@ -47,7 +47,7 @@ const Formulas = lazyWithRetry(() => import('./pages/Formulas'));
 const FormulaEditorPage = lazyWithRetry(() => import('./pages/FormulaEditorPage'));
 const ValueFunctions = lazyWithRetry(() => import('./pages/ValueFunctions'));
 const FunctionFormulas = lazyWithRetry(() => import('./pages/FunctionFormulas'));
-const KanbanView = lazyWithRetry(() => import('./pages/Planning/KanbanView'));
+const PlanningBoard = lazyWithRetry(() => import('./pages/Planning/PlanningBoard'));
 const CalendarView = lazyWithRetry(() => import('./pages/Planning/CalendarView'));
 const BatchListView = lazyWithRetry(() => import('./pages/Planning/BatchListView'));
 const BatchProgramView = lazyWithRetry(() => import('./pages/Planning/BatchProgramView'));
@@ -135,7 +135,7 @@ function App() {
                       <Route path="/programs-edx" element={<Navigate to="/programs" replace />} />
                       <Route path="/planning" element={<Navigate to="/planning/list" replace />} />
                       <Route path="/planning/list" element={<BatchListView />} />
-                      <Route path="/planning/kanban" element={<KanbanView />} />
+                      <Route path="/planning/kanban" element={<PlanningBoard />} />
                       <Route path="/planning/calendar" element={<CalendarView />} />
                       <Route path="/planning/batch/:batchId/program" element={<BatchProgramView />} />
                       <Route path="/ftp" element={<FtpManager />} />

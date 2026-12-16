@@ -6,7 +6,7 @@ import { editorPath, errorText, loadProgram } from '../utils/programs';
 /**
  * Isi editor dari draf baru (location.state.draft) atau dari program tersimpan di URL.
  * Mengembalikan onSaved: URL mengikuti nomor/mesin yang tersimpan dan draf dilupakan,
- * supaya muat ulang halaman membuka versi tersimpan.
+ * supaya muat ulang halaman membuka versi tersimpan. Asal halaman (tombol kembali) tetap diingat.
  */
 export function useProgramSource(view, { onDraft, onLoaded }) {
   const { programNo } = useParams();
@@ -15,7 +15,7 @@ export function useProgramSource(view, { onDraft, onLoaded }) {
   const navigate = useNavigate();
   const { toast } = useToast();
   const machine = params.get('machine') || localStorage.getItem('selected_dyeing_machine') || '';
-  const draft = location.state?.draft;
+  const { draft, ...origin } = location.state || {};
 
   useEffect(() => {
     if (draft) {
@@ -38,5 +38,5 @@ export function useProgramSource(view, { onDraft, onLoaded }) {
   }, [location.key]);
 
   return ({ programNo: no, machineCode }) =>
-    window.history.replaceState({ ...window.history.state, usr: null }, '', editorPath(view, no, machineCode));
+    window.history.replaceState({ ...window.history.state, usr: origin }, '', editorPath(view, no, machineCode));
 }

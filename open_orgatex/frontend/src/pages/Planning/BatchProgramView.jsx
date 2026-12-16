@@ -1,14 +1,6 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { useLocation, useNavigate, useParams } from 'react-router-dom';
-import {
-  AlertTriangle,
-  ArrowLeft,
-  Calculator,
-  CheckCircle2,
-  LayoutGrid,
-  List,
-  Loader2,
-} from 'lucide-react';
+import { AlertTriangle, ArrowLeft, Loader2, Pencil } from 'lucide-react';
 import api, { getApiErrorMessage } from '../../services/api';
 import typeconfFallback from '../../data/typeconf_da02_da03.json';
 import {
@@ -16,8 +8,13 @@ import {
   getFunctionIconMeta,
   getOrderedResourceRows,
 } from '../../utils/typeconfIcons';
+import FunctionIcon from '../../components/Programs/FunctionIcon';
 import { BATCH_STATUS, batchStatus } from '../../utils/batchStatus';
 import BatchParameters from '../../components/Planning/BatchParameters';
+import StepTable from '../../components/Programs/StepTable';
+import Segmented, { CONTROL } from '../../components/UI/Segmented';
+import { editorPath } from '../../utils/programs';
+import { stepTitle } from '../../utils/programParams';
 
 const FALLBACK_FUNCTIONS = typeconfFallback.functions || {};
 const FALLBACK_PARAMETERS = typeconfFallback.parameters || {};
@@ -28,13 +25,6 @@ const cleanMachineNo = (raw) => {
   const s = String(raw || '').trim().toUpperCase().replace(/^MESIN_/, '');
   if (!s || s === 'PLANNING' || s === 'UNASSIGNED') return '';
   return s;
-};
-
-const formatParamVal = (val) => {
-  if (val === null || val === undefined || val === '') return '-';
-  const num = Number(val);
-  if (Number.isNaN(num)) return String(val);
-  return Number.isInteger(num) ? String(num) : String(Number(num.toFixed(2)));
 };
 
 /**
@@ -55,6 +45,7 @@ export default function BatchProgramView() {
 
   const [programName, setProgramName] = useState('');
   const [programSource, setProgramSource] = useState('');
+  const [programMachine, setProgramMachine] = useState('');
   const [steps, setSteps] = useState([]);
   const [resolvedItems, setResolvedItems] = useState([]);
 
@@ -186,6 +177,7 @@ export default function BatchProgramView() {
         }
         setProgramName(pData.program_name || batch.recipe_name || `PROGRAM #${programNo}`);
         setProgramSource(pData.source || '');
+        setProgramMachine(cleanMachineNo(pData.machine_code) || machineNo);
         setSteps(loadedSteps);
         setResolvedItems(items);
 
@@ -248,47 +240,30 @@ export default function BatchProgramView() {
     return s;
   }, [resolvedItems]);
 
-  const getFuncMeta = (fn) => {
-    const fDef = machineFunctions?.[String(fn.function_id)] || FALLBACK_FUNCTIONS[String(fn.function_id)];
-    const name = fDef?.name || fn.name || `Fungsi #${fn.function_id}`;
-    const paramDefs = Array.isArray(fDef?.parameters) ? fDef.parameters : [];
-    const values = Array.isArray(fn.params) ? fn.params : [];
-    const maxLen = Math.max(paramDefs.length, values.length);
-    const params = [];
-    for (let i = 0; i < maxLen; i += 1) {
-      const pDef = paramDefs[i] || {};
-      const pInfo =
-        (pDef.id != null && (machineParameters?.[String(pDef.id)] || FALLBACK_PARAMETERS[String(pDef.id)])) || {};
-      const rawVal = values[i] !== undefined ? values[i] : pDef.default ?? 0;
-      const choiceGroup = pDef.text_choice_group || pInfo.text_choice_group;
-      const choices = choiceGroup ? machineTextChoices?.[String(choiceGroup)] : null;
-      const choiceLabel = Array.isArray(choices)
-        ? choices.find((c) => Number(c.value) === Number(rawVal))?.label
-        : null;
-      params.push({
-        index: i,
-        label: pDef.name || pInfo.name || `Param ${i + 1}`,
-        unit: pDef.unit || pInfo.unit || '',
-        value: rawVal,
-        choiceLabel,
-      });
-    }
-    return { name, fDef, params };
-  };
-
   const selectedStep = selectedCell ? steps[selectedCell.stepIdx] || null : null;
-  const selectedFn = useMemo(() => {
-    if (!selectedStep || !selectedCell) return null;
-    return (selectedStep.functions || []).find((f) => Number(f.column || 1) === Number(selectedCell.slotId)) || null;
-  }, [selectedStep, selectedCell]);
-  const selectedFnMeta = useMemo(() => (selectedFn ? getFuncMeta(selectedFn) : null), [selectedFn, machineFunctions, machineParameters, machineTextChoices]);
+  const tableProps = {
+    resourceRows,
+    functions: machineFunctions,
+    parameters: machineParameters,
+    textChoices: machineTextChoices,
+    resolved: resolvedMap,
+  };
 
   const prgLabel = Number.isFinite(programNo) ? `M_${String(programNo).padStart(4, '0')}` : '-';
   const goBack = () => {
     const from = location.state?.from;
     if (from) navigate(from);
-    else navigate(-1);
+    else navigate('/planning/list');
   };
+  const openEditor = () =>
+    navigate(editorPath('grid', programNo, programMachine), {
+      state: {
+        from: location.pathname,
+        fromState: { batch, from: location.state?.from },
+        batchNo: batch.batch_no,
+        stepIdx: selectedCell?.stepIdx ?? 0,
+      },
+    });
 
   return (
     <div className="flex flex-col gap-3">
@@ -299,7 +274,7 @@ export default function BatchProgramView() {
             <button
               type="button"
               onClick={goBack}
-              className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-stroke bg-white px-2.5 text-xs font-semibold text-black hover:bg-gray-100 dark:border-strokedark dark:bg-boxdark dark:text-white dark:hover:bg-meta-4"
+              className={`${CONTROL} inline-flex shrink-0 items-center gap-1.5 px-2.5`}
             >
               <ArrowLeft className="h-3.5 w-3.5" />
               <span>Kembali</span>
@@ -350,35 +325,34 @@ export default function BatchProgramView() {
           </div>
 
           <div className="flex items-center gap-2">
-            <div className="inline-flex rounded-lg border border-stroke bg-gray-50 p-0.5 dark:border-strokedark dark:bg-meta-4">
-              <button
-                type="button"
-                onClick={() => setViewMode('grid')}
-                className={`inline-flex items-center gap-1.5 rounded-md px-3 py-1 text-xs font-semibold transition-colors ${
-                  viewMode === 'grid'
-                    ? 'bg-white text-primary shadow-sm dark:bg-boxdark dark:text-white'
-                    : 'text-body hover:text-black dark:text-bodydark dark:hover:text-white'
-                }`}
-              >
-                <LayoutGrid className="h-3.5 w-3.5" />
-                Grid
-              </button>
-              <button
-                type="button"
-                onClick={() => setViewMode('step')}
-                className={`inline-flex items-center gap-1.5 rounded-md px-3 py-1 text-xs font-semibold transition-colors ${
-                  viewMode === 'step'
-                    ? 'bg-white text-primary shadow-sm dark:bg-boxdark dark:text-white'
-                    : 'text-body hover:text-black dark:text-bodydark dark:hover:text-white'
-                }`}
-              >
-                <List className="h-3.5 w-3.5" />
-                Step
-              </button>
-            </div>
+            <Segmented
+              label="Tampilan program"
+              value={viewMode}
+              onChange={setViewMode}
+              options={[
+                { value: 'grid', label: 'Grid' },
+                { value: 'step', label: 'Semua langkah' },
+              ]}
+            />
+            <button
+              type="button"
+              onClick={openEditor}
+              disabled={loading || steps.length === 0 || !programMachine}
+              title={`Buka ${prgLabel} mesin ${programMachine || '-'} di editor program`}
+              className="inline-flex h-8 shrink-0 items-center gap-1.5 rounded-lg bg-primary px-3 text-xs font-medium text-white transition-colors hover:bg-primary/90 disabled:opacity-40"
+            >
+              <Pencil className="h-3.5 w-3.5" />
+              Edit program
+            </button>
           </div>
         </div>
       </div>
+
+      {!loading && !error && machineNo && programMachine && programMachine !== machineNo && (
+        <p className="px-1 text-xs text-danger">
+          {prgLabel} belum ada di mesin {machineNo}. Yang tampil dan akan diedit adalah milik mesin {programMachine}.
+        </p>
+      )}
 
       {/* Main Content */}
       {loadingBatch || loading ? (
@@ -403,21 +377,12 @@ export default function BatchProgramView() {
               <div className="flex flex-wrap items-center gap-2 text-gray-600 dark:text-gray-300">
                 <span className="font-extrabold text-black dark:text-white">{steps.length} Langkah</span>
                 <span>·</span>
-                {resolvedItems.length > 0 ? (
-                  <span className="inline-flex items-center gap-1 text-emerald-700 dark:text-emerald-300">
-                    <CheckCircle2 className="h-3.5 w-3.5" />
-                    <strong>{resolvedItems.length}</strong> parameter otomatis terisi formula{' '}
-                    <span className="rounded bg-emerald-100 px-1 font-mono text-[10px] font-bold dark:bg-emerald-900/50">
-                      fx
-                    </span>
-                  </span>
-                ) : (
-                  <span>Klik sel fungsi untuk melihat detail parameter.</span>
-                )}
+                <span className="text-body dark:text-bodydark">
+                  {resolvedItems.length > 0
+                    ? `${resolvedItems.length} parameter terisi dari formula atau data batch.`
+                    : 'Klik langkah untuk melihat semua fungsi dan parameternya.'}
+                </span>
               </div>
-              <span className="text-[11px] text-body dark:text-bodydark">
-                Klik sel pada grid untuk melihat parameter di bawah
-              </span>
             </div>
 
             <div className="overflow-x-auto bg-slate-50/70 px-0 py-2 dark:bg-[#161618]">
@@ -428,7 +393,7 @@ export default function BatchProgramView() {
                       key={row.id}
                       className={
                         row.isMain
-                          ? 'bg-emerald-50/40 dark:bg-emerald-950/15'
+                          ? 'bg-blue-50/60 dark:bg-blue-950/20'
                           : 'bg-white/80 dark:bg-boxdark/60'
                       }
                     >
@@ -437,38 +402,22 @@ export default function BatchProgramView() {
                         scope="row"
                         className={`sticky left-0 z-30 w-44 min-w-[176px] select-none border border-stroke px-2.5 py-2 text-left align-middle shadow-[4px_0_8px_-2px_rgba(0,0,0,0.08)] dark:border-strokedark ${
                           row.isMain
-                            ? 'border-t-2 border-t-emerald-500 bg-emerald-100 dark:bg-emerald-950'
-                            : 'bg-slate-100 dark:bg-slate-900'
+                            ? 'border-t-2 border-t-primary/60 bg-blue-50 dark:bg-blue-950'
+                            : 'bg-white dark:bg-slate-900'
                         }`}
                       >
-                        <div className="flex items-center gap-2">
-                          <div
-                            className={`flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border shadow-xs ${row.bgColor} ${row.borderColor}`}
-                          >
-                            {row.icon && <row.icon size={18} weight="duotone" className={row.color} />}
-                          </div>
+                        <div className="flex items-center gap-2.5">
+                          <row.icon
+                            size={20}
+                            weight="duotone"
+                            className={`shrink-0 ${row.isMain ? 'text-primary' : 'text-slate-500 dark:text-slate-400'}`}
+                          />
                           <div className="min-w-0 flex-1">
                             <div className="flex items-center justify-between gap-1">
-                              <span
-                                className={`truncate text-[11px] font-extrabold ${
-                                  row.isMain
-                                    ? 'text-emerald-900 dark:text-emerald-200'
-                                    : 'text-gray-800 dark:text-gray-200'
-                                }`}
-                              >
-                                {row.shortName}
-                              </span>
-                              <span className="shrink-0 rounded bg-black/5 px-1 py-0.5 font-mono text-[9px] font-bold text-gray-600 dark:bg-white/10 dark:text-gray-300">
-                                S{row.id}
-                              </span>
+                              <span className="truncate text-xs font-medium text-black dark:text-white">{row.shortName}</span>
+                              <span className="shrink-0 text-[10px] font-normal tabular-nums text-body dark:text-bodydark">S{row.id}</span>
                             </div>
-                            <div
-                              className={`mt-0.5 text-[9px] font-bold tracking-wider ${
-                                row.isMain
-                                  ? 'text-emerald-700 dark:text-emerald-400'
-                                  : 'text-gray-500 dark:text-gray-400'
-                              }`}
-                            >
+                            <div className={`text-[10px] font-normal ${row.isMain ? 'text-primary dark:text-blue-300' : 'text-body dark:text-bodydark'}`}>
                               {row.roleLabel}
                             </div>
                           </div>
@@ -484,7 +433,6 @@ export default function BatchProgramView() {
 
                         const fDef = fn ? machineFunctions?.[String(fn.function_id)] || FALLBACK_FUNCTIONS[String(fn.function_id)] : null;
                         const meta = fn ? getFunctionIconMeta(fn.function_id, fDef) : null;
-                        const Icon = meta?.icon;
                         const paramBadge = fn
                           ? getCompactParamBadge(fn, fDef, machineParameters, machineTextChoices)
                           : '';
@@ -495,7 +443,7 @@ export default function BatchProgramView() {
                             key={`${row.id}-${stepIdx}`}
                             onClick={() => setSelectedCell({ stepIdx, slotId: row.id })}
                             className={`h-[72px] w-[104px] min-w-[104px] cursor-pointer border border-stroke p-1 text-center align-middle transition dark:border-strokedark ${
-                              row.isMain ? 'border-t-2 border-t-emerald-500/70' : ''
+                              row.isMain ? 'border-t-2 border-t-primary/60' : ''
                             } ${
                               isSelected
                                 ? 'bg-primary/5 ring-2 ring-inset ring-primary dark:bg-primary/15'
@@ -505,39 +453,22 @@ export default function BatchProgramView() {
                             {fn ? (
                               <div
                                 title={`${meta.name} (ID ${fn.function_id})${hasFx ? ' · Terisi Formula fx' : ''}`}
-                                className={`flex h-full w-full select-none flex-col items-center justify-between rounded-lg border px-1.5 py-1 shadow-xs ${meta.bgColor} ${meta.borderColor}`}
+                                className="flex h-full w-full select-none flex-col justify-between rounded-lg border border-stroke bg-white p-1.5 text-left shadow-xs dark:border-strokedark dark:bg-slate-800"
                               >
-                                <div className="flex w-full items-center justify-between gap-0.5">
-                                  <span className="font-mono text-[8px] font-bold text-gray-500 dark:text-gray-400">
-                                    {fn.function_id}
-                                  </span>
-                                  <div className="flex items-center gap-0.5">
-                                    {hasFx && (
-                                      <span className="rounded bg-emerald-600 px-1 font-mono text-[7px] font-extrabold text-white">
-                                        fx
-                                      </span>
-                                    )}
-                                    {meta.badge ? (
-                                      <span
-                                        className={`rounded bg-white/80 px-1 text-[7px] font-extrabold dark:bg-black/35 ${meta.color}`}
-                                      >
-                                        {meta.badge}
-                                      </span>
-                                    ) : null}
-                                  </div>
-                                </div>
-                                <div className="flex items-center justify-center">
-                                  <Icon size={20} weight="duotone" className={meta.color} />
-                                </div>
-                                <div className="w-full">
-                                  <div className="truncate text-[10px] font-extrabold leading-tight text-gray-800 dark:text-gray-100">
-                                    {meta.short}
-                                  </div>
-                                  {paramBadge && (
-                                    <div className={`truncate text-[9px] font-bold leading-tight ${meta.color}`}>
-                                      {paramBadge}
+                                <div className="flex items-start justify-between gap-1">
+                                  <FunctionIcon meta={meta} size={24} />
+                                  <div className="min-w-0 text-right leading-tight">
+                                    <div className="text-[9px] tabular-nums text-body dark:text-bodydark">
+                                      {hasFx && <span className="mr-1 rounded bg-primary px-1 text-[8px] text-white">fx</span>}
+                                      {fn.function_id}
                                     </div>
-                                  )}
+                                    {paramBadge && (
+                                      <div className={`truncate text-[10px] font-medium tabular-nums ${meta.text}`}>{paramBadge}</div>
+                                    )}
+                                  </div>
+                                </div>
+                                <div className="line-clamp-2 text-[10px] font-medium leading-[12px] text-black dark:text-white">
+                                  {meta.name}
                                 </div>
                               </div>
                             ) : (
@@ -554,10 +485,7 @@ export default function BatchProgramView() {
                   {/* Step Number Footer Row */}
                   <tr>
                     <th className="sticky left-0 z-30 border border-stroke bg-slate-200 px-2.5 py-1.5 text-left text-[10px] font-extrabold text-gray-700 shadow-[4px_0_8px_-2px_rgba(0,0,0,0.08)] dark:border-strokedark dark:bg-slate-800 dark:text-gray-200">
-                      <div>LANGKAH / STEP</div>
-                      <div className="text-[8px] font-medium text-gray-500 dark:text-gray-400">
-                        Klik sel untuk detail parameter
-                      </div>
+                      <div>Langkah</div>
                     </th>
                     {steps.map((step, stepIdx) => {
                       const isPrimaryCol = selectedCell?.stepIdx === stepIdx;
@@ -598,197 +526,25 @@ export default function BatchProgramView() {
             </div>
           </div>
 
-          {/* Selected Cell Parameter Detail Panel */}
-          <div className="rounded-xl border border-stroke bg-white p-4 shadow-xs dark:border-strokedark dark:bg-boxdark">
-            {selectedStep && selectedFn && selectedFnMeta ? (
-              <div>
-                <div className="flex flex-wrap items-center justify-between gap-2 border-b border-stroke pb-2.5 dark:border-strokedark">
-                  <div className="flex flex-wrap items-center gap-2">
-                    <span className="rounded bg-primary/10 px-2 py-0.5 font-mono text-xs font-bold text-primary">
-                      Step {selectedStep.step_no || selectedCell.stepIdx + 1}
-                    </span>
-                    <span className="text-xs font-semibold text-black dark:text-white">
-                      {selectedStep.label || `Langkah ${selectedCell.stepIdx + 1}`}
-                    </span>
-                    <span className="text-xs text-body dark:text-bodydark">·</span>
-                    <span className="rounded bg-gray-100 px-2 py-0.5 text-[11px] font-bold text-gray-800 dark:bg-meta-4 dark:text-gray-200">
-                      Slot {selectedCell.slotId}
-                    </span>
-                    <span className="text-xs font-bold text-black dark:text-white">
-                      {selectedFnMeta.name} (F{selectedFn.function_id})
-                    </span>
-                  </div>
-                </div>
-
-                {selectedFnMeta.params.length > 0 ? (
-                  <div className="mt-3 grid grid-cols-1 gap-2 sm:grid-cols-2 lg:grid-cols-3">
-                    {selectedFnMeta.params.map((p) => {
-                      const stepNo = selectedStep.step_no || selectedCell.stepIdx + 1;
-                      const resInfo = resolvedMap.get(`${stepNo}:${selectedCell.slotId}:${p.index}`);
-                      return (
-                        <div
-                          key={p.index}
-                          className={`flex items-center justify-between gap-3 rounded-lg border px-3 py-2 text-xs ${
-                            resInfo
-                              ? 'border-emerald-200 bg-emerald-50/70 dark:border-emerald-800/60 dark:bg-emerald-950/30'
-                              : 'border-stroke bg-gray-50/70 dark:border-strokedark dark:bg-meta-4/30'
-                          }`}
-                        >
-                          <div className="min-w-0">
-                            <div className="truncate font-medium text-black dark:text-white">{p.label}</div>
-                            {resInfo ? (
-                              <div className="mt-0.5 flex items-center gap-1 text-[10px] text-emerald-700 dark:text-emerald-300">
-                                <Calculator className="h-3 w-3 shrink-0" />
-                                <span className="truncate">
-                                  {resInfo.formula_code || resInfo.formula_name}
-                                  {resInfo.matched_label ? ` · ${resInfo.matched_label}` : ''}
-                                </span>
-                              </div>
-                            ) : (
-                              <div className="mt-0.5 text-[10px] text-body dark:text-bodydark">
-                                Nilai default program
-                              </div>
-                            )}
-                          </div>
-                          <div className="shrink-0 text-right font-mono font-bold text-black dark:text-white">
-                            {p.choiceLabel ? `${p.choiceLabel} (${formatParamVal(p.value)})` : formatParamVal(p.value)}
-                            {p.unit ? (
-                              <span className="ml-1 font-sans text-[10px] font-normal text-body dark:text-bodydark">
-                                {p.unit}
-                              </span>
-                            ) : null}
-                          </div>
-                        </div>
-                      );
-                    })}
-                  </div>
-                ) : (
-                  <p className="mt-3 text-xs text-body dark:text-bodydark">Fungsi ini tidak memiliki parameter.</p>
+          {selectedStep && (
+            <section className="overflow-hidden rounded-2xl border border-stroke bg-white dark:border-strokedark dark:bg-boxdark">
+              <h2 className="px-4 pb-1 pt-3 text-sm font-medium text-black dark:text-white">
+                Langkah {selectedStep.step_no || selectedCell.stepIdx + 1}
+                {stepTitle(selectedStep, selectedStep.step_no || selectedCell.stepIdx + 1) && (
+                  <span className="ml-2 text-xs font-normal text-body dark:text-bodydark">{selectedStep.label}</span>
                 )}
-              </div>
-            ) : (
-              <p className="text-xs text-body dark:text-bodydark">
-                Sel kosong — klik sel fungsi pada matriks di atas untuk melihat detail parameter.
-              </p>
-            )}
-          </div>
+              </h2>
+              <StepTable
+                {...tableProps}
+                steps={[{ step: selectedStep, stepIdx: selectedCell.stepIdx }]}
+                selectedSlot={Number(selectedCell.slotId)}
+              />
+            </section>
+          )}
         </>
       ) : (
-        /* STEP VIEW */
-        <div className="space-y-3">
-          {steps.map((st, sIdx) => {
-            const stepNo = st.step_no || sIdx + 1;
-            const fns = [...(st.functions || [])].sort(
-              (a, b) => Number(a.column || 1) - Number(b.column || 1)
-            );
-            return (
-              <div
-                key={stepNo}
-                className="rounded-xl border border-stroke bg-white p-4 shadow-xs dark:border-strokedark dark:bg-boxdark"
-              >
-                <div className="flex flex-wrap items-center justify-between gap-2 border-b border-stroke pb-2 dark:border-strokedark">
-                  <div className="flex items-center gap-2">
-                    <span className="inline-flex h-6 min-w-[24px] items-center justify-center rounded-md bg-primary/10 px-1.5 font-mono text-xs font-bold text-primary">
-                      {stepNo}
-                    </span>
-                    <span className="text-xs font-semibold text-black dark:text-white">
-                      {st.label || `Langkah ${stepNo}`}
-                    </span>
-                  </div>
-                  <div className="flex flex-wrap gap-1.5 text-[11px]">
-                    {st.summary_temp != null && st.summary_temp > 0 && (
-                      <span className="rounded bg-orange-50 px-2 py-0.5 font-medium text-orange-700 dark:bg-orange-950/40 dark:text-orange-300">
-                        {formatParamVal(st.summary_temp)} °C
-                      </span>
-                    )}
-                    {st.summary_time_min > 0 && (
-                      <span className="rounded bg-blue-50 px-2 py-0.5 font-medium text-blue-700 dark:bg-blue-950/40 dark:text-blue-300">
-                        {formatParamVal(st.summary_time_min)} min
-                      </span>
-                    )}
-                    {st.summary_water_l > 0 && (
-                      <span className="rounded bg-cyan-50 px-2 py-0.5 font-medium text-cyan-700 dark:bg-cyan-950/40 dark:text-cyan-300">
-                        {formatParamVal(st.summary_water_l)} L
-                      </span>
-                    )}
-                  </div>
-                </div>
-
-                <div className="mt-3 grid grid-cols-1 gap-3 md:grid-cols-2">
-                  {fns.map((fn) => {
-                    const col = Number(fn.column || 1);
-                    const meta = getFuncMeta(fn);
-                    return (
-                      <div
-                        key={`${stepNo}-${col}-${fn.function_id}`}
-                        className="rounded-lg border border-stroke bg-gray-50/70 p-3 dark:border-strokedark dark:bg-meta-4/30"
-                      >
-                        <div className="flex items-center justify-between gap-2">
-                          <div className="flex items-center gap-1.5">
-                            <span
-                              className={`rounded px-1.5 py-0.5 text-[10px] font-bold ${
-                                col === 1
-                                  ? 'bg-primary text-white'
-                                  : 'bg-indigo-100 text-indigo-800 dark:bg-indigo-950/60 dark:text-indigo-200'
-                              }`}
-                            >
-                              {col === 1 ? 'Utama (S1)' : `Paralel (S${col})`}
-                            </span>
-                            <span className="text-xs font-semibold text-black dark:text-white">
-                              {meta.name}
-                            </span>
-                          </div>
-                          <span className="font-mono text-[10px] text-body dark:text-bodydark">
-                            F{fn.function_id}
-                          </span>
-                        </div>
-
-                        {meta.params.length > 0 ? (
-                          <table className="mt-2 w-full text-[11px]">
-                            <tbody className="divide-y divide-stroke/60 dark:divide-strokedark/60">
-                              {meta.params.map((p) => {
-                                const resInfo = resolvedMap.get(`${stepNo}:${col}:${p.index}`);
-                                return (
-                                  <tr key={p.index}>
-                                    <td className="py-1 pr-2 text-body dark:text-bodydark">{p.label}</td>
-                                    <td className="py-1 text-right font-mono font-semibold text-black dark:text-white">
-                                      {p.choiceLabel
-                                        ? `${p.choiceLabel} (${formatParamVal(p.value)})`
-                                        : formatParamVal(p.value)}
-                                      {p.unit ? (
-                                        <span className="ml-1 font-sans text-[10px] font-normal text-body dark:text-bodydark">
-                                          {p.unit}
-                                        </span>
-                                      ) : null}
-                                    </td>
-                                    <td className="py-1 pl-2 text-right">
-                                      {resInfo ? (
-                                        <span
-                                          title={`${resInfo.formula_name}: ${resInfo.matched_label || 'Evaluated'} (Default: ${resInfo.fallback_value})`}
-                                          className="inline-flex items-center gap-1 rounded bg-emerald-100 px-1.5 py-0.5 text-[10px] font-semibold text-emerald-800 dark:bg-emerald-950/60 dark:text-emerald-200"
-                                        >
-                                          <Calculator className="h-2.5 w-2.5" />
-                                          {resInfo.formula_code || 'fx'}
-                                        </span>
-                                      ) : (
-                                        <span className="text-[10px] text-gray-400">Default</span>
-                                      )}
-                                    </td>
-                                  </tr>
-                                );
-                              })}
-                            </tbody>
-                          </table>
-                        ) : (
-                          <p className="mt-1.5 text-[10px] text-body dark:text-bodydark">Tidak ada parameter.</p>
-                        )}
-                      </div>
-                    );
-                  })}
-                </div>
-              </div>
-            );
-          })}
+        <div className="overflow-hidden rounded-2xl border border-stroke bg-white dark:border-strokedark dark:bg-boxdark">
+          <StepTable {...tableProps} steps={steps.map((step, stepIdx) => ({ step, stepIdx }))} showSteps />
         </div>
       )}
     </div>

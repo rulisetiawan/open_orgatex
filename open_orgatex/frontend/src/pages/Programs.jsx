@@ -406,6 +406,7 @@ export default function Programs() {
     if (mainFnIdx >= 0) {
       step.functions[mainFnIdx].function_id = Number(newFuncId);
       step.functions[mainFnIdx].params = defParams;
+      step.functions[mainFnIdx].treatment_params = {};
     } else {
       step.functions.unshift({ function_id: Number(newFuncId), column: 1, flags: 0, params: defParams });
     }

@@ -1,5 +1,6 @@
 import React, { useState, useEffect, useCallback, useLayoutEffect, useMemo, useRef } from 'react';
 import { createPortal } from 'react-dom';
+import { useSearchParams } from 'react-router-dom';
 import { ChevronLeft, ChevronRight, RefreshCw, Search } from 'lucide-react';
 import { api, getApiErrorMessage } from '../../services/api';
 import { useToast } from '../../context/ToastContext';
@@ -7,7 +8,7 @@ import useVisibilityInterval from '../../hooks/useVisibilityInterval';
 import Segmented, { CONTROL } from '../../components/UI/Segmented';
 import { BatchDetailModal, BatchSummary, NO_MACHINE, batchLabel, machineOf } from '../../components/Planning/BatchDetail';
 import { BATCH_STATUS, STATUS_ORDER, batchStatus } from '../../utils/batchStatus';
-import { OTHER_LANE, groupByLane, machineLane } from '../../utils/machineLane';
+import { DYEING, groupKeyOf, groupRows, planToBatch, processOf } from '../../utils/processPlans';
 import {
   addDays,
   canSchedule,
@@ -40,6 +41,9 @@ const REMINDERS = [
   { value: 'TOMORROW', label: 'Besok', tone: 'text-black dark:text-white' },
   { value: 'NONE', label: 'Belum dijadwalkan', tone: 'text-black dark:text-white' },
 ];
+
+/** Satu baris kalender = satu mesin; batch tanpa mesin dikumpulkan per proses. */
+const rowOf = (b) => `${processOf(b)}|${machineOf(b)}`;
 
 /** Jam default saat batch dijatuhkan ke sebuah tanggal; jam lama dipertahankan bila masih di depan. */
 const dropTime = (batch, day) => {
@@ -106,6 +110,10 @@ const HoverCard = ({ hover }) => {
 const CalendarView = () => {
   const { toast } = useToast();
   const [batches, setBatches] = useState([]);
+  const [processes, setProcesses] = useState([]);
+  const [params, setParams] = useSearchParams();
+  const requested = params.get('proses');
+  const process = requested === 'semua' || processes.some((p) => p.key === requested) ? requested : DYEING;
   const [loading, setLoading] = useState(true);
   const [now, setNow] = useState(() => new Date());
   const [selected, setSelected] = useState(null);
@@ -130,8 +138,18 @@ const CalendarView = () => {
     async (silent = false) => {
       if (!silent) setLoading(true);
       try {
-        const res = await api.get('/planning/');
-        setBatches(Array.isArray(res.data) ? res.data : []);
+        const [dyeing, plans] = await Promise.all([
+          api.get('/planning/'),
+          // Papan celup tetap tampil walau rencana proses lain gagal dimuat
+          api.get('/process-planning').catch((err) => {
+            if (!silent) toast.error(`Rencana proses selain celup gagal dimuat: ${getApiErrorMessage(err)}`);
+            return null;
+          }),
+        ]);
+        setBatches((previous) => [
+          ...(Array.isArray(dyeing.data) ? dyeing.data : []),
+          ...(plans ? plans.data.map(planToBatch) : previous.filter((b) => b.plan_id)),
+        ]);
         setNow(new Date());
       } catch (err) {
         if (!silent) toast.error(`Gagal memuat jadwal produksi: ${getApiErrorMessage(err)}`);
@@ -148,19 +166,29 @@ const CalendarView = () => {
   useVisibilityInterval(() => fetchBatches(true), 60000);
 
   useEffect(() => {
+    api
+      .get('/process-planning/processes')
+      .then((res) => setProcesses(res.data))
+      .catch((err) => toast.error(`Daftar proses gagal dimuat: ${getApiErrorMessage(err)}`));
+  }, []);
+
+  useEffect(() => {
     const hide = () => setHover(null);
     window.addEventListener('scroll', hide, true);
     return () => window.removeEventListener('scroll', hide, true);
   }, []);
 
-  const active = useMemo(() => batches.filter((b) => STATUS_ORDER.includes(batchStatus(b))), [batches]);
+  const active = useMemo(
+    () => batches.filter((b) => STATUS_ORDER.includes(batchStatus(b)) && (process === 'semua' || processOf(b) === process)),
+    [batches, process]
+  );
 
   // Urutan dihitung dari seluruh antrean mesin, sebelum difilter, supaya nomornya tetap benar.
   const orders = useMemo(() => {
     const perMachine = new Map();
     active.forEach((b) => {
-      const no = machineOf(b);
-      if (no === NO_MACHINE) return;
+      if (machineOf(b) === NO_MACHINE) return;
+      const no = rowOf(b);
       if (!perMachine.has(no)) perMachine.set(no, []);
       perMachine.get(no).push(b);
     });
@@ -192,21 +220,21 @@ const CalendarView = () => {
   const laneOptions = useMemo(
     () => [
       { value: 'ALL', label: 'Semua' },
-      ...groupByLane([...new Set(active.map(machineOf))].map((machine_no) => ({ machine_no }))).map((g) => ({
-        value: g.lane,
-        label: g.lane,
-        title: g.lane === OTHER_LANE ? 'Mesin di luar lane' : `Lane ${g.lane}`,
-      })),
+      ...groupRows(
+        [...new Map(active.map((b) => [rowOf(b), { machine_no: machineOf(b), batch: b }])).values()],
+        processes,
+        false
+      ).map((g) => ({ value: g.key, label: g.short, title: g.label })),
     ],
-    [active]
+    [active, processes]
   );
 
   const inLaneAndSearch = useMemo(() => {
     const q = search.trim().toLowerCase();
     return active.filter((b) => {
-      if (lane !== 'ALL' && machineLane(machineOf(b)).lane !== lane) return false;
+      if (lane !== 'ALL' && groupKeyOf(b, machineOf(b)) !== lane) return false;
       if (!q) return true;
-      return [machineOf(b), b.batch_no, b.reference_no, b.recipe_name, b.customer, b.article, b.color_name].some((v) =>
+      return [machineOf(b), b.machine_name, b.batch_no, b.reference_no, b.recipe_name, b.customer, b.article, b.color_name].some((v) =>
         String(v || '').toLowerCase().includes(q)
       );
     });
@@ -226,15 +254,15 @@ const CalendarView = () => {
     inLaneAndSearch
       .filter((b) => !reminder || reminderOf(b, now) === reminder)
       .forEach((b) => {
-        const no = machineOf(b);
-        if (!perMachine.has(no)) perMachine.set(no, {});
-        const cells = perMachine.get(no);
+        const row = rowOf(b);
+        if (!perMachine.has(row)) perMachine.set(row, { row, machine_no: machineOf(b), batch: b, cells: {} });
+        const { cells } = perMachine.get(row);
         const start = plannedStart(b);
         // Batch yang sedang jalan selalu berada di hari ini
         const key = batchStatus(b) === 'RUNNING' ? todayKey : start ? dayKey(start) : UNPLANNED;
         (cells[key] = cells[key] || []).push(b);
       });
-    perMachine.forEach((cells) =>
+    perMachine.forEach(({ cells }) =>
       Object.values(cells).forEach((list) =>
         list.sort(
           (a, b) =>
@@ -244,8 +272,8 @@ const CalendarView = () => {
         )
       )
     );
-    return groupByLane(Array.from(perMachine, ([machine_no, cells]) => ({ machine_no, cells })));
-  }, [inLaneAndSearch, reminder, now, todayKey, orders]);
+    return groupRows([...perMachine.values()], processes, process === 'semua');
+  }, [inLaneAndSearch, reminder, now, todayKey, orders, processes, process]);
 
   const scrollToDay = useCallback(
     (date, behavior = 'smooth') => {
@@ -351,12 +379,12 @@ const CalendarView = () => {
   };
 
   /** Batch hanya boleh jatuh di baris mesinnya sendiri dan bukan di hari yang sudah lewat. */
-  const canDrop = (machineNo, key) =>
-    Boolean(dragging) && machineOf(dragging) === machineNo && (key === UNPLANNED || key >= todayKey);
+  const canDrop = (row, key) =>
+    Boolean(dragging) && rowOf(dragging) === row && (key === UNPLANNED || key >= todayKey);
 
-  const dropProps = (machineNo, key, day) => {
-    if (!canDrop(machineNo, key)) return {};
-    const cell = `${machineNo}|${key}`;
+  const dropProps = (row, key, day) => {
+    if (!canDrop(row, key)) return {};
+    const cell = `${row}|${key}`;
     return {
       onDragOver: (e) => {
         e.preventDefault();
@@ -378,9 +406,9 @@ const CalendarView = () => {
   };
 
   /** Tampilan jam: posisi kursor menentukan jam mulai, dibulatkan 15 menit dan tidak sebelum sekarang. */
-  const hourDropProps = (machineNo) => {
-    if (!canDrop(machineNo, zoomKey)) return {};
-    const cell = `${machineNo}|${zoomKey}`;
+  const hourDropProps = (row) => {
+    if (!canDrop(row, zoomKey)) return {};
+    const cell = `${row}|${zoomKey}`;
     const minutesAt = (e) => {
       const x = e.clientX - e.currentTarget.getBoundingClientRect().left - grabRef.current;
       const snapped = Math.round(((x / HOUR_WIDTH) * 60) / SNAP_MINUTES) * SNAP_MINUTES;
@@ -435,9 +463,9 @@ const CalendarView = () => {
     return { items: layoutHours(items), unknown };
   };
 
-  const cellTone = (machineNo, key) => {
-    if (dropCell === `${machineNo}|${key}`) return 'bg-primary/20';
-    if (canDrop(machineNo, key)) return 'bg-primary/5';
+  const cellTone = (row, key) => {
+    if (dropCell === `${row}|${key}`) return 'bg-primary/20';
+    if (canDrop(row, key)) return 'bg-primary/5';
     return key === todayKey ? 'bg-primary/[0.04] dark:bg-primary/10' : '';
   };
 
@@ -561,6 +589,20 @@ const CalendarView = () => {
         </div>
       </div>
 
+      <Segmented
+        label="Proses"
+        value={process}
+        onChange={(key) => {
+          setParams(key === DYEING ? {} : { proses: key });
+          setLane('ALL');
+        }}
+        options={[
+          { value: 'semua', label: 'Semua proses' },
+          { value: DYEING, label: 'Celup' },
+          ...processes.map((p) => ({ value: p.key, label: p.label })),
+        ]}
+      />
+
       <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
         {REMINDERS.map(({ value, label, tone }) => {
           const count = reminderCounts[value] || 0;
@@ -585,7 +627,9 @@ const CalendarView = () => {
       </div>
 
       <div className="flex flex-wrap items-center gap-2">
-        <Segmented label="Filter lane" options={laneOptions} value={lane} onChange={setLane} />
+        {process !== 'semua' && laneOptions.length > 2 && (
+          <Segmented label={process === DYEING ? 'Filter lane' : 'Filter area'} options={laneOptions} value={lane} onChange={setLane} />
+        )}
         <div className="relative min-w-[150px] flex-1 sm:w-52 sm:flex-none">
           <Search className="pointer-events-none absolute left-2.5 top-2 h-4 w-4 text-gray-400" />
           <input
@@ -702,21 +746,21 @@ const CalendarView = () => {
               })}
             </div>
 
-            {lanes.map(({ lane: name, items: machines }) => (
-              <section key={name} aria-label={name === OTHER_LANE ? name : `Lane ${name}`}>
+            {lanes.map(({ key: groupKey, label: groupLabel, items: machines }) => (
+              <section key={groupKey} aria-label={groupLabel}>
                 <h3 className={`border-b bg-gray-50 py-1.5 text-[11px] text-body dark:bg-white/5 dark:text-bodydark ${line}`}>
-                  <span className="sticky left-3">{name === OTHER_LANE ? name : `Lane ${name}`}</span>
+                  <span className="sticky left-3">{groupLabel}</span>
                 </h3>
-                {machines.map(({ machine_no, cells }) => {
+                {machines.map(({ row, machine_no, batch, label, cells }) => {
                   const hours = zoomKey ? hourItems(cells) : null;
                   return (
-                  <div key={machine_no} data-machine={machine_no} className={`flex border-b ${line}`}>
-                    <div className={`${machineCell} px-3 py-2.5 text-xs font-semibold text-black dark:text-white`}>
-                      {machine_no}
+                  <div key={row} data-machine={machine_no} className={`flex border-b ${line}`}>
+                    <div className={`${machineCell} px-2 py-2.5 text-xs font-semibold text-black dark:text-white sm:px-3`} title={batch.machine_name || machine_no}>
+                      {label}
                     </div>
-                    <div className={trayCell} data-day={UNPLANNED} {...dropProps(machine_no, UNPLANNED)}>
+                    <div className={trayCell} data-day={UNPLANNED} {...dropProps(row, UNPLANNED)}>
                       <div
-                        className={`h-full max-h-[200px] min-h-[58px] space-y-1 overflow-y-auto p-1.5 ${cellTone(machine_no, UNPLANNED)}`}
+                        className={`h-full max-h-[200px] min-h-[58px] space-y-1 overflow-y-auto p-1.5 ${cellTone(row, UNPLANNED)}`}
                       >
                         {(hours?.unknown || []).map((b) => renderBatch(b))}
                         {(cells[UNPLANNED] || []).map((b) => renderBatch(b))}
@@ -730,8 +774,8 @@ const CalendarView = () => {
                           minHeight: Math.max(58, Math.max(0, ...hours.items.map((i) => i.level + 1)) * CARD_STEP + 10),
                           backgroundImage: `repeating-linear-gradient(to right, var(--tail-card-border) 0 1px, transparent 1px ${HOUR_WIDTH}px)`,
                         }}
-                        className={`relative shrink-0 transition-colors ${canDrop(machine_no, zoomKey) ? 'bg-primary/5' : ''}`}
-                        {...hourDropProps(machine_no)}
+                        className={`relative shrink-0 transition-colors ${canDrop(row, zoomKey) ? 'bg-primary/5' : ''}`}
+                        {...hourDropProps(row)}
                       >
                         {hours.items.map((i) =>
                           renderBatch(i.batch, { left: i.left + 2, top: 6 + i.level * CARD_STEP, width: i.width - 2 })
@@ -743,7 +787,7 @@ const CalendarView = () => {
                             className="pointer-events-none absolute inset-y-0 w-px bg-danger"
                           />
                         )}
-                        {dropCell === `${machine_no}|${zoomKey}` && dropMinutes != null && (
+                        {dropCell === `${row}|${zoomKey}` && dropMinutes != null && (
                           <span
                             aria-hidden="true"
                             style={{ left: toX(dropMinutes) }}
@@ -763,8 +807,8 @@ const CalendarView = () => {
                           key={key}
                           data-day={key}
                           style={{ width: DAY_WIDTH }}
-                          className={`min-h-[58px] shrink-0 space-y-1 border-l p-1.5 transition-colors ${line} ${cellTone(machine_no, key)}`}
-                          {...dropProps(machine_no, key, d)}
+                          className={`min-h-[58px] shrink-0 space-y-1 border-l p-1.5 transition-colors ${line} ${cellTone(row, key)}`}
+                          {...dropProps(row, key, d)}
                         >
                           {(cells[key] || []).map((b) => renderBatch(b))}
                         </div>
@@ -779,7 +823,7 @@ const CalendarView = () => {
         </div>
       ) : (
         <div className="rounded-2xl border border-stroke bg-white py-14 text-center text-xs text-body dark:border-strokedark dark:bg-boxdark dark:text-bodydark">
-          {loading ? 'Memuat…' : filtersActive ? 'Tidak ada batch yang cocok dengan filter.' : 'Belum ada batch.'}
+          {loading ? 'Memuat…' : filtersActive ? 'Tidak ada batch yang cocok dengan filter.' : process === DYEING ? 'Belum ada batch.' : 'Belum ada rencana. Tambahkan lewat Planning Board.'}
         </div>
       )}
 

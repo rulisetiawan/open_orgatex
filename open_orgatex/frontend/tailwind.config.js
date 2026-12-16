@@ -24,6 +24,10 @@ const RED = {
   500: '#F5382C', 600: '#D12A20', 700: '#AD2119', 800: '#8C1E18', 900: '#741E19', 950: '#3F0B08',
 };
 
+// Hanya untuk ikon jenis fungsi di program: bilas dan obat.
+const AQUA = { 300: '#7CCFD6', 500: '#22A3AE', 700: '#14707A' };
+const PLUM = { 300: '#B9AEEB', 500: '#7C69D3', 700: '#5644A6' };
+
 /** @type {import('tailwindcss').Config} */
 export default {
   content: [
@@ -85,6 +89,8 @@ export default {
         amber: AMBER,
         orange: AMBER,
         rose: RED,
+        aqua: AQUA,
+        plum: PLUM,
         red: RED,
         graydark: '#2C2C2E',
         'gray-2': '#FAFAFC',

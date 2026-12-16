@@ -5,6 +5,7 @@ import { NavLink, useLocation } from 'react-router-dom';
 import api from '../services/api';
 import useVisibilityInterval from '../hooks/useVisibilityInterval';
 import { useToast } from '../context/ToastContext';
+import { planToBatch } from '../utils/processPlans';
 import { SCHEDULE_CHANGED, formatTime, plannedStart, reminderOf } from '../utils/schedule';
 import {
   Tv,
@@ -56,22 +57,26 @@ const Sidebar = ({ sidebarOpen, setSidebarOpen, desktopCollapsed = false }) => {
   const [scheduleCounts, setScheduleCounts] = useState({ late: 0, today: 0 });
   const fetchReminders = useCallback(async () => {
     try {
-      const res = await api.get('/planning/reminders');
-      if (!Array.isArray(res.data)) return;
+      const [dyeing, plans] = await Promise.all([
+        api.get('/planning/reminders'),
+        api.get('/process-planning/reminders').catch(() => ({ data: [] })),
+      ]);
+      if (!Array.isArray(dyeing.data)) return;
+      const reminders = [...dyeing.data, ...plans.data.map(planToBatch)];
       const now = new Date();
-      const kinds = res.data.map((b) => reminderOf(b, now));
+      const kinds = reminders.map((b) => reminderOf(b, now));
       setScheduleCounts({
         late: kinds.filter((k) => k === 'LATE').length,
         today: kinds.filter((k) => k === 'TODAY').length,
       });
-      res.data.forEach((b) => {
+      reminders.forEach((b) => {
         const start = plannedStart(b);
         const minutes = (start - now) / 60000;
         if (minutes < 0 || minutes > 15) return;
         const key = `schedule_reminded:${b.id}:${b.planned_start_time}`;
         if (sessionStorage.getItem(key)) return;
         sessionStorage.setItem(key, '1');
-        toast.info(`${b.batch_no} di mesin ${b.machine_no || '-'} dijadwalkan mulai ${formatTime(start)}`, {
+        toast.info(`${b.batch_no} di ${b.plan_id ? b.machine_name || b.process_label : `mesin ${b.machine_no || '-'}`} dijadwalkan mulai ${formatTime(start)}`, {
           title: 'Pengingat jadwal',
           duration: 15000,
         });
