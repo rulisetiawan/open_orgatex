@@ -25,6 +25,7 @@ import { formatSchedule, plannedStart, reminderOf } from '../../utils/schedule';
 import Segmented, { CONTROL } from '../../components/UI/Segmented';
 import { BATCH_STATUS } from '../../utils/batchStatus';
 import { compareByLane, machineLane } from '../../utils/machineLane';
+import LaneHeader from '../../components/Planning/LaneHeader';
 import { FABRIC_TYPE_OPTIONS, COLOR_SHADE_OPTIONS, DYE_TYPE_OPTIONS } from '../../utils/formulaEval';
 
 const API_BASE = '/api/planning';
@@ -665,7 +666,7 @@ const KanbanView = ({ tabs = null }) => {
           {/* ========================================================================= */}
           {/* KOLOM 1 (KIRI): PERENCANAAN (PLANNING)                                    */}
           {/* ========================================================================= */}
-          <div className={`${compactDensity ? 'w-full lg:w-64' : 'w-full lg:w-72'} shrink-0 flex flex-col rounded-2xl border border-stroke dark:border-strokedark bg-white dark:bg-boxdark p-3 shadow-xs`}>
+          <div className={`${compactDensity ? 'w-full lg:w-64' : 'w-full lg:w-72'} lg:sticky lg:top-[72px] lg:max-h-[calc(100dvh-84px)] shrink-0 flex flex-col rounded-2xl border border-stroke dark:border-strokedark bg-white dark:bg-boxdark p-3 shadow-xs`}>
             {/* Header Perencanaan */}
             <div className="mb-2 flex items-baseline justify-between px-0.5">
               <span className="text-sm font-semibold text-black dark:text-white">Perencanaan</span>
@@ -690,7 +691,7 @@ const KanbanView = ({ tabs = null }) => {
                 <div
                   ref={provided.innerRef}
                   {...provided.droppableProps}
-                  className={`flex-1 space-y-2 p-1 rounded-lg transition-colors max-h-[820px] overflow-y-auto ${
+                  className={`flex-1 space-y-2 p-1 rounded-lg transition-colors max-h-[820px] lg:max-h-none min-h-24 overflow-y-auto ${
                     snapshot.isDraggingOver ? 'bg-primary/5 border border-dashed border-primary/40' : ''
                   }`}
                 >
@@ -824,6 +825,7 @@ const KanbanView = ({ tabs = null }) => {
                 const { lane, no: laneNo } = machineLane(machNo);
                 const prevLane = rowIndex > 0 ? machineLane(displayedMachines[rowIndex - 1].machine_no).lane : null;
                 const showLane = laneNo != null && lane !== prevLane;
+                const laneMachines = showLane ? displayedMachines.filter((x) => machineLane(x.machine_no).lane === lane) : [];
                 // items is sorted position ascending: items[0] is #1, items[last] is #N
                 const items = batchesByMachine[machNo.toUpperCase()] || [];
                 const isDA01 = machNo === 'DA01' || machNo === 'M_95';
@@ -831,7 +833,11 @@ const KanbanView = ({ tabs = null }) => {
                 return (
                   <React.Fragment key={machNo}>
                   {showLane && (
-                    <h3 className="px-0.5 pt-2 text-xs text-body dark:text-bodydark">Lane {lane}</h3>
+                    <LaneHeader
+                      name={`Lane ${lane}`}
+                      machines={laneMachines.length}
+                      batches={laneMachines.reduce((n, x) => n + (batchesByMachine[x.machine_no.toUpperCase()] || []).length, 0)}
+                    />
                   )}
                   <div
                     className={`flex flex-row items-stretch rounded-2xl border border-stroke dark:border-strokedark bg-white dark:bg-boxdark shadow-xs overflow-hidden ${compactDensity ? 'min-h-[78px]' : 'min-h-[104px]'}`}

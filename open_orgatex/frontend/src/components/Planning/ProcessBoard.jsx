@@ -7,6 +7,7 @@ import Segmented, { CONTROL } from '../UI/Segmented';
 import ProcessPlanModal from './ProcessPlanModal';
 import { BATCH_STATUS } from '../../utils/batchStatus';
 import { formatSchedule, plannedStart, reminderOf } from '../../utils/schedule';
+import LaneHeader from './LaneHeader';
 
 const BACKLOG = 'PLANNING';
 const CARD =
@@ -279,7 +280,7 @@ const ProcessBoard = ({ process, processes, tabs }) => {
 
       <DragDropContext onDragEnd={onDragEnd}>
         <div className="flex flex-col items-stretch gap-3 lg:flex-row lg:items-start">
-          <div className="flex w-full shrink-0 flex-col rounded-2xl border border-stroke bg-white p-3 dark:border-strokedark dark:bg-boxdark lg:w-72">
+          <div className="flex w-full shrink-0 flex-col rounded-2xl border border-stroke bg-white p-3 dark:border-strokedark dark:bg-boxdark lg:w-72 lg:sticky lg:top-[72px] lg:max-h-[calc(100dvh-84px)]">
             <div className="mb-2 flex items-baseline justify-between px-0.5">
               <span className="text-sm font-semibold text-black dark:text-white">Perencanaan</span>
               <span className="text-[11px] text-body dark:text-bodydark">{backlog.length} batch</span>
@@ -289,7 +290,7 @@ const ProcessBoard = ({ process, processes, tabs }) => {
                 <div
                   ref={provided.innerRef}
                   {...provided.droppableProps}
-                  className={`max-h-[820px] min-h-24 space-y-2 overflow-y-auto rounded-lg p-1 ${snapshot.isDraggingOver ? 'bg-primary/5' : ''}`}
+                  className={`max-h-[820px] min-h-24 flex-1 space-y-2 lg:max-h-none overflow-y-auto rounded-lg p-1 ${snapshot.isDraggingOver ? 'bg-primary/5' : ''}`}
                 >
                   {backlog.map((p, i) =>
                     renderCard(
@@ -327,7 +328,11 @@ const ProcessBoard = ({ process, processes, tabs }) => {
               return (
                 <React.Fragment key={m.machine_no}>
                   {areas.length > 1 && m.area !== machines[row - 1]?.area && (
-                    <h3 className="px-0.5 pt-2 text-xs text-body dark:text-bodydark">{m.area}</h3>
+                    <LaneHeader
+                      name={m.area}
+                      machines={machines.filter((x) => x.area === m.area).length}
+                      batches={machines.filter((x) => x.area === m.area).reduce((n, x) => n + laneOf(x.machine_no).length, 0)}
+                    />
                   )}
                   <div className="flex min-h-[84px] items-stretch overflow-hidden rounded-2xl border border-stroke bg-white dark:border-strokedark dark:bg-boxdark">
                     <Droppable droppableId={m.machine_no} direction="horizontal">
