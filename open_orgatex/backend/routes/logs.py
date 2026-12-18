@@ -5,9 +5,9 @@ Handles On-The-Fly Reading and Permanent PostgreSQL Ingestion
 
 from fastapi import APIRouter, HTTPException, Depends, Query
 from typing import Optional, List, Any
-from datetime import datetime
+from datetime import datetime, timedelta
 from sqlalchemy.orm import Session
-from sqlalchemy import desc, func
+from sqlalchemy import desc, func, or_
 
 from ..database import get_db
 from ..models.schema_pg import Machine, DatalogCyclicRecord, DatalogAlarm, BatchHeader, OperatorIntervention, BatchConsumption
@@ -15,6 +15,7 @@ from ..services.ingestion import LogIngestionService
 from ..services.reader import SetexFolderReader
 from ..services.setex_tcp_client import SetexTcpClient
 from ..services.alarm_catalog_service import explain_alarm, get_alarm_text
+from ..services import da_history_lookup
 
 router = APIRouter(prefix="/api/logs", tags=["Logs & Ingestion"])
 
@@ -115,104 +116,107 @@ def get_historical_telemetry(
         ]
     }
 
+def _duration_text(sec: int) -> str:
+    if sec < 60:
+        return f"{sec} dtk"
+    if sec < 3600:
+        return f"{sec // 60} mnt"
+    return f"{sec // 3600} jam {(sec % 3600) // 60} mnt"
+
+
+def _fmt_ts(ts) -> Optional[str]:
+    return ts.strftime("%Y-%m-%d %H:%M:%S") if ts else None
+
+
 @router.get("/batch-history")
 def get_batch_history(
     machine_no: Optional[str] = Query(None, description="Filter kode mesin (misal: 1A, DA01, SEMUA)"),
-    search: Optional[str] = Query(None, description="Pencarian nomor lot, resep, customer, artikel"),
-    limit: int = Query(default=100, le=500),
+    search: Optional[str] = Query(None, description="Pencarian nomor batch, referensi, mesin, resep, customer, artikel, warna"),
+    days: int = Query(default=30, ge=0, description="Hanya batch yang berakhir dalam N hari terakhir; 0 = semua"),
+    limit: int = Query(default=100, ge=1, le=500),
+    offset: int = Query(default=0, ge=0),
     db: Session = Depends(get_db)
 ):
     """
-    Mengambil daftar batch yang sudah dikerjakan (riwayat batch)
-    beserta statistik durasi, titik telemetri, suhu puncak, dan alarm.
+    Daftar batch yang sudah tercatat di datalog (riwayat batch), terbaru dulu.
+    Rentang tanggal dan pencarian dikerjakan di database sebelum dibatasi, supaya
+    hasil pencarian tidak hilang hanya karena berada di luar 100 baris pertama.
+    Nilai yang tidak diketahui dikirim sebagai null, bukan diisi nilai contoh.
     """
-    # 1. Agregasi cyclic records per (batch_ref_no, machine_no)
-    q = db.query(
-        DatalogCyclicRecord.batch_ref_no,
-        DatalogCyclicRecord.machine_no,
-        func.min(DatalogCyclicRecord.log_timestamp).label("start_time"),
-        func.max(DatalogCyclicRecord.log_timestamp).label("end_time"),
-        func.count(DatalogCyclicRecord.log_timestamp).label("total_points"),
-        func.max(DatalogCyclicRecord.temp_pv).label("max_temp")
-    ).filter(DatalogCyclicRecord.log_timestamp <= func.now())
+    cyc = DatalogCyclicRecord
+    agg = db.query(
+        cyc.batch_ref_no.label("ref"),
+        cyc.machine_no.label("mach"),
+        func.min(cyc.log_timestamp).label("start_time"),
+        func.max(cyc.log_timestamp).label("end_time"),
+        func.count(cyc.log_timestamp).label("total_points"),
+        func.max(cyc.temp_pv).label("max_temp"),
+    ).filter(cyc.log_timestamp <= func.now())
+    if days > 0:
+        # Hypertable: batas waktu ini membuat database hanya membaca chunk yang relevan
+        agg = agg.filter(cyc.log_timestamp >= func.now() - timedelta(days=days))
     if machine_no and machine_no.upper() not in ("SEMUA", "ALL", ""):
-        q = q.filter(DatalogCyclicRecord.machine_no == machine_no.upper())
-    
-    q = q.group_by(DatalogCyclicRecord.batch_ref_no, DatalogCyclicRecord.machine_no)
-    q = q.order_by(desc("end_time")).limit(limit)
-    rows = q.all()
+        agg = agg.filter(cyc.machine_no == machine_no.upper())
+    agg = agg.group_by(cyc.batch_ref_no, cyc.machine_no).subquery()
 
-    # Pre-fetch BatchHeaders to avoid N+1 queries
-    all_ref_nos = list({r.batch_ref_no for r in rows if r.batch_ref_no})
-    b_headers = {}
-    if all_ref_nos:
-        bh_list = db.query(BatchHeader).filter(BatchHeader.batch_ref_no.in_(all_ref_nos)).all()
-        for bh in bh_list:
-            b_headers[bh.batch_ref_no] = bh
+    q = db.query(agg, BatchHeader).outerjoin(BatchHeader, BatchHeader.batch_ref_no == agg.c.ref)
+    needle = (search or "").strip()
+    if needle:
+        like = f"%{needle}%"
+        q = q.filter(or_(
+            agg.c.ref.ilike(like), agg.c.mach.ilike(like),
+            BatchHeader.batch_no.ilike(like), BatchHeader.recipe_name.ilike(like),
+            BatchHeader.customer.ilike(like), BatchHeader.article.ilike(like),
+            BatchHeader.color_name.ilike(like),
+        ))
+    rows = q.order_by(desc(agg.c.end_time)).offset(offset).limit(limit + 1).all()
+    has_more = len(rows) > limit
+    rows = rows[:limit]
 
-    # Pre-fetch Machines
-    mach_dict = {m.machine_no: m for m in db.query(Machine).all()}
+    refs = list({r.ref for r in rows if r.ref})
+    alarm_counts = {}
+    if refs:
+        alarm_counts = dict(
+            db.query(DatalogAlarm.batch_ref_no, func.count(DatalogAlarm.id))
+            .filter(DatalogAlarm.batch_ref_no.in_(refs))
+            .group_by(DatalogAlarm.batch_ref_no)
+            .all()
+        )
+    names = {m.machine_no: m.display_name for m in db.query(Machine.machine_no, Machine.display_name).all()}
+    # Batch tanpa header Orgatex: customer/artikel/warna diambil dari ringkasan DA (satu query, hanya baca)
+    da_info = da_history_lookup.find_batch_summaries((r.mach, r.ref) for r in rows if r.BatchHeader is None)
 
     results = []
-    search_clean = (search or "").strip().lower()
-
     for r in rows:
-        ref_no = r.batch_ref_no
-        mach_no = r.machine_no
-        bh = b_headers.get(ref_no)
-        m_obj = mach_dict.get(mach_no)
-
-        batch_display = bh.batch_no if bh and bh.batch_no else f"{ref_no}"
-        recipe_name = bh.recipe_name if bh and bh.recipe_name else "Reactive Dyeing Standard"
-        customer = bh.customer if bh and bh.customer else "PT. SMM JETFLOW"
-        article = bh.article if bh and bh.article else "-"
-        color_code = bh.color_code if bh and bh.color_code else "-"
-        color_name = bh.color_name if bh and bh.color_name else "-"
-        weight = float(bh.fabric_weight_kg) if bh and bh.fabric_weight_kg is not None else 350.0
-
-        # Filter pencarian
-        if search_clean:
-            match_str = f"{batch_display} {ref_no} {mach_no} {recipe_name} {customer} {article} {color_name}".lower()
-            if search_clean not in match_str:
-                continue
-
-        start_dt = r.start_time
-        end_dt = r.end_time
-        duration_sec = int((end_dt - start_dt).total_seconds()) if (start_dt and end_dt) else 0
-        if duration_sec < 60:
-            duration_text = f"{duration_sec} dtk"
-        elif duration_sec < 3600:
-            duration_text = f"{duration_sec // 60} mnt"
-        else:
-            duration_text = f"{duration_sec // 3600} jam {(duration_sec % 3600) // 60} mnt"
-
+        bh = r.BatchHeader
+        da = da_info.get((r.mach, r.ref)) or {}
+        duration_sec = int((r.end_time - r.start_time).total_seconds()) if (r.start_time and r.end_time) else 0
         results.append({
-            "batch_ref_no": ref_no,
-            "batch_no": batch_display,
-            "machine_no": mach_no,
-            "machine_name": m_obj.display_name if m_obj else f"Mesin {mach_no}",
-            "recipe_name": recipe_name,
-            "program_no": bh.program_no if bh and bh.program_no else 1,
-            "program_code": f"M_{bh.program_no:04d}" if bh and bh.program_no else "M_0004",
-            "customer": customer,
-            "article": article,
-            "color_code": color_code,
-            "color_name": color_name,
-            "fabric_weight_kg": weight,
-            "start_time": start_dt.strftime("%Y-%m-%d %H:%M:%S") if start_dt else "-",
-            "end_time": end_dt.strftime("%Y-%m-%d %H:%M:%S") if end_dt else "-",
-            "date": end_dt.strftime("%Y-%m-%d") if end_dt else "-",
+            "batch_ref_no": r.ref,
+            "batch_no": (bh.batch_no if bh and bh.batch_no else None) or r.ref,
+            "machine_no": r.mach,
+            "machine_name": names.get(r.mach),
+            "recipe_name": bh.recipe_name if bh else da.get("program_name"),
+            "program_no": bh.program_no if bh and bh.program_no else None,
+            "program_code": f"M_{bh.program_no:04d}" if bh and bh.program_no else da.get("program_code"),
+            "customer": bh.customer if bh else da.get("customer"),
+            "article": bh.article if bh else da.get("article"),
+            "color_code": bh.color_code if bh else None,
+            "color_name": bh.color_name if bh else da.get("color_name"),
+            "fabric_weight_kg": float(bh.fabric_weight_kg) if bh and bh.fabric_weight_kg is not None else da.get("fabric_weight_kg"),
+            "has_header": bh is not None,
+            "info_source": "orgatex" if bh else ("da" if da else None),
+            "start_time": _fmt_ts(r.start_time),
+            "end_time": _fmt_ts(r.end_time),
+            "date": r.end_time.strftime("%Y-%m-%d") if r.end_time else None,
             "duration_seconds": duration_sec,
-            "duration_text": duration_text,
+            "duration_text": _duration_text(duration_sec),
             "total_points": r.total_points or 0,
-            "max_temp": float(r.max_temp) if r.max_temp is not None else 0.0,
-            "status": "COMPLETED"
+            "max_temp": float(r.max_temp) if r.max_temp is not None else None,
+            "alarm_count": int(alarm_counts.get(r.ref, 0)),
         })
 
-    return {
-        "total": len(results),
-        "batches": results
-    }
+    return {"total": len(results), "has_more": has_more, "batches": results}
 
 @router.get("/batch-detail/{machine_no}/{batch_ref_no}")
 def get_batch_history_detail(
@@ -248,6 +252,7 @@ def get_batch_history_detail(
     curve = [
         {
             "timestamp": r.log_timestamp.strftime("%Y-%m-%d %H:%M:%S") if r.log_timestamp else "",
+            "vessel_pressure_bar": float(r.vessel_pressure_bar) if r.vessel_pressure_bar is not None else None,
             "temp_pv": float(r.temp_pv) if r.temp_pv is not None else 0.0,
             "temp_sp": float(r.temp_sp) if r.temp_sp is not None else 0.0,
             "temp_pt100_t2": float(r.temp_pt100_t2) if r.temp_pt100_t2 is not None else 0.0,
@@ -258,11 +263,13 @@ def get_batch_history_detail(
         for r in records
     ]
 
-    # Hitung waktu per step dari data telemetri
+    # Waktu dan titik per langkah, dikelompokkan sekali (bukan menyaring seluruh kurva untuk tiap langkah)
     step_times = {}
-    for r in records:
+    points_by_step = {}
+    for r, pt in zip(records, curve):
         s_no = r.step_no or 1
         ts = r.log_timestamp
+        points_by_step.setdefault(s_no, []).append(pt)
         if s_no not in step_times:
             step_times[s_no] = {"start": ts, "end": ts}
         else:
@@ -279,18 +286,32 @@ def get_batch_history_detail(
             machine_no=mach_clean,
             prog_no=bh.program_no if bh else None,
             program_name=bh.recipe_name if bh else None,
+            # Riwayat hanya membaca database; tidak membuka FTP ke mesin saat halaman dibuka
+            auto_download=False,
         )
     except Exception:
         pass
 
-    # Jika recipe_steps kosong, generate dari step_times yang ada di telemetri
-    if not recipe_steps and step_times:
-        for s_no in sorted(step_times.keys()):
+    # Program tidak ada di database Orgatex: nama langkah, fungsi, setpoint dan target diambil
+    # dari ringkasan langkah DA (pt_smm_scada, hanya baca). Header batch juga bila tidak ada.
+    recipe_found = bool(recipe_steps)
+    da_run = None
+    if not recipe_found or bh is None:
+        da_run = da_history_lookup.find_batch_run(mach_clean, ref_clean, records[0].log_timestamp if records else None)
+    da_steps = (da_run or {}).get("steps") or {}
+    da_sum = (da_run or {}).get("summary") or {}
+    steps_source = "program" if recipe_found else ("da" if da_steps else "telemetry")
+
+    if not recipe_steps and (step_times or da_steps):
+        for s_no in sorted(set(step_times.keys()) | set(da_steps.keys())):
+            d = da_steps.get(s_no) or {}
             recipe_steps.append({
                 "no": s_no,
-                "func_id": s_no,
-                "name": f"Langkah Proses #{s_no}",
-                "icon": str(s_no),
+                "func_id": d.get("func_id"),
+                "name": d.get("name") or "",
+                "set_time": d.get("program_min") or 0,
+                "program_sv": d.get("sv"),
+                "icon": "",
                 "type": "PROCESS",
                 "comment": "",
                 "params": [],
@@ -310,12 +331,7 @@ def get_batch_history_detail(
             st["end_time"] = s_end.strftime("%Y-%m-%d %H:%M:%S")
             dur = max(0, int((s_end - s_start).total_seconds()))
             st["duration_seconds"] = dur
-            if dur < 60:
-                st["duration_text"] = f"{dur} dtk"
-            elif dur < 3600:
-                st["duration_text"] = f"{dur // 60} mnt"
-            else:
-                st["duration_text"] = f"{dur // 3600} jam {(dur % 3600) // 60} mnt"
+            st["duration_text"] = _duration_text(dur)
             st["time_status"] = "ON_TRACK"
             st["delta_text"] = "✓ Selesai"
         else:
@@ -323,7 +339,7 @@ def get_batch_history_detail(
             st["delta_text"] = "✓ Selesai"
 
         # Attach telemetry data and determine if this step has temperature setpoint
-        step_pts = [p for p in curve if p.get("step_no") == s_no]
+        step_pts = points_by_step.get(s_no, [])
         if step_pts:
             pv_vals = [float(p["temp_pv"]) for p in step_pts if p.get("temp_pv") is not None]
             sp_vals = [float(p["temp_sp"]) for p in step_pts if p.get("temp_sp") is not None]
@@ -436,8 +452,11 @@ def get_batch_history_detail(
         "runtime_minutes": float(consumption_db.runtime_minutes) if consumption_db and consumption_db.runtime_minutes is not None else 0.0
     } if consumption_db else None
 
-    batch_display = bh.batch_no if bh and bh.batch_no else f"LOT-{ref_clean}"
-    recipe_display = bh.recipe_name if bh and bh.recipe_name else "Reactive Dyeing Standard"
+    batch_display = bh.batch_no if bh and bh.batch_no else ref_clean
+    recipe_display = bh.recipe_name if bh and bh.recipe_name else (da_sum.get("program_name") or (da_run or {}).get("program_name"))
+    start_ts = records[0].log_timestamp if records else None
+    end_ts = records[-1].log_timestamp if records else None
+    total_sec = int((end_ts - start_ts).total_seconds()) if (start_ts and end_ts) else 0
 
     is_797 = mach_clean in ("DA01", "M_95") or "797" in mach_clean
 
@@ -451,15 +470,25 @@ def get_batch_history_detail(
         "database_mode": "POSTGRES",
         "is_live_hmi": False,
         "is_archive": True,
-        "prog_no": bh.program_no if bh and bh.program_no else 1,
-        "program_code": f"M_{bh.program_no:04d}" if bh and bh.program_no else "M_0004",
+        "machine_name": m_obj.display_name if m_obj else None,
+        "has_header": bh is not None,
+        "recipe_found": recipe_found,
+        "steps_source": steps_source,
+        "info_source": "orgatex" if bh else ("da" if da_sum else None),
+        "da_asset_id": (da_run or {}).get("asset_id"),
+        "order_no": da_sum.get("order_no"),
+        "prog_no": bh.program_no if bh and bh.program_no else None,
+        "program_code": f"M_{bh.program_no:04d}" if bh and bh.program_no else da_sum.get("program_code"),
         "program_name": recipe_display,
         "recipe_name": recipe_display,
-        "customer": bh.customer if bh and bh.customer else "PT. SMM JETFLOW",
-        "article": bh.article if bh and bh.article else "-",
-        "color_code": bh.color_code if bh and bh.color_code else "-",
-        "color_name": bh.color_name if bh and bh.color_name else "-",
-        "fabric_weight_kg": float(bh.fabric_weight_kg) if bh and bh.fabric_weight_kg is not None else 350.0,
+        "customer": bh.customer if bh else da_sum.get("customer"),
+        "article": bh.article if bh else da_sum.get("article"),
+        "color_code": bh.color_code if bh else None,
+        "color_name": bh.color_name if bh else da_sum.get("color_name"),
+        "color_hex": f"#{bh.color_rgb & 0xFF:02x}{(bh.color_rgb >> 8) & 0xFF:02x}{(bh.color_rgb >> 16) & 0xFF:02x}" if bh and bh.color_rgb is not None else None,
+        "fabric_weight_kg": float(bh.fabric_weight_kg) if bh and bh.fabric_weight_kg is not None else da_sum.get("fabric_weight_kg"),
+        "duration_seconds": total_sec,
+        "duration_text": _duration_text(total_sec),
         "current_step": max_step,
         "current_temp": last_pv,
         "current_sp": last_sp,

@@ -82,6 +82,27 @@ const layoutHours = (items) => {
 };
 
 /** Kartu info di samping batch yang disorot; ditaruh di body agar tidak terpotong. */
+const hasText = (v) => v != null && String(v).trim() !== '' && String(v).trim() !== '-';
+
+/** Bulatan warna + nama · kode warna; tidak tampil bila batch belum punya data warna. */
+const BatchColor = ({ batch, compact = false }) => {
+  const name = hasText(batch.color_name) ? String(batch.color_name).trim() : '';
+  const code = hasText(batch.color_code) ? String(batch.color_code).trim() : '';
+  if (!name && !code && !batch.color_hex) return null;
+  return (
+    <span className={`flex min-w-0 items-center gap-1.5 text-[11px] ${compact ? 'shrink-0' : 'mt-0.5'}`} title={[name, code].filter(Boolean).join(' · ')}>
+      {batch.color_hex && (
+        // Garis putih + bayangan tipis: bulatan tetap terlihat di kartu biru maupun putih
+        <span className="h-2.5 w-2.5 shrink-0 rounded-full border border-white shadow-[0_0_0_1px_rgba(0,0,0,0.18)]" style={{ backgroundColor: batch.color_hex }} />
+      )}
+      {/* Kode warna tidak dipotong; nama warna yang mengalah di kartu sempit */}
+      {name && !(compact && code) && <span className="min-w-0 truncate opacity-90">{name}</span>}
+      {name && code && !compact && <span className="shrink-0 opacity-60">·</span>}
+      {code && <span className="shrink-0 tabular-nums opacity-90">{code}</span>}
+    </span>
+  );
+};
+
 const HoverCard = ({ hover }) => {
   const ref = useRef(null);
   const [top, setTop] = useState(null);
@@ -530,7 +551,18 @@ const CalendarView = () => {
             {since ? `Jalan sejak ${dayKey(since) === zoomKey ? formatTime(since) : formatSchedule(since)}` : status === 'RUNNING' ? 'Jalan' : start ? formatTime(start) : BATCH_STATUS[status].label}
           </span>
         </span>
-        <span className="block truncate text-[11px] opacity-80">{batch.recipe_name || 'Tanpa nama resep'}</span>
+        {style ? (
+          // Tampilan jam: tinggi kartu tetap dua baris, warna ikut di baris resep
+          <span className="flex items-center gap-1.5 text-[11px]">
+            <span className="min-w-0 flex-1 truncate opacity-80">{batch.recipe_name || 'Tanpa nama resep'}</span>
+            <BatchColor batch={batch} compact />
+          </span>
+        ) : (
+          <>
+            <span className="block truncate text-[11px] opacity-80">{batch.recipe_name || 'Tanpa nama resep'}</span>
+            <BatchColor batch={batch} />
+          </>
+        )}
         </span>
       </div>
     );
