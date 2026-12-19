@@ -171,6 +171,9 @@ def _batch_to_dict(b: BatchHeader, position: Optional[int] = None) -> Dict[str, 
         "status": b.status or "QUEUED",
         "position": pos,
         "planned_start_time": b.planned_start_time.isoformat() if getattr(b, "planned_start_time", None) else None,
+        "started_at": b.started_at.isoformat() if getattr(b, "started_at", None) else None,
+        "completed_at": b.completed_at.isoformat() if getattr(b, "completed_at", None) else None,
+        "updated_at": b.updated_at.isoformat() if getattr(b, "updated_at", None) else None,
         "created_at": created_str
     }
 
@@ -355,23 +358,45 @@ def _resolve_batch_formulas_json(
 def get_batches(
     machine_no: Optional[str] = None,
     status: Optional[str] = None,
+    limit_completed: int = 200,
     db: Session = Depends(get_db)
 ):
     """
     Mengambil seluruh daftar batch dalam antrean perencanaan OrgaTEX
     langsung dari Database (PostgreSQL pt_smm_jetflow.public / SQLite lokal).
+    Membatasi riwayat COMPLETED default 200 terbaru agar respons tetap cepat.
     """
     query = db.query(BatchHeader)
     if machine_no and machine_no != "SEMUA":
         query = query.filter(BatchHeader.machine_no == machine_no.upper())
     if status and status != "SEMUA":
-        query = query.filter(BatchHeader.status == status.upper())
+        st_up = status.upper()
+        query = query.filter(BatchHeader.status == st_up)
+        if st_up == "COMPLETED":
+            batch_records = (
+                query.order_by(BatchHeader.completed_at.desc().nullslast(), BatchHeader.id.desc())
+                .limit(max(1, min(1000, limit_completed)))
+                .all()
+            )
+            return [_batch_to_dict(b) for b in batch_records]
 
     # Urutkan berdasarkan position lalu created_at descending
-    batch_records = query.order_by(BatchHeader.position.asc(), BatchHeader.created_at.desc()).all()
-    results = [_batch_to_dict(b) for b in batch_records]
-
-    return results
+    active_records = (
+        query.filter(func.upper(BatchHeader.status) != "COMPLETED")
+        .order_by(BatchHeader.position.asc(), BatchHeader.created_at.desc())
+        .all()
+    )
+    completed_records = []
+    if (not status or status == "SEMUA") and limit_completed > 0:
+        cq = db.query(BatchHeader).filter(func.upper(BatchHeader.status) == "COMPLETED")
+        if machine_no and machine_no != "SEMUA":
+            cq = cq.filter(BatchHeader.machine_no == machine_no.upper())
+        completed_records = (
+            cq.order_by(BatchHeader.completed_at.desc().nullslast(), BatchHeader.id.desc())
+            .limit(max(1, min(1000, limit_completed)))
+            .all()
+        )
+    return [_batch_to_dict(b) for b in active_records] + [_batch_to_dict(b) for b in completed_records]
 
 @router.get("/typeconf-functions")
 def get_typeconf_functions():

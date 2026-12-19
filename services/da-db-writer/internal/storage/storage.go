@@ -130,6 +130,7 @@ type BatchCurvePayload struct {
 	MachineID string        `json:"machine_id"`
 	BatchNo   string        `json:"batch_no"`
 	BatchRef  string        `json:"batch_ref,omitempty"`
+	IsFinal   bool          `json:"is_final,omitempty"`
 	Points    []CyclicPoint `json:"points"`
 }
 
@@ -213,6 +214,7 @@ type BatchProgramPayload struct {
 	BatchAlarms       []BatchAlarmMeta    `json:"batch_alarms,omitempty"`
 	BatchSummary      *BatchSummaryMeta   `json:"batch_summary,omitempty"`
 	HasPRLog          bool                `json:"has_pr_log,omitempty"`
+	IsFinal           bool                `json:"is_final,omitempty"`
 	InterventActive   int                 `json:"intervent_active"`
 	Program           json.RawMessage     `json:"program"`
 }
@@ -1314,6 +1316,11 @@ func (s *Storage) ensureBatchHeader(ctx context.Context, machineNo, batchRefNo, 
 				  OR batch_headers.batch_no LIKE 'LOT-%'
 				THEN EXCLUDED.batch_no
 				ELSE batch_headers.batch_no
+			END,
+			status = CASE
+				WHEN UPPER(batch_headers.status) IN ('PLANNING', 'QUEUED', 'WAITING_LA')
+				THEN 'RUNNING'
+				ELSE batch_headers.status
 			END;
 	`
 	if _, err := s.jetflowPool.Exec(ctx, query, ref, bno, mach, progNum, recipeName); err != nil {
@@ -1358,15 +1365,51 @@ func (s *Storage) ensureScadaBatchAndSnapshot(ctx context.Context, assetID, batc
 	}
 
 	// 2. Complete any previous RUNNING batch on this asset when a new batch starts
-	_, _ = s.scadaPool.Exec(ctx, `
+	if rows, qErr := s.scadaPool.Query(ctx, `
 		UPDATE batch_process_run
 		SET run_status = 'COMPLETED',
 		    ended_at = COALESCE(ended_at, NOW()),
 		    updated_at = NOW()
 		WHERE asset_id = $1 AND run_status = 'RUNNING'
 		  AND batch_no <> $2
-		  AND (NULLIF($3, '') IS NULL OR (COALESCE(batch_ref, '') <> $3 AND batch_no <> $3));
-	`, aid, bno, bref)
+		  AND (NULLIF($3, '') IS NULL OR (COALESCE(batch_ref, '') <> $3 AND batch_no <> $3))
+		RETURNING batch_no, COALESCE(batch_ref, '');
+	`, aid, bno, bref); qErr == nil {
+		type closedPair struct{ no, ref string }
+		var closed []closedPair
+		for rows.Next() {
+			var cno, cref string
+			if rows.Scan(&cno, &cref) == nil && strings.TrimSpace(cno) != "" {
+				closed = append(closed, closedPair{strings.TrimSpace(cno), strings.TrimSpace(cref)})
+			}
+		}
+		rows.Close()
+		for _, cp := range closed {
+			_, _ = s.scadaPool.Exec(ctx, `
+				UPDATE production_batch
+				SET batch_status = 'COMPLETED', updated_at = NOW()
+				WHERE batch_no = $1 AND batch_status <> 'COMPLETED'
+				  AND NOT EXISTS (
+				      SELECT 1 FROM batch_process_run bpr
+				      WHERE bpr.batch_no = $1 AND bpr.run_status IN ('RUNNING', 'INCOMPLETE')
+				  );
+			`, cp.no)
+			if s.jetflowPool != nil {
+				_, _ = s.jetflowPool.Exec(ctx, `
+					UPDATE batch_headers SET status = 'COMPLETED'
+					WHERE (batch_ref_no = $1 OR UPPER(REPLACE(batch_no, 'LOT-', '')) = UPPER(REPLACE($1, 'LOT-', ''))
+					   OR (NULLIF($2, '') IS NOT NULL AND batch_ref_no = $2))
+					  AND UPPER(status) = 'RUNNING';
+				`, cp.no, cp.ref)
+				_, _ = s.jetflowPool.Exec(ctx, `
+					UPDATE machine_queues SET status = 'COMPLETED', updated_at = NOW()
+					WHERE (batch_ref_no = $1 OR UPPER(REPLACE(batch_no, 'LOT-', '')) = UPPER(REPLACE($1, 'LOT-', ''))
+					   OR (NULLIF($2, '') IS NOT NULL AND batch_ref_no = $2))
+					  AND UPPER(status) = 'RUNNING';
+				`, cp.no, cp.ref)
+			}
+		}
+	}
 
 	// 3. Upsert current batch_process_run for (asset_id, batch_no/batch_ref) — never revert COMPLETED back to RUNNING
 	progStr := strings.TrimSpace(programNo)
@@ -1459,8 +1502,23 @@ func (s *Storage) markScadaBatchCompleted(ctx context.Context, assetID, batchNo,
 	_, _ = s.jetflowPool.Exec(ctx, `
 		UPDATE batch_headers
 		SET status = 'COMPLETED'
-		WHERE (batch_ref_no = $1 OR batch_no = $1) AND status <> 'COMPLETED';
-	`, bno)
+		WHERE (
+			batch_ref_no = $1
+			OR UPPER(REPLACE(batch_no, 'LOT-', '')) = UPPER(REPLACE($1, 'LOT-', ''))
+			OR (NULLIF($2, '') IS NOT NULL AND batch_ref_no = $2)
+		) AND UPPER(status) <> 'COMPLETED';
+	`, bno, bref)
+
+	_, _ = s.jetflowPool.Exec(ctx, `
+		UPDATE machine_queues
+		SET status = 'COMPLETED',
+		    updated_at = NOW()
+		WHERE (
+			batch_ref_no = $1
+			OR UPPER(REPLACE(batch_no, 'LOT-', '')) = UPPER(REPLACE($1, 'LOT-', ''))
+			OR (NULLIF($2, '') IS NOT NULL AND batch_ref_no = $2)
+		) AND UPPER(status) <> 'COMPLETED';
+	`, bno, bref)
 }
 
 func (s *Storage) markScadaBatchIncomplete(ctx context.Context, assetID, batchNo, batchRef, reason string) {
@@ -1546,6 +1604,12 @@ func (s *Storage) completeActiveScadaBatches(ctx context.Context, assetID, machi
 			SET status = 'COMPLETED'
 			WHERE UPPER(machine_no) = UPPER($1) AND UPPER(status) = 'RUNNING';
 		`, mach)
+		_, _ = s.jetflowPool.Exec(ctx, `
+			UPDATE machine_queues
+			SET status = 'COMPLETED',
+			    updated_at = NOW()
+			WHERE UPPER(machine_no) = UPPER($1) AND UPPER(status) = 'RUNNING';
+		`, mach)
 	}
 }
 
@@ -1599,25 +1663,41 @@ func (s *Storage) IngestStatus(ctx context.Context, p StatusPayload) error {
 			asset_id = EXCLUDED.asset_id,
 			last_updated = EXCLUDED.last_updated,
 			connection_status = EXCLUDED.connection_status,
-			batch_no = COALESCE(NULLIF(EXCLUDED.batch_no, ''), live_iw_telemetry.batch_no),
-			step_no = CASE WHEN EXCLUDED.step_no > 0 THEN EXCLUDED.step_no ELSE live_iw_telemetry.step_no END,
+			batch_no = CASE
+				WHEN $8::boolean THEN ''
+				ELSE COALESCE(NULLIF(EXCLUDED.batch_no, ''), live_iw_telemetry.batch_no)
+			END,
+			step_no = CASE
+				WHEN $8::boolean THEN 0
+				WHEN EXCLUDED.step_no > 0 THEN EXCLUDED.step_no
+				ELSE live_iw_telemetry.step_no
+			END,
 			program_no = COALESCE(NULLIF(EXCLUDED.program_no, ''), live_iw_telemetry.program_no);
 	`
-	_, _ = s.jetflowPool.Exec(ctx, queryLive, p.MachineID, p.AssetID, now, p.ConnectionStatus, p.BatchNo, p.StepNo, p.ProgramNo)
-
 	cleanBatch := normalizeStatusBatchNo(p.BatchNo)
 
 	// Update machine current_batch, step & live status in machines table
 	machineStatus, scadaState := resolveStatusPair(p)
+	clearBatch := (scadaState == "idle" && cleanBatch == "") || p.IsProgramEnd > 0
+
+	_, _ = s.jetflowPool.Exec(ctx, queryLive, p.MachineID, p.AssetID, now, p.ConnectionStatus, p.BatchNo, p.StepNo, p.ProgramNo, clearBatch)
+
 	queryMachine := `
 		UPDATE machines
-		SET current_batch = COALESCE(NULLIF($1, ''), current_batch),
-		    current_step = CASE WHEN $2 > 0 THEN $2 ELSE current_step END,
+		SET current_batch = CASE
+		        WHEN $6::boolean THEN ''
+		        ELSE COALESCE(NULLIF($1, ''), current_batch)
+		    END,
+		    current_step = CASE
+		        WHEN $6::boolean THEN 0
+		        WHEN $2 > 0 THEN $2
+		        ELSE current_step
+		    END,
 		    last_ping_time = $3,
 		    status = COALESCE(NULLIF($4, ''), status)
 		WHERE machine_no = $5;
 	`
-	_, _ = s.jetflowPool.Exec(ctx, queryMachine, cleanBatch, p.StepNo, now, machineStatus, p.MachineID)
+	_, _ = s.jetflowPool.Exec(ctx, queryMachine, cleanBatch, p.StepNo, now, machineStatus, p.MachineID, clearBatch)
 
 	// Auto-register new batch in batch_headers (pt_smm_jetflow) and SCADA tables (pt_smm_scada)
 	if cleanBatch != "" {
@@ -1640,6 +1720,7 @@ func (s *Storage) IngestStatus(ctx context.Context, p StatusPayload) error {
 
 	// Mark batch COMPLETED immediately when STATUS.ACT reports Program End or FTP failed at Program End
 	if (p.IsProgramEnd > 0 || strings.EqualFold(p.BatchCompletionStatus, "COMPLETED")) && p.AssetID != "" && cleanBatch != "" {
+		s.clearActiveBatch(p.MachineID, p.AssetID)
 		s.markScadaBatchCompleted(ctx, p.AssetID, cleanBatch, p.BatchRef, now)
 	} else if strings.EqualFold(p.BatchCompletionStatus, "INCOMPLETE") && p.AssetID != "" && cleanBatch != "" {
 		s.markScadaBatchIncomplete(ctx, p.AssetID, cleanBatch, p.BatchRef, p.ErrorDetail)
@@ -2365,8 +2446,10 @@ func (s *Storage) IngestBatchCurve(ctx context.Context, p BatchCurvePayload) err
 	if batchRef == "" {
 		batchRef = batchNo
 	}
-	s.setActiveBatch(machineNo, p.AssetID, batchNo, batchRef)
-	s.ensureBatchHeader(ctx, machineNo, batchRef, batchNo, "")
+	if !p.IsFinal {
+		s.setActiveBatch(machineNo, p.AssetID, batchNo, batchRef)
+		s.ensureBatchHeader(ctx, machineNo, batchRef, batchNo, "")
+	}
 
 	// Bulk COPY + upsert points into datalog_cyclic_records (deduplicated on conflict key)
 	type cyclicKey struct {
@@ -2462,7 +2545,7 @@ func (s *Storage) IngestBatchCurve(ctx context.Context, p BatchCurvePayload) err
 	// Sync batch_curve metrics (Option B: non-overlapping tags) into pt_smm_scada.telemetry_sample & batch_process_run
 	aid := strings.TrimSpace(p.AssetID)
 	if aid != "" && s.isKnownScadaAsset(ctx, aid) {
-		if batchNo != "" {
+		if batchNo != "" && !p.IsFinal {
 			s.ensureScadaBatchAndSnapshot(ctx, aid, batchNo, batchRef, "")
 		}
 		s.ensureScadaTagDefinitions(ctx, aid, []struct {
@@ -2592,9 +2675,11 @@ func (s *Storage) IngestBatchProgram(ctx context.Context, p BatchProgramPayload)
 		return nil
 	}
 
-	// Ensure parent production_batch and batch_process_run rows exist
-	s.setActiveBatch("", aid, bno, bref)
-	s.ensureScadaBatchAndSnapshot(ctx, aid, bno, bref, p.ProgramNo)
+	// Ensure parent production_batch and batch_process_run rows exist (skip reactivating on finalization packets)
+	if !p.IsFinal {
+		s.setActiveBatch("", aid, bno, bref)
+		s.ensureScadaBatchAndSnapshot(ctx, aid, bno, bref, p.ProgramNo)
+	}
 
 	// Persist BatchInfo metadata (customer, fabric, color, order_no, weight, liquor, parameters) into pt_smm_scada.production_batch & pt_smm_jetflow.batch_headers
 	if p.BatchInfo != nil {
@@ -2773,8 +2858,8 @@ func (s *Storage) IngestBatchProgram(ctx context.Context, p BatchProgramPayload)
 		WHERE asset_id = $1;
 	`, aid, progress)
 
-	// If PR<batch>.LOG indicates batch has ended, mark batch_process_run & production_batch COMPLETED
-	if p.BatchSummary != nil && p.BatchSummary.BatchEnded {
+	// If PR<batch>.LOG indicates batch has ended (or this is a P0 finalization packet), mark COMPLETED
+	if p.IsFinal || (p.BatchSummary != nil && p.BatchSummary.BatchEnded) {
 		endTS := time.Now()
 		if maxStepTS != nil {
 			endTS = *maxStepTS
@@ -2782,10 +2867,12 @@ func (s *Storage) IngestBatchProgram(ctx context.Context, p BatchProgramPayload)
 		s.markScadaBatchCompleted(ctx, aid, bno, bref, endTS)
 	}
 
-	if p.CurrentStep > 0 {
-		s.upsertScadaStepTag(ctx, aid, p.CurrentStep, time.Now())
-	} else {
-		_, _ = s.scadaPool.Exec(ctx, "SELECT sync_jetflow_asset_snapshot($1);", aid)
+	if !p.IsFinal {
+		if p.CurrentStep > 0 {
+			s.upsertScadaStepTag(ctx, aid, p.CurrentStep, time.Now())
+		} else {
+			_, _ = s.scadaPool.Exec(ctx, "SELECT sync_jetflow_asset_snapshot($1);", aid)
+		}
 	}
 	return nil
 }

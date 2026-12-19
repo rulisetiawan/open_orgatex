@@ -1,8 +1,15 @@
 worker:
-  name: "DA-Batch-Worker-24x7"
-  poll_interval_sec: 180 # 3 menit sekali (ramah untuk socket Windows CE)
-  max_workers: 6
-  socket_timeout_sec: 0.35
+  name: "DA-Batch-Worker-24x7-v2"
+  fast_poll_interval_sec: 15      # P1: cek ringan STATUS.ACT tiap 15 detik
+  heavy_poll_interval_sec: 60     # P2: cek SIZE & delta PR<batch>.LOG tiap 60 detik
+  machine_refresh_interval_sec: 60
+  max_workers: 8
+  ftp_connect_timeout_sec: 2.0
+  ftp_read_timeout_sec: 4.5
+  ftp_hard_deadline_sec: 15.0     # Batas keras kontrol + data socket PASV
+  idle_confirm_polls: 2           # Debounce 2x sebelum RUNNING -> COMPLETED tanpa Program End
+  failure_threshold_polls: 3      # Debounce 3x gagal FTP sebelum FTP_UNREACHABLE
+  state_db_path: "/app/data/worker_state.db"
   log_level: "INFO"
   # Kosong ([]) = memproses semua mesin aktif di database
   target_machines: []
@@ -15,5 +22,4 @@ emqx:
   client_id_prefix: "da_batch_worker"
 
 database:
-  # Digunakan HANYA untuk query info IP mesin (read-only)
   url: "postgresql://postgres:sensorSMM!@192.168.100.30:5433/pt_smm_jetflow"

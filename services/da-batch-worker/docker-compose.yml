@@ -17,15 +17,18 @@ services:
     environment:
       - TZ=Asia/Jakarta
       - CONFIG_PATH=/app/config.yaml
-      - POLL_INTERVAL_SEC=60
-      - MAX_WORKERS=6
+      - FAST_POLL_INTERVAL_SEC=15
+      - HEAVY_POLL_INTERVAL_SEC=60
+      - MAX_WORKERS=8
       - TARGET_MACHINES=
+      - STATE_DB_PATH=/app/data/worker_state.db
       - EMQX_HOST=192.168.100.30
       - EMQX_PORT=1883
       - DATABASE_URL=postgresql://postgres:sensorSMM!@192.168.100.30:5433/pt_smm_jetflow
 
     volumes:
       - ./config.yaml:/app/config.yaml:ro
+      - ./data:/app/data
       - ../../WORKSPACE_PROGRAM_MESIN:/app/WORKSPACE_PROGRAM_MESIN:ro
 
     deploy:

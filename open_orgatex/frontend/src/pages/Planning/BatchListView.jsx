@@ -34,9 +34,24 @@ const STATUS_CONFIG = {
   PLANNING: { label: 'Planning', badge: 'bg-purple-100 text-purple-800 border-purple-300 dark:bg-purple-950/50 dark:text-purple-300 dark:border-purple-600/50' },
   QUEUED: { label: 'Antrian', badge: 'bg-amber-100 text-amber-800 border-amber-300 dark:bg-amber-950/50 dark:text-amber-300 dark:border-amber-600/50' },
   RUNNING: { label: 'Proses', badge: 'bg-emerald-100 text-emerald-800 border-emerald-300 dark:bg-emerald-950/50 dark:text-emerald-300 dark:border-emerald-600/50' },
+  COMPLETED: { label: 'Selesai', badge: 'bg-sky-100 text-sky-800 border-sky-300 dark:bg-sky-950/50 dark:text-sky-300 dark:border-sky-600/50' },
 };
 
 const ACTIVE_PLANNING_STATUSES = new Set(['PLANNING', 'QUEUED', 'RUNNING']);
+
+const formatBatchTime = (iso) => {
+  if (!iso) return null;
+  try {
+    return new Date(iso).toLocaleString('id-ID', {
+      day: '2-digit',
+      month: 'short',
+      hour: '2-digit',
+      minute: '2-digit',
+    });
+  } catch {
+    return null;
+  }
+};
 
 const BatchListView = () => {
   const navigate = useNavigate();
@@ -253,12 +268,18 @@ const BatchListView = () => {
     }
   };
 
-  // Filter batches (hanya PLANNING, QUEUED, RUNNING yang tampil)
+  // Filter batches (tab default menampilkan PLANNING, QUEUED, RUNNING; tab SELESAI menampilkan COMPLETED)
   const activeBatches = React.useMemo(() => {
     return batches.filter(b => ACTIVE_PLANNING_STATUSES.has((b.status || 'PLANNING').toUpperCase()));
   }, [batches]);
 
-  const filteredBatches = activeBatches.filter(b => {
+  const completedBatches = React.useMemo(() => {
+    return batches.filter(b => (b.status || '').toUpperCase() === 'COMPLETED');
+  }, [batches]);
+
+  const sourceBatches = selectedStatus === 'COMPLETED' ? completedBatches : activeBatches;
+
+  const filteredBatches = sourceBatches.filter(b => {
     const matchGroup = selectedGroup === 'SEMUA' || machineGroupMap[b.machine_no] === selectedGroup;
     const matchMach = selectedMachine === 'SEMUA' || b.machine_no === selectedMachine;
     const matchStatus = selectedStatus === 'SEMUA' || (b.status || '').toUpperCase() === selectedStatus;
@@ -274,17 +295,21 @@ const BatchListView = () => {
   });
 
   const statusCounts = React.useMemo(() => {
-    const counts = { SEMUA: 0 };
-    activeBatches.forEach(b => {
+    const counts = { SEMUA: 0, COMPLETED: 0 };
+    batches.forEach(b => {
       const matchGroup = selectedGroup === 'SEMUA' || machineGroupMap[b.machine_no] === selectedGroup;
       const matchMach = selectedMachine === 'SEMUA' || b.machine_no === selectedMachine;
       if (!matchGroup || !matchMach) return;
-      counts.SEMUA += 1;
       const st = (b.status || 'PLANNING').toUpperCase();
-      counts[st] = (counts[st] || 0) + 1;
+      if (st === 'COMPLETED') {
+        counts.COMPLETED += 1;
+      } else if (ACTIVE_PLANNING_STATUSES.has(st)) {
+        counts.SEMUA += 1;
+        counts[st] = (counts[st] || 0) + 1;
+      }
     });
     return counts;
-  }, [activeBatches, selectedGroup, selectedMachine, machineGroupMap]);
+  }, [batches, selectedGroup, selectedMachine, machineGroupMap]);
 
   const hasActiveFilters = searchTerm.trim() !== '' || selectedGroup !== 'SEMUA' || selectedMachine !== 'SEMUA' || selectedStatus !== 'SEMUA';
   const resetFilters = () => {
@@ -553,10 +578,11 @@ const BatchListView = () => {
           <div className="flex flex-wrap items-center gap-1.5">
             <span className="text-[11px] font-bold text-gray-400 uppercase mr-1">Status:</span>
             {[
-              { key: 'SEMUA', label: 'Semua' },
+              { key: 'SEMUA', label: 'Aktif' },
               { key: 'PLANNING', label: 'Planning' },
               { key: 'QUEUED', label: 'Antrian' },
               { key: 'RUNNING', label: 'Proses' },
+              { key: 'COMPLETED', label: 'Selesai' },
             ].map((st) => {
               const active = selectedStatus === st.key;
               const cnt = statusCounts[st.key] || 0;
@@ -579,7 +605,7 @@ const BatchListView = () => {
 
           <div className="flex items-center gap-2 text-[11px] text-gray-500 dark:text-gray-400">
             <span>
-              Menampilkan <strong className="text-black dark:text-white">{filteredBatches.length}</strong> dari {activeBatches.length} batch aktif
+              Menampilkan <strong className="text-black dark:text-white">{filteredBatches.length}</strong> dari {sourceBatches.length} batch {selectedStatus === 'COMPLETED' ? 'selesai' : 'aktif'}
             </span>
             {hasActiveFilters && (
               <button
@@ -735,13 +761,33 @@ const BatchListView = () => {
                             <option value="RUNNING" className="bg-white dark:bg-boxdark text-emerald-600 dark:text-emerald-300">PROSES</option>
                           </select>
                         ) : (
-                          <span
-                            className={`inline-flex items-center gap-1 text-[10px] font-mono font-semibold px-2.5 py-1 rounded border ${statusInfo.badge}`}
-                            title="Status Antrian / Proses terkunci dan tidak dapat diedit"
-                          >
-                            <Lock className="h-3 w-3 opacity-80" />
-                            {statusInfo.label}
-                          </span>
+                          <div className="flex flex-col items-center gap-0.5">
+                            <span
+                              className={`inline-flex items-center gap-1 text-[10px] font-mono font-semibold px-2.5 py-1 rounded border ${statusInfo.badge}`}
+                              title={
+                                (b.status || '').toUpperCase() === 'COMPLETED'
+                                  ? 'Batch telah selesai diproses otomatis oleh kontroler'
+                                  : 'Status Antrian / Proses terkunci dan tidak dapat diedit'
+                              }
+                            >
+                              {(b.status || '').toUpperCase() === 'COMPLETED' ? (
+                                <CheckCircle2 className="h-3 w-3 opacity-80" />
+                              ) : (
+                                <Lock className="h-3 w-3 opacity-80" />
+                              )}
+                              {statusInfo.label}
+                            </span>
+                            {formatBatchTime(b.started_at) && (
+                              <span className="text-[9px] text-gray-500 dark:text-gray-400 font-mono">
+                                Mulai: {formatBatchTime(b.started_at)}
+                              </span>
+                            )}
+                            {(b.status || '').toUpperCase() === 'COMPLETED' && formatBatchTime(b.completed_at) && (
+                              <span className="text-[9px] text-sky-600 dark:text-sky-400 font-mono">
+                                Selesai: {formatBatchTime(b.completed_at)}
+                              </span>
+                            )}
+                          </div>
                         )}
                       </td>
 
@@ -749,7 +795,7 @@ const BatchListView = () => {
                       <td className="py-2.5 px-3 text-center">
                         <div className="flex items-center justify-center gap-1">
                           {/* Send via FTP (Semua Mesin HMI — dengan 2x Konfirmasi) */}
-                          {(b.status || '').toUpperCase() !== 'RUNNING' && (
+                          {!['RUNNING', 'COMPLETED'].includes((b.status || '').toUpperCase()) && (
                             <button
                               onClick={() => {
                                 const mObj = machineList.find(m => m.machine_no === b.machine_no);

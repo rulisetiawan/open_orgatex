@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"hash/fnv"
 	"log/slog"
 	"strings"
 	"sync"
@@ -30,6 +31,7 @@ type ConsumerOptions struct {
 
 type rawMessage struct {
 	topic   string
+	assetID string
 	subType string
 	payload []byte
 }
@@ -43,7 +45,7 @@ type Consumer struct {
 	wg                 sync.WaitGroup
 	telemetryCh        chan rawMessage
 	telemetryBatchCh   chan []storage.TelemetryPayload
-	eventCh            chan rawMessage
+	eventShards        []chan rawMessage
 	batchMaxSize       int
 	batchFlushInterval time.Duration
 	workerCount        int
@@ -73,9 +75,17 @@ func NewConsumer(
 
 	ctx, cancel := context.WithCancel(context.Background())
 
-	eventQueueSize := optsCfg.QueueSize / 5
-	if eventQueueSize < 4096 {
-		eventQueueSize = 4096
+	eventWorkers := optsCfg.WorkerCount / 2
+	if eventWorkers < 2 {
+		eventWorkers = 2
+	}
+	shardBuf := (optsCfg.QueueSize / 5) / eventWorkers
+	if shardBuf < 1024 {
+		shardBuf = 1024
+	}
+	shards := make([]chan rawMessage, eventWorkers)
+	for i := range shards {
+		shards[i] = make(chan rawMessage, shardBuf)
 	}
 
 	c := &Consumer{
@@ -85,7 +95,7 @@ func NewConsumer(
 		cancel:             cancel,
 		telemetryCh:        make(chan rawMessage, optsCfg.QueueSize),
 		telemetryBatchCh:   make(chan []storage.TelemetryPayload, optsCfg.WorkerCount*4),
-		eventCh:            make(chan rawMessage, eventQueueSize),
+		eventShards:        shards,
 		batchMaxSize:       optsCfg.BatchMaxSize,
 		batchFlushInterval: optsCfg.BatchFlushInterval,
 		workerCount:        optsCfg.WorkerCount,
@@ -156,6 +166,7 @@ func (c *Consumer) handleIncomingMessage(_ paho.Client, msg paho.Message) {
 		return
 	}
 	subType := parts[len(parts)-1]
+	assetID := parts[len(parts)-2]
 
 	// Copy payload because Paho may reuse underlying buffers
 	src := msg.Payload()
@@ -164,6 +175,7 @@ func (c *Consumer) handleIncomingMessage(_ paho.Client, msg paho.Message) {
 
 	rm := rawMessage{
 		topic:   topic,
+		assetID: assetID,
 		subType: subType,
 		payload: buf,
 	}
@@ -179,11 +191,21 @@ func (c *Consumer) handleIncomingMessage(_ paho.Client, msg paho.Message) {
 		return
 	}
 
+	shardIdx := eventShardIndex(assetID, len(c.eventShards))
 	select {
-	case c.eventCh <- rm:
+	case c.eventShards[shardIdx] <- rm:
 	default:
 		c.droppedCount.Add(1)
 	}
+}
+
+func eventShardIndex(assetID string, numShards int) int {
+	if numShards <= 1 {
+		return 0
+	}
+	h := fnv.New32a()
+	_, _ = h.Write([]byte(strings.ToUpper(strings.TrimSpace(assetID))))
+	return int(h.Sum32() % uint32(numShards))
 }
 
 func (c *Consumer) startWorkers() {
@@ -197,14 +219,11 @@ func (c *Consumer) startWorkers() {
 		go c.runTelemetryWorker(i + 1)
 	}
 
-	// 3. Event Worker Pool (status, batch_curve, batch_program, alarms)
-	eventWorkers := c.workerCount / 2
-	if eventWorkers < 2 {
-		eventWorkers = 2
-	}
-	for i := 0; i < eventWorkers; i++ {
+	// 3. Sharded Event Worker Pool (status, batch_curve, batch_program, alarms)
+	// Per-asset routing guarantees FIFO ordering for every machine while running in parallel across machines.
+	for i := range c.eventShards {
 		c.wg.Add(1)
-		go c.runEventWorker(i + 1)
+		go c.runEventWorker(i+1, c.eventShards[i])
 	}
 
 	// 4. Periodic Queue & Drop Health Reporter
@@ -272,14 +291,14 @@ func (c *Consumer) runTelemetryWorker(workerID int) {
 	}
 }
 
-func (c *Consumer) runEventWorker(workerID int) {
+func (c *Consumer) runEventWorker(workerID int, shardCh <-chan rawMessage) {
 	defer c.wg.Done()
 
 	for {
 		select {
 		case <-c.ctx.Done():
 			return
-		case rm := <-c.eventCh:
+		case rm := <-shardCh:
 			c.processEvent(workerID, rm)
 		}
 	}
@@ -371,11 +390,15 @@ func (c *Consumer) runMetricsLogger() {
 		case <-ticker.C:
 			dropped := c.droppedCount.Load()
 			if dropped > lastDropped {
+				evLen := 0
+				for _, ch := range c.eventShards {
+					evLen += len(ch)
+				}
 				c.logger.Warn("MQTT consumer dropped messages due to full channel buffer",
 					"dropped_total", dropped,
 					"dropped_delta", dropped-lastDropped,
 					"telemetry_queue_len", len(c.telemetryCh),
-					"event_queue_len", len(c.eventCh),
+					"event_queue_len", evLen,
 					"received_total", c.receivedCount.Load(),
 					"flushed_telemetry", c.flushedCount.Load(),
 				)

@@ -32,6 +32,11 @@ const STATUS_BADGE = {
     cls: 'bg-amber-100 text-amber-800 border-amber-200 dark:bg-amber-500/15 dark:text-amber-300 dark:border-amber-500/30',
     icon: AlertTriangle,
   },
+  RETRYING: {
+    label: 'Mencoba Ulang (Retry)',
+    cls: 'bg-orange-100 text-orange-700 border-orange-200 dark:bg-orange-500/15 dark:text-orange-300 dark:border-orange-500/30',
+    icon: RefreshCw,
+  },
   PENDING: {
     label: 'Menunggu Siklus Worker',
     cls: 'bg-gray-100 text-gray-700 border-gray-200 dark:bg-meta-4 dark:text-bodydark dark:border-strokedark',
@@ -52,6 +57,7 @@ const STATUS_BADGE = {
 const CATEGORY_LABELS = {
   OK: 'Normal',
   NO_ACTIVE_BATCH: 'FTP OK — Mesin Idle',
+  IDLE_DEBOUNCING: 'Konfirmasi Idle (Debounce)',
   FTP_421_TOO_MANY_CONN: 'FTP 421 (Koneksi Penuh)',
   FTP_429_TOO_MANY_CONN: 'FTP 429 (Limit Koneksi)',
   FTP_LOGIN_FAILED: 'FTP 530 (Login Ditolak)',

@@ -421,6 +421,9 @@ class BatchHeader(Base):
     status = Column(String(30), default='QUEUED')
     position = Column(Integer, default=1)
     planned_start_time = Column(DateTime(timezone=True), nullable=True)
+    started_at = Column(DateTime(timezone=True), nullable=True)
+    completed_at = Column(DateTime(timezone=True), nullable=True)
+    updated_at = Column(DateTime(timezone=True), nullable=True)
     created_at = Column(DateTime(timezone=True), server_default=func.now())
 
 
@@ -444,6 +447,8 @@ class MachineQueue(Base):
     status = Column(String(30), default='QUEUED')
     dispatched_at = Column(DateTime(timezone=True), nullable=True)
     dispatched_to_ip = Column(String(50), nullable=True)
+    started_at = Column(DateTime(timezone=True), nullable=True)
+    completed_at = Column(DateTime(timezone=True), nullable=True)
     created_at = Column(DateTime(timezone=True), server_default=func.now())
     updated_at = Column(DateTime(timezone=True), server_default=func.now(), onupdate=func.now())
 

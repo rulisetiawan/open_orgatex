@@ -304,16 +304,23 @@ class SetexFolderReader:
                     if 1 <= p_val <= 9999:
                         prog_no = p_val
 
-            # In the SAME session, retrieve active batch PR*.LOG
+            # In the SAME session, retrieve active batch PR*.LOG (try batch_ref, batch_no, and batch_no_hint)
+            pr_batch_cands = []
+            for _cand in (batch_no, program_code, batch_no_hint):
+                _clean = str(_cand or "").strip()
+                if _clean.upper().startswith("LOT-"):
+                    _clean = _clean[4:].strip()
+                if _clean and _clean.upper() not in ("000000", "UNKNOWN", "-") and _clean not in pr_batch_cands:
+                    pr_batch_cands.append(_clean)
+
             candidate_pr_paths = []
-            if is_797:
-                if batch_no:
-                    candidate_pr_paths.append(f"/Flashdisk/SC797CE/BATCH/{batch_no}/PR{batch_no}.LOG")
-                    candidate_pr_paths.append(f"/Flashdisk/SC797CE/BATCH/PR{batch_no}.LOG")
-            else:
-                if batch_no:
-                    candidate_pr_paths.append(f"/Storage/sc777ce/BATCH/{batch_no}/PR{batch_no}.LOG")
-                    candidate_pr_paths.append(f"/Storage/sc777ce/BATCH/PR{batch_no}.LOG")
+            for _b_cand in pr_batch_cands:
+                if is_797:
+                    candidate_pr_paths.append(f"/Flashdisk/SC797CE/BATCH/{_b_cand}/PR{_b_cand}.LOG")
+                    candidate_pr_paths.append(f"/Flashdisk/SC797CE/BATCH/PR{_b_cand}.LOG")
+                else:
+                    candidate_pr_paths.append(f"/Storage/sc777ce/BATCH/{_b_cand}/PR{_b_cand}.LOG")
+                    candidate_pr_paths.append(f"/Storage/sc777ce/BATCH/PR{_b_cand}.LOG")
 
             for pr_path in candidate_pr_paths:
                 try:
