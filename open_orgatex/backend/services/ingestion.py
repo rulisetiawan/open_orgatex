@@ -1043,14 +1043,29 @@ class LogIngestionService:
         func_cat = SetexFolderReader.get_function_catalog() or {}
         res_cat = SetexFolderReader._RESOURCES_CATALOG or {}
 
+        # Semua fungsi dan parameter program dalam dua query, bukan satu query per langkah/fungsi
+        funcs_by_step: Dict[Any, list] = {}
+        for sf in (
+            db.query(StepFunction)
+            .filter(StepFunction.step_id.in_([st.id for st in db_steps]))
+            .order_by(StepFunction.resource_number.asc(), StepFunction.id.asc())
+            .all()
+        ):
+            funcs_by_step.setdefault(sf.step_id, []).append(sf)
+        params_by_func: Dict[Any, list] = {}
+        all_func_ids = [sf.id for fl in funcs_by_step.values() for sf in fl]
+        if all_func_ids:
+            for sfp in (
+                db.query(StepFunctionParameter)
+                .filter(StepFunctionParameter.step_function_id.in_(all_func_ids))
+                .order_by(StepFunctionParameter.function_parameter_number.asc())
+                .all()
+            ):
+                params_by_func.setdefault(sfp.step_function_id, []).append(sfp)
+
         out_steps: List[Dict[str, Any]] = []
         for st in db_steps:
-            s_funcs = (
-                db.query(StepFunction)
-                .filter(StepFunction.step_id == st.id)
-                .order_by(StepFunction.resource_number.asc(), StepFunction.id.asc())
-                .all()
-            )
+            s_funcs = funcs_by_step.get(st.id, [])
             sub_steps = []
             main_func_id = 0
             main_name = st.label or f"Langkah #{st.position}"
@@ -1064,12 +1079,7 @@ class LogIngestionService:
                 fname = sf.function_name or f_meta.get("name") or SetexFolderReader.FALLBACK_FUNCTION_NAMES.get(fid) or f"Func {fid}"
                 res_name = (res_cat.get(str(slot_no), {}) or {}).get("name") or ("main tank" if slot_no == 1 else f"Resource {slot_no}")
 
-                sf_params = (
-                    db.query(StepFunctionParameter)
-                    .filter(StepFunctionParameter.step_function_id == sf.id)
-                    .order_by(StepFunctionParameter.function_parameter_number.asc())
-                    .all()
-                )
+                sf_params = params_by_func.get(sf.id, [])
                 p_specs = f_meta.get("params") or f_meta.get("parameters") or []
                 params_list = []
                 for idx_p, sfp in enumerate(sf_params):
@@ -1103,6 +1113,8 @@ class LogIngestionService:
                     "name": fname,
                     "resource_name": res_name,
                     "params": params_list,
+                    # Semua nilai sesuai urutan parameter fungsi, agar layar bisa memberi nama dari TYPECONF mesin
+                    "values": [float(x.value) if x.value is not None else 0.0 for x in sf_params],
                     "p1": params_list[0]["formatted"] if len(params_list) > 0 else "0",
                     "p2": params_list[1]["formatted"] if len(params_list) > 1 else "0",
                     "p3": params_list[2]["formatted"] if len(params_list) > 2 else "0",
