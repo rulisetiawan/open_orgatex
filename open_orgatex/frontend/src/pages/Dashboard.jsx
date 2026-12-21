@@ -55,6 +55,7 @@ const Dashboard = () => {
           liveStatus: m.status || 'ONLINE',
           liveBatch: m.current_batch || '-',
           liveProgram: '-',
+          liveCustomer: '',
           liveTemp: m.current_temp ? `${m.current_temp} °C` : '-',
           liveStep: m.current_step ? `Langkah #${m.current_step}` : '-',
           hasAlarm: false,
@@ -79,6 +80,7 @@ const Dashboard = () => {
                   liveStatus: live.status || m.status || 'ONLINE',
                   liveBatch: live.batch_no || m.current_batch || '-',
                   liveProgram: live.program_code ? `${live.program_code} (${live.program_name || ''})` : '-',
+                  liveCustomer: live.customer || '',
                   liveTemp: live.current_temp !== undefined ? `${live.current_temp} °C` : '-',
                   liveStep: live.current_step ? `Langkah #${live.current_step}` : '-',
                   hasAlarm: live.is_alarm_active || false,
@@ -92,6 +94,7 @@ const Dashboard = () => {
               liveStatus: m.status || 'ONLINE',
               liveBatch: m.current_batch || '-',
               liveProgram: '-',
+              liveCustomer: '',
               liveTemp: m.current_temp ? `${m.current_temp} °C` : '-',
               liveStep: m.current_step ? `Langkah #${m.current_step}` : '-',
               hasAlarm: false,
@@ -503,6 +506,9 @@ const Dashboard = () => {
                           machineNo={m.machine_no}
                           displayName={m.display_name}
                           controllerType={m.controller_type}
+                          customer={m.liveCustomer}
+                          program={m.liveProgram !== '-' ? m.liveProgram : ''}
+                          batchNo={m.liveBatch !== '-' ? m.liveBatch : ''}
                           className="text-xs"
                         />
                       </td>
@@ -602,6 +608,9 @@ const Dashboard = () => {
                           machineNo={m.machine_no}
                           displayName={m.display_name}
                           controllerType={m.controller_type}
+                          customer={m.liveCustomer}
+                          program={m.liveProgram !== '-' ? m.liveProgram : ''}
+                          batchNo={m.liveBatch !== '-' ? m.liveBatch : ''}
                           className="text-xs font-medium"
                         />
                       </div>

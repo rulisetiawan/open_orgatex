@@ -10,7 +10,16 @@ const VncContext = createContext(null);
 export function VncProvider({ children }) {
   const [target, setTarget] = useState(null);
 
-  const openVnc = useCallback(({ host, port = 5900, machineNo = '', displayName = '', controllerType = '' }) => {
+  const openVnc = useCallback(({
+    host,
+    port = 5900,
+    machineNo = '',
+    displayName = '',
+    controllerType = '',
+    customer = '',
+    program = '',
+    batchNo = '',
+  }) => {
     const cleanedHost = String(host || '').trim();
     if (!cleanedHost) return;
     setTarget({
@@ -19,6 +28,9 @@ export function VncProvider({ children }) {
       machineNo: machineNo || cleanedHost,
       displayName: displayName || '',
       controllerType: controllerType || '',
+      customer: customer || '',
+      program: program || '',
+      batchNo: batchNo || '',
     });
   }, []);
 

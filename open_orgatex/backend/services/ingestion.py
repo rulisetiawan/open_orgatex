@@ -1442,6 +1442,7 @@ class LogIngestionService:
             "hmi_ip": machine.ip_address,
             "hmi_port": machine.ftp_port or 21,
             "batch_no": batch_no,
+            "customer": (bh.customer or "").strip() if bh and bh.customer else "",
             "prog_no": prog_no,
             "program_code": program_code,
             "program_name": program_name,

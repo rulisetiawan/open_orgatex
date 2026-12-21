@@ -12,6 +12,9 @@ const MachineIpLink = ({
   machineNo = '',
   displayName = '',
   controllerType = '',
+  customer = '',
+  program = '',
+  batchNo = '',
   label,
   className = '',
   showIcon = true,
@@ -31,6 +34,9 @@ const MachineIpLink = ({
       machineNo,
       displayName,
       controllerType,
+      customer,
+      program,
+      batchNo,
     });
   };
 
