@@ -1,29 +1,98 @@
-import React, { useState, useEffect, useMemo, useCallback } from 'react';
+import React, { useState, useEffect, useMemo, useCallback, useRef } from 'react';
 import IwReaderModal from '../components/Machines/IwReaderModal';
 import MachineIpLink from '../components/Machines/MachineIpLink';
 import { useVisibilityInterval } from '../hooks/useVisibilityInterval';
-import { 
-  Server, 
-  Activity, 
-  CheckCircle, 
-  Gauge, 
-  RefreshCw, 
-  Flame, 
-  AlertTriangle,
-  Search,
-  X,
-  List,
-  LayoutGrid
-} from 'lucide-react';
+import { AlertTriangle, Gauge, LayoutGrid, List, RefreshCw, Search, Server, WifiOff, X } from 'lucide-react';
+import AlarmListModal from '../components/Machines/AlarmListModal';
+import FtpFailureLogModal, { ftpCategory } from '../components/Machines/FtpFailureLogModal';
+import Segmented, { CONTROL } from '../components/UI/Segmented';
+import FunctionIcon from '../components/Programs/FunctionIcon';
+import { getFunctionIconMeta } from '../utils/typeconfIcons';
+import { OTHER_LANE, compareByLane, machineLane } from '../utils/machineLane';
 
 const API_BASE = '/api';
 
-const STATUS_LABEL = {
-  RUNNING: 'Jalan',
-  ONLINE: 'Online',
-  PAUSED: 'Jeda',
-  OFFLINE: 'Offline',
-  FTP_UNREACHABLE: 'FTP tidak bisa diakses',
+const STATUS = {
+  RUNNING: { label: 'Jalan', dot: 'bg-primary', pill: 'bg-primary/10 text-primary dark:bg-primary/25 dark:text-blue-200' },
+  ONLINE: { label: 'Online', dot: 'bg-emerald-500', pill: 'bg-black/5 text-body dark:bg-white/10 dark:text-bodydark' },
+  PAUSED: { label: 'Jeda', dot: 'bg-[#4F7DAB]', pill: 'bg-[#4F7DAB]/15 text-[#4F7DAB] dark:text-blue-200' },
+  OFFLINE: { label: 'Offline', dot: 'bg-slate-300 dark:bg-slate-600', pill: 'bg-black/5 text-body dark:bg-white/10 dark:text-bodydark' },
+  FTP_UNREACHABLE: { label: 'FTP tidak bisa diakses', dot: 'bg-danger', pill: 'bg-danger/10 text-danger' },
+};
+const statusOf = (s) => STATUS[s] || { label: s || '–', dot: 'bg-slate-300 dark:bg-slate-600', pill: 'bg-black/5 text-body dark:bg-white/10 dark:text-bodydark' };
+
+const CARD = 'rounded-2xl border border-stroke bg-white dark:border-strokedark dark:bg-boxdark';
+const TH = 'px-4 py-2.5 text-[11px] font-normal text-body dark:text-bodydark';
+const TD = 'px-4 py-3';
+
+const has = (v) => v != null && String(v).trim() !== '' && String(v).trim() !== '-';
+
+/** Satu bentuk data mesin untuk tabel dan kartu; nilai yang tidak diketahui = null. */
+const toRow = (m, live) => ({
+  ...m,
+  lane: machineLane(m.machine_no).lane,
+  liveStatus: (live && live.status) || m.status || 'ONLINE',
+  liveBatch: (live && has(live.batch_no) && live.batch_no) || (has(m.current_batch) && m.current_batch) || null,
+  liveProgram: live && has(live.program_code) ? `${live.program_code}${has(live.program_name) ? ` · ${live.program_name}` : ''}` : null,
+  liveTemp: live && live.current_temp != null ? Math.round(Number(live.current_temp) * 10) / 10 : m.current_temp != null ? Number(m.current_temp) : null,
+  stepNo: (live && live.current_step) || m.current_step || null,
+  stepName: (live && live.current_step_name) || null,
+  funcId: (live && live.current_func_id) || null,
+  liveCustomer: (live && live.customer) || '',
+  activeAlarms: (live && live.active_alarms) || [],
+  hasAlarm: Boolean(live && live.is_alarm_active),
+});
+
+const StepCell = ({ m, size = 20 }) => {
+  if (!m.stepNo) return <span className="text-body dark:text-bodydark">–</span>;
+  if (!m.stepName) return <span className="tabular-nums text-black dark:text-white">Langkah {m.stepNo}</span>;
+  const meta = getFunctionIconMeta(m.funcId || 0, { name: m.stepName });
+  return (
+    <span className="flex min-w-0 items-center gap-2" title={`Langkah ${m.stepNo} · ${m.stepName}`}>
+      <FunctionIcon meta={meta} size={size} />
+      <span className="min-w-0 truncate text-black dark:text-white">{m.stepName}</span>
+      <span className="shrink-0 tabular-nums text-body dark:text-bodydark">#{m.stepNo}</span>
+    </span>
+  );
+};
+
+const StatusPill = ({ m, onAlarm }) => {
+  const st = statusOf(m.liveStatus);
+  return (
+    <span className="flex items-center gap-1.5 whitespace-nowrap">
+      <span className={`inline-flex items-center gap-1.5 rounded-full px-2 py-0.5 text-[11px] ${st.pill}`}>
+        <span className={`h-1.5 w-1.5 rounded-full ${st.dot}`} />
+        {st.label}
+      </span>
+      {m.hasAlarm && (
+        <button
+          type="button"
+          onClick={() => onAlarm(m)}
+          title="Lihat alarm aktif"
+          className="inline-flex items-center gap-1 rounded-full bg-danger px-2 py-0.5 text-[11px] text-white transition-opacity hover:opacity-85 focus:outline-none focus-visible:ring-2 focus-visible:ring-danger/40"
+        >
+          <AlertTriangle className="h-3 w-3" /> {m.activeAlarms.length > 1 ? `${m.activeAlarms.length} alarm` : 'Alarm'}
+        </button>
+      )}
+    </span>
+  );
+};
+
+const LaneBand = ({ lane, count, colSpan }) => {
+  const content = (
+    <span className="flex items-center gap-2.5 rounded-xl bg-primary/10 px-3 py-2 text-sm font-semibold text-primary dark:bg-primary/25 dark:text-blue-200">
+      <span className="h-4 w-1 shrink-0 rounded-full bg-primary dark:bg-blue-300" />
+      {lane === OTHER_LANE ? 'Lainnya' : `Lane ${lane}`}
+      <span className="ml-auto text-[11px] font-normal tabular-nums">{count} mesin</span>
+    </span>
+  );
+  return colSpan ? (
+    <tr>
+      <td colSpan={colSpan} className="px-2 pb-1 pt-3">{content}</td>
+    </tr>
+  ) : (
+    <div className="col-span-full">{content}</div>
+  );
 };
 
 const Dashboard = () => {
@@ -31,82 +100,49 @@ const Dashboard = () => {
   const closeIw = useCallback(() => setIwMachine(null), []);
   const [machines, setMachines] = useState([]);
   const [loading, setLoading] = useState(true);
-  const [lastRefreshed, setLastRefreshed] = useState(new Date().toLocaleTimeString());
+  const [error, setError] = useState('');
+  const [lastRefreshed, setLastRefreshed] = useState(null);
   const [searchTerm, setSearchTerm] = useState('');
-  const [statusFilter, setStatusFilter] = useState('ALL'); // 'ALL' | 'RUNNING' | 'ONLINE' | 'ALARM'
-  const [viewMode, setViewMode] = useState('TABLE'); // 'TABLE' | 'GRID'
+  const [statusFilter, setStatusFilter] = useState('ALL'); // ALL | RUNNING | ALARM
+  const [lane, setLane] = useState(() => localStorage.getItem('pp_lane') || 'ALL');
+  const [viewMode, setViewMode] = useState('TABLE');
+  const liveRef = useRef(new Map());
+  const [alarmSource, setAlarmSource] = useState('da');
+  const [alarmMachine, setAlarmMachine] = useState(null);
+  const [ftpFailing, setFtpFailing] = useState(new Map());
+  const [ftpLog, setFtpLog] = useState(null); // null = tertutup, string = saringan mesin
 
-  const naturalSort = (a, b) => {
-    return (a.machine_no || '').localeCompare(b.machine_no || '', undefined, { numeric: true, sensitivity: 'base' });
-  };
+  useEffect(() => {
+    localStorage.setItem('pp_lane', lane);
+  }, [lane]);
 
   const fetchMachines = useCallback(async () => {
     setLoading(true);
     try {
       const res = await fetch(`${API_BASE}/machines/`);
-      if (res.ok) {
-        const data = await res.json();
-        // Sort naturally: 1A, 1B, 2A, 2B...
-        data.sort(naturalSort);
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      const data = (await res.json()).sort(compareByLane);
+      setError('');
+      // Tampilkan dulu dengan data live terakhir supaya tabel tidak kosong/berkedip
+      setMachines(data.map((m) => toRow(m, liveRef.current.get(m.machine_no))));
+      setLastRefreshed(new Date());
 
-        // 1. Render immediately so the user never sees an empty dashboard
-        const initial = data.map((m) => ({
-          ...m,
-          liveStatus: m.status || 'ONLINE',
-          liveBatch: m.current_batch || '-',
-          liveProgram: '-',
-          liveCustomer: '',
-          liveTemp: m.current_temp ? `${m.current_temp} °C` : '-',
-          liveStep: m.current_step ? `Langkah #${m.current_step}` : '-',
-          hasAlarm: false,
-        }));
-        setMachines(initial);
-        setLastRefreshed(new Date().toLocaleTimeString());
-
-        // 2. Asynchronously enrich with live telemetry (with 2.5s timeout per request)
-        const enriched = await Promise.all(
-          data.map(async (m) => {
-            try {
-              const controller = new AbortController();
-              const timeoutId = setTimeout(() => controller.abort(), 2500);
-              const liveRes = await fetch(`${API_BASE}/logs/live/${m.machine_no}`, {
-                signal: controller.signal
-              });
-              clearTimeout(timeoutId);
-              if (liveRes.ok) {
-                const live = await liveRes.json();
-                return {
-                  ...m,
-                  liveStatus: live.status || m.status || 'ONLINE',
-                  liveBatch: live.batch_no || m.current_batch || '-',
-                  liveProgram: live.program_code ? `${live.program_code} (${live.program_name || ''})` : '-',
-                  liveCustomer: live.customer || '',
-                  liveTemp: live.current_temp !== undefined ? `${live.current_temp} °C` : '-',
-                  liveStep: live.current_step ? `Langkah #${live.current_step}` : '-',
-                  hasAlarm: live.is_alarm_active || false,
-                };
-              }
-            } catch (e) {
-              // fallback
-            }
-            return {
-              ...m,
-              liveStatus: m.status || 'ONLINE',
-              liveBatch: m.current_batch || '-',
-              liveProgram: '-',
-              liveCustomer: '',
-              liveTemp: m.current_temp ? `${m.current_temp} °C` : '-',
-              liveStep: m.current_step ? `Langkah #${m.current_step}` : '-',
-              hasAlarm: false,
-            };
-          })
-        );
-        enriched.sort(naturalSort);
-        setMachines(enriched);
-        setLastRefreshed(new Date().toLocaleTimeString());
+      // Satu permintaan untuk semua mesin (sebelumnya satu per mesin; mesin di urutan belakang sering kehabisan waktu)
+      const [overview, ftp] = await Promise.all([
+        fetch(`${API_BASE}/logs/live-overview`).then((r) => (r.ok ? r.json() : null)).catch(() => null),
+        fetch(`${API_BASE}/ftp/failure-log?days=1`).then((r) => (r.ok ? r.json() : null)).catch(() => null),
+      ]);
+      if (overview?.machines) {
+        Object.entries(overview.machines).forEach(([no, live]) => liveRef.current.set(no, live));
+        setAlarmSource(overview.alarm_source || 'da');
+      } else {
+        setError('Data live mesin gagal dimuat; yang tampil data terakhir.');
       }
+      if (ftp?.current) setFtpFailing(new Map(ftp.current.map((c) => [c.machine_no, c])));
+      setMachines(data.map((m) => toRow(m, liveRef.current.get(m.machine_no))));
+      setLastRefreshed(new Date());
     } catch (err) {
-      console.error('Error fetching machines:', err);
+      setError(`Daftar mesin gagal dimuat (${err.message}).`);
     } finally {
       setLoading(false);
     }
@@ -116,526 +152,305 @@ const Dashboard = () => {
     fetchMachines();
   }, [fetchMachines]);
 
-  // Pause polling automatically when browser tab is hidden
+  // Berhenti memperbarui saat tab browser tidak terlihat
   useVisibilityInterval(fetchMachines, 15000, true);
 
-  const runningCount = useMemo(() => machines.filter((m) => m.liveStatus === 'RUNNING').length, [machines]);
-  const onlineCount = useMemo(() => machines.filter((m) => m.liveStatus === 'ONLINE' || m.liveStatus === 'RUNNING').length, [machines]);
-  const alarmCount = useMemo(() => machines.filter((m) => m.hasAlarm).length, [machines]);
+  const lanes = useMemo(() => {
+    const counts = new Map();
+    machines.forEach((m) => counts.set(m.lane, (counts.get(m.lane) || 0) + 1));
+    return [...counts.entries()];
+  }, [machines]);
 
-  const filteredMachines = useMemo(() => {
-    return machines.filter((m) => {
-      // Status filter
+  // Lane tersimpan yang sudah tidak ada (mis. mesin dihapus) kembali ke Semua
+  const laneShown = lane === 'ALL' || machines.length === 0 || lanes.some(([l]) => l === lane) ? lane : 'ALL';
+  const inLane = useMemo(() => (laneShown === 'ALL' ? machines : machines.filter((m) => m.lane === laneShown)), [machines, laneShown]);
+  const runningCount = inLane.filter((m) => m.liveStatus === 'RUNNING').length;
+  const alarmCount = inLane.filter((m) => m.hasAlarm).length;
+
+  const filtered = useMemo(() => {
+    const term = searchTerm.trim().toLowerCase();
+    return inLane.filter((m) => {
       if (statusFilter === 'RUNNING' && m.liveStatus !== 'RUNNING') return false;
-      if (statusFilter === 'ONLINE' && m.liveStatus !== 'ONLINE' && m.liveStatus !== 'RUNNING') return false;
       if (statusFilter === 'ALARM' && !m.hasAlarm) return false;
-
-      // Search term
-      if (!searchTerm.trim()) return true;
-      const term = searchTerm.toLowerCase();
-      const matchNo = (m.machine_no || '').toLowerCase().includes(term);
-      const matchName = (m.display_name || '').toLowerCase().includes(term);
-      const matchBatch = (m.liveBatch || '').toLowerCase().includes(term);
-      const matchProg = (m.liveProgram || '').toLowerCase().includes(term);
-      const matchIp = (m.ip_address || '').toLowerCase().includes(term);
-      const matchStep = (m.liveStep || '').toLowerCase().includes(term);
-      return matchNo || matchName || matchBatch || matchProg || matchIp || matchStep;
+      if (!term) return true;
+      return [m.machine_no, m.display_name, m.liveBatch, m.liveProgram, m.ip_address, m.stepName, m.stepNo && `langkah ${m.stepNo}`].some((v) =>
+        String(v || '').toLowerCase().includes(term)
+      );
     });
-  }, [machines, statusFilter, searchTerm]);
+  }, [inLane, statusFilter, searchTerm]);
+
+  const groups = useMemo(() => {
+    const g = new Map();
+    filtered.forEach((m) => {
+      if (!g.has(m.lane)) g.set(m.lane, []);
+      g.get(m.lane).push(m);
+    });
+    return [...g.entries()];
+  }, [filtered]);
+
+  const resetFilters = () => {
+    setSearchTerm('');
+    setStatusFilter('ALL');
+    setLane('ALL');
+  };
 
   return (
-    <div className="space-y-6">
-      {/* HEADER */}
-      <div className="flex flex-col md:flex-row md:items-center md:justify-between gap-4">
+    <div className="space-y-4">
+      <div className="flex flex-wrap items-end justify-between gap-3">
         <div>
-          <h2 className="text-xl md:text-2xl font-bold tracking-tight text-black dark:text-white">
-            Process Picture
-          </h2>
-          <p className="text-xs text-body dark:text-bodydark mt-0.5">
-            Monitoring status operasional dan telemetri mesin celup tekstil secara realtime
-          </p>
+          <h2 className="text-xl font-semibold tracking-tight text-black dark:text-white">Process Picture</h2>
+          <p className="mt-0.5 text-xs text-body dark:text-bodydark">Status, batch, dan langkah yang sedang jalan di setiap mesin celup, diperbarui tiap 15 detik.</p>
         </div>
-
-        <div className="flex items-center gap-3">
-          <span className="text-xs text-body dark:text-bodydark font-mono tabular-nums">
-            {lastRefreshed}
-          </span>
+        <div className="flex items-center gap-2">
           <button
-            onClick={fetchMachines}
-            disabled={loading}
-            className="flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold bg-white dark:bg-boxdark border border-stroke dark:border-strokedark rounded-lg hover:bg-gray-100 dark:hover:bg-meta-4 text-black dark:text-white shadow-sm transition-colors cursor-pointer"
+            type="button"
+            onClick={() => setFtpLog('')}
+            className={`${CONTROL} inline-flex items-center gap-1.5 px-3 ${ftpFailing.size ? '!text-danger' : ''}`}
           >
-            <RefreshCw className={`h-3.5 w-3.5 ${loading ? 'animate-spin' : ''}`} />
-            Refresh
+            <WifiOff className="h-3.5 w-3.5" /> Log gagal FTP{ftpFailing.size ? ` · ${ftpFailing.size} mesin` : ''}
+          </button>
+          {lastRefreshed && (
+            <span className="text-[11px] tabular-nums text-body dark:text-bodydark">
+              {lastRefreshed.toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit', second: '2-digit' })}
+            </span>
+          )}
+          <button type="button" onClick={fetchMachines} disabled={loading} className={`${CONTROL} inline-flex items-center gap-1.5 px-3`}>
+            <RefreshCw className={`h-3.5 w-3.5 ${loading ? 'animate-spin' : ''}`} /> Perbarui
           </button>
         </div>
       </div>
 
-      {/* STATS OVERVIEW CARDS (INTERACTIVE ACCESSIBLE BUTTON FILTERS) */}
-      <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
-        <button
-          type="button"
-          onClick={() => setStatusFilter('ALL')}
-          aria-pressed={statusFilter === 'ALL'}
-          className={`text-left rounded-xl border p-4.5 shadow-sm transition-all cursor-pointer ${
-            statusFilter === 'ALL'
-              ? 'border-primary ring-2 ring-primary/20 bg-primary/5 dark:bg-primary/10'
-              : 'border-stroke bg-white hover:border-primary/50 dark:border-strokedark dark:bg-boxdark'
-          }`}
-          title="Klik untuk tampilkan semua mesin"
-        >
-          <div className="flex items-center justify-between">
-            <span className="text-[11px] font-bold uppercase tracking-wider text-body dark:text-bodydark2">
-              Total Mesin
-            </span>
-            <div className="p-2 rounded-lg bg-primary/10 text-primary dark:bg-primary/20 dark:text-secondary">
-              <Server className="h-4 w-4" />
-            </div>
-          </div>
-          <h4 className="mt-2 text-[28px] leading-none font-medium tracking-tight text-black dark:text-bodydark1 font-mono tabular-nums">
-            {machines.length} <span className="text-xs font-normal text-body dark:text-bodydark">Unit</span>
-          </h4>
-        </button>
-
-        <button
-          type="button"
-          onClick={() => setStatusFilter(statusFilter === 'RUNNING' ? 'ALL' : 'RUNNING')}
-          aria-pressed={statusFilter === 'RUNNING'}
-          className={`text-left rounded-xl border p-4.5 shadow-sm transition-all cursor-pointer ${
-            statusFilter === 'RUNNING'
-              ? 'border-emerald-500 ring-2 ring-emerald-500/20 bg-emerald-500/10'
-              : 'border-stroke bg-white hover:border-emerald-500/50 dark:border-strokedark dark:bg-boxdark'
-          }`}
-          title="Klik untuk filter mesin yang sedang jalan"
-        >
-          <div className="flex items-center justify-between">
-            <span className="text-[11px] font-bold uppercase tracking-wider text-body dark:text-bodydark2">
-              Sedang Jalan
-            </span>
-            <div className="p-2 rounded-lg bg-emerald-500/10 text-emerald-600 dark:text-emerald-400">
-              <Activity className="h-4 w-4" />
-            </div>
-          </div>
-          <h4 className="mt-2 text-[28px] leading-none font-medium tracking-tight text-emerald-600 dark:text-emerald-400 font-mono tabular-nums">
-            {runningCount} <span className="text-xs font-normal text-body dark:text-bodydark">Unit</span>
-          </h4>
-        </button>
-
-        <button
-          type="button"
-          onClick={() => setStatusFilter(statusFilter === 'ONLINE' ? 'ALL' : 'ONLINE')}
-          aria-pressed={statusFilter === 'ONLINE'}
-          className={`text-left rounded-xl border p-4.5 shadow-sm transition-all cursor-pointer ${
-            statusFilter === 'ONLINE'
-              ? 'border-sky-500 ring-2 ring-sky-500/20 bg-sky-500/10'
-              : 'border-stroke bg-white hover:border-sky-500/50 dark:border-strokedark dark:bg-boxdark'
-          }`}
-          title="Klik untuk filter mesin online"
-        >
-          <div className="flex items-center justify-between">
-            <span className="text-[11px] font-bold uppercase tracking-wider text-body dark:text-bodydark2">
-              Online
-            </span>
-            <div className="p-2 rounded-lg bg-sky-500/10 text-sky-600 dark:text-sky-400">
-              <CheckCircle className="h-4 w-4" />
-            </div>
-          </div>
-          <h4 className="mt-2 text-[28px] leading-none font-medium tracking-tight text-black dark:text-white font-mono tabular-nums">
-            {onlineCount} <span className="text-xs font-normal text-body dark:text-bodydark">Unit</span>
-          </h4>
-        </button>
-
-        <button
-          type="button"
-          onClick={() => setStatusFilter(statusFilter === 'ALARM' ? 'ALL' : 'ALARM')}
-          aria-pressed={statusFilter === 'ALARM'}
-          className={`text-left rounded-xl border p-4.5 shadow-sm transition-all cursor-pointer ${
-            statusFilter === 'ALARM'
-              ? 'border-rose-500 ring-2 ring-rose-500/20 bg-rose-500/10'
-              : 'border-stroke bg-white hover:border-rose-500/50 dark:border-strokedark dark:bg-boxdark'
-          }`}
-          title="Klik untuk filter mesin yang mengalami alarm"
-        >
-          <div className="flex items-center justify-between">
-            <span className="text-[11px] font-bold uppercase tracking-wider text-body dark:text-bodydark2">
-              Alarm
-            </span>
-            <div className="p-2 rounded-lg bg-rose-500/10 text-rose-600 dark:text-rose-400">
-              <AlertTriangle className="h-4 w-4" />
-            </div>
-          </div>
-          <h4 className="mt-2 text-[28px] leading-none font-medium tracking-tight text-rose-600 dark:text-rose-400 font-mono tabular-nums">
-            {alarmCount} <span className="text-xs font-normal text-body dark:text-bodydark">Mesin</span>
-          </h4>
-        </button>
+      <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
+        {[
+          ['Mesin', inLane.length, 'ALL'],
+          ['Sedang jalan', runningCount, 'RUNNING'],
+          ['Tidak jalan', inLane.length - runningCount, null],
+          ['Alarm', alarmCount, 'ALARM'],
+        ].map(([label, value, filter]) => {
+          const active = filter && statusFilter === filter && filter !== 'ALL';
+          const Tag = filter ? 'button' : 'div';
+          return (
+            <Tag
+              key={label}
+              {...(filter ? { type: 'button', 'aria-pressed': active, onClick: () => setStatusFilter(active || filter === 'ALL' ? 'ALL' : filter) } : {})}
+              className={`${CARD} px-4 py-3 text-left transition-colors ${filter ? 'hover:border-primary/50' : ''} ${active ? '!border-primary ring-2 ring-primary/15' : ''}`}
+            >
+              <div className="text-[11px] text-body dark:text-bodydark">{label}</div>
+              <div className={`mt-0.5 text-xl tabular-nums ${label === 'Alarm' && value > 0 ? 'text-danger' : label === 'Sedang jalan' ? 'text-primary' : 'text-black dark:text-white'}`}>{value}</div>
+            </Tag>
+          );
+        })}
       </div>
 
-      {/* MAIN CONTAINER: DAFTAR MESIN */}
-      <div className="rounded-xl border border-stroke bg-white shadow-sm dark:border-strokedark dark:bg-boxdark overflow-hidden">
-        {/* TOOLBAR */}
-        <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3.5 p-4 md:px-6 border-b border-stroke dark:border-strokedark bg-white dark:bg-boxdark">
-          <div className="flex items-center gap-3">
-            <h4 className="text-sm font-bold text-black dark:text-white uppercase tracking-wider">
-              Daftar Mesin
-            </h4>
-            <span className="text-xs px-2.5 py-0.5 rounded-full bg-primary/10 text-primary dark:text-secondary font-bold">
-              {filteredMachines.length} Mesin
-            </span>
-          </div>
-
-          <div className="flex flex-wrap items-center gap-3">
-            {/* SEARCH INPUT */}
-            <div className="relative min-w-[200px] sm:min-w-[280px]">
-              <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-3.5 w-3.5 text-gray-400" />
-              <input
-                type="text"
-                value={searchTerm}
-                onChange={(e) => setSearchTerm(e.target.value)}
-                placeholder="Cari mesin, batch, program, IP..."
-                className="w-full pl-9 pr-8 py-1.5 text-xs bg-gray dark:bg-meta-4/60 border border-stroke dark:border-strokedark rounded-lg outline-none focus:border-primary text-black dark:text-white transition-colors"
-              />
-              {searchTerm && (
-                <button
-                  onClick={() => setSearchTerm('')}
-                  className="absolute right-2.5 top-1/2 -translate-y-1/2 text-gray-400 hover:text-black dark:hover:text-white"
-                >
-                  <X className="h-3.5 w-3.5" />
-                </button>
-              )}
-            </div>
-
-            {/* STATUS FILTER PILLS */}
-            <div className="flex items-center gap-1 bg-gray dark:bg-meta-4/50 p-1 rounded-lg border border-stroke dark:border-strokedark text-xs">
-              <button
-                onClick={() => setStatusFilter('ALL')}
-                className={`px-2.5 py-1 rounded-md font-semibold transition-all ${
-                  statusFilter === 'ALL'
-                    ? 'bg-white dark:bg-boxdark text-black dark:text-white shadow-2xs'
-                    : 'text-body dark:text-bodydark hover:text-black dark:hover:text-white'
-                }`}
-              >
-                Semua
-              </button>
-              <button
-                onClick={() => setStatusFilter('RUNNING')}
-                className={`px-2.5 py-1 rounded-md font-semibold transition-all ${
-                  statusFilter === 'RUNNING'
-                    ? 'bg-white dark:bg-boxdark text-black dark:text-white shadow-2xs'
-                    : 'text-body dark:text-bodydark hover:text-emerald-600'
-                }`}
-              >
-                Jalan ({runningCount})
-              </button>
-              <button
-                onClick={() => setStatusFilter('ALARM')}
-                className={`px-2.5 py-1 rounded-md font-semibold transition-all ${
-                  statusFilter === 'ALARM'
-                    ? 'bg-white dark:bg-boxdark text-rose-600 dark:text-rose-400 shadow-2xs'
-                    : 'text-body dark:text-bodydark hover:text-rose-600'
-                }`}
-              >
-                Alarm ({alarmCount})
-              </button>
-            </div>
-
-            {/* VIEW MODE TOGGLE (TABLE LIST vs CARD GRID) */}
-            <div className="flex items-center gap-1 bg-gray dark:bg-meta-4/50 p-1 rounded-lg border border-stroke dark:border-strokedark">
-              <button
-                onClick={() => setViewMode('TABLE')}
-                className={`p-1.5 rounded-md transition-all ${
-                  viewMode === 'TABLE'
-                    ? 'bg-white dark:bg-boxdark text-primary dark:text-secondary shadow-2xs font-bold'
-                    : 'text-body dark:text-bodydark hover:text-black dark:hover:text-white'
-                }`}
-                title="Tampilan Tabel List"
-              >
-                <List className="h-4 w-4" />
-              </button>
-              <button
-                onClick={() => setViewMode('GRID')}
-                className={`p-1.5 rounded-md transition-all ${
-                  viewMode === 'GRID'
-                    ? 'bg-white dark:bg-boxdark text-primary dark:text-secondary shadow-2xs font-bold'
-                    : 'text-body dark:text-bodydark hover:text-black dark:hover:text-white'
-                }`}
-                title="Tampilan Grid Card"
-              >
-                <LayoutGrid className="h-4 w-4" />
-              </button>
-            </div>
-          </div>
-        </div>
-
-        {/* SKELETON LOADING STATE (INITIAL LOAD) */}
-        {loading && machines.length === 0 && (
-          <div className="p-6 space-y-3 animate-pulse" role="status" aria-label="Memuat daftar mesin">
-            {[1, 2, 3, 4, 5].map((row) => (
-              <div key={row} className="h-12 rounded-lg bg-gray-100 dark:bg-meta-4/40" />
-            ))}
-          </div>
-        )}
-
-        {/* EMPTY STATE */}
-        {filteredMachines.length === 0 && !loading && (
-          <div className="py-16 text-center text-body dark:text-bodydark">
-            <Server className="h-10 w-10 mx-auto text-body/40 mb-3 animate-pulse" />
-            <p className="font-semibold text-sm text-black dark:text-white">Tidak ada mesin yang sesuai kriteria pencarian.</p>
-            <p className="text-xs text-body mt-1">Coba ubah kata kunci pencarian atau reset filter status.</p>
-            <button
-              onClick={() => { setSearchTerm(''); setStatusFilter('ALL'); }}
-              className="mt-4 px-4 py-1.5 text-xs bg-primary text-white rounded-lg hover:bg-primary/90 font-medium transition-colors"
-            >
-              Reset Filter
+      <div className="flex flex-wrap items-center gap-2">
+        <Segmented
+          label="Lane"
+          value={laneShown}
+          onChange={setLane}
+          options={[
+            { value: 'ALL', label: 'Semua', count: machines.length },
+            ...lanes.map(([l, n]) => ({ value: l, label: l === OTHER_LANE ? 'Lainnya' : l, count: n, title: l === OTHER_LANE ? 'Mesin di luar pola lane' : `Lane ${l}` })),
+          ]}
+        />
+        <Segmented
+          label="Status"
+          value={statusFilter}
+          onChange={setStatusFilter}
+          options={[
+            { value: 'ALL', label: 'Semua' },
+            { value: 'RUNNING', label: 'Jalan', count: runningCount },
+            { value: 'ALARM', label: 'Alarm', count: alarmCount },
+          ]}
+        />
+        <div className="relative min-w-[200px] flex-1 sm:max-w-xs">
+          <Search className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-body dark:text-bodydark" />
+          <input
+            type="search"
+            value={searchTerm}
+            onChange={(e) => setSearchTerm(e.target.value)}
+            placeholder="Cari mesin, batch, program, langkah, IP"
+            aria-label="Cari mesin"
+            className={`${CONTROL} w-full pl-8 pr-7 outline-none focus:border-primary`}
+          />
+          {searchTerm && (
+            <button type="button" onClick={() => setSearchTerm('')} aria-label="Hapus pencarian" className="absolute right-2 top-1/2 -translate-y-1/2 text-body hover:text-black dark:hover:text-white">
+              <X className="h-3.5 w-3.5" />
             </button>
-          </div>
-        )}
+          )}
+        </div>
+        <div className="sm:ml-auto">
+          <Segmented
+            label="Tampilan"
+            value={viewMode}
+            onChange={setViewMode}
+            options={[
+              { value: 'TABLE', label: <List className="h-3.5 w-3.5" />, title: 'Tabel' },
+              { value: 'GRID', label: <LayoutGrid className="h-3.5 w-3.5" />, title: 'Kartu' },
+            ]}
+          />
+        </div>
+      </div>
 
-        {/* 1. TABLE LIST VIEW (DEFAULT & COMPACT INDUSTRIAL VIEW) */}
-        {viewMode === 'TABLE' && filteredMachines.length > 0 && (
-          <div className="overflow-x-auto">
-            <table className="w-full text-left border-collapse">
-              <thead>
-                <tr className="bg-gray-50/80 dark:bg-meta-4/30 border-b border-stroke dark:border-strokedark text-[11px] font-bold uppercase tracking-wider text-body dark:text-bodydark2">
-                  <th className="py-3 px-4 text-center w-12">#</th>
-                  <th className="py-3 px-4">Mesin</th>
-                  <th className="py-3 px-4">Status</th>
-                  <th className="py-3 px-4">Batch Aktif</th>
-                  <th className="py-3 px-4">Program Resep</th>
-                  <th className="py-3 px-4">Langkah Celup</th>
-                  <th className="py-3 px-4">Suhu Bejana (PV)</th>
-                  <th className="py-3 px-4">IP Controller HMI</th>
-                  <th className="py-3 px-4 text-center">Aksi</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-stroke dark:divide-strokedark text-xs">
-                {filteredMachines.map((m, idx) => {
-                  const isRunning = m.liveStatus === 'RUNNING';
-                  return (
-                    <tr
-                      key={m.machine_no}
-                      className={`hover:bg-primary/5 dark:hover:bg-meta-4/40 transition-colors ${
-                        ''
-                      }`}
-                    >
-                      {/* INDEX */}
-                      <td className="py-3.5 px-4 text-center font-mono text-gray-400">
-                        {idx + 1}
-                      </td>
+      {error && (
+        <p className={`${CARD} flex items-center gap-2 p-4 text-xs text-danger`}>
+          <AlertTriangle className="h-4 w-4" /> {error}
+        </p>
+      )}
 
-                      {/* MESIN */}
-                      <td className="py-3.5 px-4">
+      {loading && machines.length === 0 && (
+        <div className={`${CARD} space-y-2 p-4`} role="status" aria-label="Memuat daftar mesin">
+          {[1, 2, 3, 4, 5].map((r) => (
+            <div key={r} className="h-10 animate-pulse rounded-lg bg-black/5 dark:bg-white/5" />
+          ))}
+        </div>
+      )}
+
+      {!loading && machines.length > 0 && filtered.length === 0 && (
+        <div className={`${CARD} py-14 text-center`}>
+          <Server className="mx-auto mb-2 h-8 w-8 text-body/40" />
+          <p className="text-sm text-black dark:text-white">Tidak ada mesin yang cocok.</p>
+          <button type="button" onClick={resetFilters} className={`${CONTROL} mt-3 px-3`}>
+            Hapus filter
+          </button>
+        </div>
+      )}
+
+      {viewMode === 'TABLE' && filtered.length > 0 && (
+        <div className={`${CARD} overflow-x-auto`}>
+          <table className="w-full min-w-[900px] border-collapse text-left text-xs">
+            <thead>
+              <tr className="border-b border-stroke dark:border-strokedark">
+                <th className={TH}>Mesin</th>
+                <th className={TH}>Status</th>
+                <th className={TH}>Batch</th>
+                <th className={TH}>Program</th>
+                <th className={TH}>Langkah</th>
+                <th className={`${TH} text-right`}>Suhu</th>
+                <th className={TH}>IP HMI</th>
+                <th className="w-24" />
+              </tr>
+            </thead>
+            <tbody>
+              {groups.map(([l, items]) => (
+                <React.Fragment key={l}>
+                  <LaneBand lane={l} count={items.length} colSpan={8} />
+                  {items.map((m) => (
+                    <tr key={m.machine_no} className="border-b border-stroke/70 transition-colors last:border-0 hover:bg-primary/5 dark:border-strokedark/70 dark:hover:bg-primary/10">
+                      <td className={TD}>
                         <div className="flex items-center gap-2.5">
-                          <span className={`w-2 h-2 rounded-full shrink-0 ${
-                            isRunning 
-                              ? 'bg-emerald-500' 
-                              : m.liveStatus === 'PAUSED'
-                                ? 'bg-amber-500'
-                                : m.liveStatus === 'FTP_UNREACHABLE'
-                                  ? 'bg-rose-500'
-                                  : 'bg-slate-300 dark:bg-slate-600'
-                          }`} />
-                          <div>
-                            <span className="font-medium text-[13px] text-black dark:text-white">
-                              Mesin {m.machine_no}
-                            </span>
-                            <span className="block text-[11px] text-body dark:text-bodydark font-mono">
-                              {m.display_name && m.display_name !== m.machine_no ? m.display_name : (m.controller_type || 'Controller')}
-                            </span>
+                          <span className={`h-2 w-2 shrink-0 rounded-full ${statusOf(m.liveStatus).dot}`} />
+                          <div className="min-w-0">
+                            <div className="text-[13px] font-medium text-black dark:text-white">{m.machine_no}</div>
+                            <div className="truncate text-[11px] text-body dark:text-bodydark">
+                              {has(m.display_name) && m.display_name !== m.machine_no ? m.display_name : m.controller_type || '–'}
+                            </div>
+                            {ftpFailing.has(m.machine_no) && (
+                              <button
+                                type="button"
+                                onClick={() => setFtpLog(m.machine_no)}
+                                title={ftpFailing.get(m.machine_no).detail || ''}
+                                className="mt-0.5 inline-flex items-center gap-1 text-[11px] text-danger hover:underline"
+                              >
+                                <WifiOff className="h-3 w-3" /> FTP: {ftpCategory(ftpFailing.get(m.machine_no).category)}
+                              </button>
+                            )}
                           </div>
                         </div>
                       </td>
-
-                      {/* STATUS */}
-                      <td className="py-3.5 px-4">
-                        <div className="flex items-center gap-1.5 flex-wrap">
-                          <span className={`inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[11px] font-bold uppercase tracking-wider ${
-                            isRunning
-                              ? 'bg-emerald-500/15 text-emerald-600 dark:text-emerald-400'
-                              : m.liveStatus === 'PAUSED'
-                                ? 'bg-amber-500/15 text-amber-600 dark:text-amber-400'
-                                : m.liveStatus === 'FTP_UNREACHABLE'
-                                  ? 'bg-rose-500/15 text-rose-600 dark:text-rose-400'
-                                  : m.liveStatus === 'ONLINE'
-                                    ? 'bg-black/5 text-body dark:bg-white/10 dark:text-bodydark'
-                                    : 'bg-gray dark:bg-meta-4 text-body dark:text-bodydark border border-stroke/40 dark:border-strokedark'
-                          }`}>
-                            {isRunning && <span className="w-1.5 h-1.5 rounded-full bg-emerald-500" />}
-                            {STATUS_LABEL[m.liveStatus] || m.liveStatus}
-                          </span>
-                          {m.hasAlarm && (
-                            <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded text-[10px] font-bold bg-rose-500 text-white animate-pulse">
-                              <AlertTriangle className="h-3 w-3" />
-                              ALARM
-                            </span>
-                          )}
-                        </div>
+                      <td className={TD}><StatusPill m={m} onAlarm={setAlarmMachine} /></td>
+                      <td className={`${TD} tabular-nums text-black dark:text-white`}>{m.liveBatch || '–'}</td>
+                      <td className={TD}>
+                        <span className="block max-w-[260px] truncate text-black dark:text-white" title={m.liveProgram || ''}>{m.liveProgram || '–'}</span>
                       </td>
-
-                      {/* BATCH AKTIF */}
-                      <td className="py-3.5 px-4">
-                        <span className="font-mono text-[13px] text-black dark:text-white">
-                          {m.liveBatch}
-                        </span>
-                      </td>
-
-                      {/* PROGRAM RESEP */}
-                      <td className="py-3.5 px-4">
-                        <span className="font-medium text-black dark:text-white block max-w-xs truncate" title={m.liveProgram}>
-                          {m.liveProgram}
-                        </span>
-                      </td>
-
-                      {/* LANGKAH CELUP */}
-                      <td className="py-3.5 px-4">
-                        <span className="font-mono text-[13px] text-black dark:text-white">
-                          {m.liveStep}
-                        </span>
-                      </td>
-
-                      {/* SUHU BEJANA (PV) */}
-                      <td className="py-3.5 px-4">
-                        <span className="inline-flex items-center gap-1 font-mono text-[13px] text-black dark:text-white">
-                          {m.liveTemp}
-                        </span>
-                      </td>
-
-                      {/* IP CONTROLLER HMI */}
-                      <td className="py-3.5 px-4">
+                      <td className={`${TD} max-w-[260px]`}><StepCell m={m} /></td>
+                      <td className={`${TD} text-right tabular-nums whitespace-nowrap text-black dark:text-white`}>{m.liveTemp != null ? `${m.liveTemp} °C` : '–'}</td>
+                      <td className={`${TD} tabular-nums`}>
                         <MachineIpLink
                           ip={m.ip_address}
                           machineNo={m.machine_no}
                           displayName={m.display_name}
                           controllerType={m.controller_type}
                           customer={m.liveCustomer}
-                          program={m.liveProgram !== '-' ? m.liveProgram : ''}
-                          batchNo={m.liveBatch !== '-' ? m.liveBatch : ''}
+                          program={m.liveProgram || ''}
+                          batchNo={m.liveBatch || ''}
                           className="text-xs"
                         />
                       </td>
-
-                      {/* AKSI */}
-                      <td className="py-3.5 px-4 text-center">
+                      <td className={`${TD} text-right`}>
                         <button
                           type="button"
                           onClick={() => setIwMachine(m.machine_no)}
-                          className="inline-flex items-center gap-1.5 py-1.5 px-2.5 text-xs font-medium text-primary dark:text-secondary hover:bg-primary/10 rounded-lg transition-colors whitespace-nowrap cursor-pointer"
+                          className="inline-flex items-center gap-1.5 whitespace-nowrap rounded-lg px-2 py-1 text-xs text-primary hover:bg-primary/10"
                         >
-                          <Gauge className="h-3.5 w-3.5" />
-                          Baca IW
+                          <Gauge className="h-3.5 w-3.5" /> Baca IW
                         </button>
                       </td>
                     </tr>
-                  );
-                })}
-              </tbody>
-            </table>
-          </div>
-        )}
+                  ))}
+                </React.Fragment>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
 
-        {/* 2. GRID CARD VIEW (ALTERNATIVE) */}
-        {viewMode === 'GRID' && filteredMachines.length > 0 && (
-          <div className="p-6 grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-6">
-            {filteredMachines.map((m) => {
-              const isRunning = m.liveStatus === 'RUNNING';
-              return (
-                <div 
-                  key={m.machine_no}
-                  className={`rounded-xl border transition-all duration-200 overflow-hidden shadow-sm ${
-                    isRunning 
-                      ? 'border-stroke dark:border-strokedark bg-white dark:bg-boxdark' 
-                      : 'border-stroke dark:border-strokedark bg-white dark:bg-boxdark hover:border-stroke/80'
-                  }`}
-                >
-                  {/* Tile Header */}
-                  <div className="flex items-center justify-between px-5 py-3.5 border-b border-stroke/60 dark:border-strokedark">
-                    <div className="flex items-center gap-2.5">
-                      <div className={`w-2.5 h-2.5 rounded-full ${
-                        isRunning ? 'bg-emerald-500' : m.liveStatus === 'PAUSED' ? 'bg-amber-500' : m.liveStatus === 'FTP_UNREACHABLE' ? 'bg-rose-500' : 'bg-slate-400'
-                      }`} />
-                      <span className="font-extrabold text-base text-black dark:text-white tracking-wide">
-                        Mesin {m.machine_no}
-                      </span>
-                      <span className="text-xs text-body dark:text-bodydark font-mono">({m.display_name || m.machine_no})</span>
+      {viewMode === 'GRID' && filtered.length > 0 && (
+        <div className="grid grid-cols-1 gap-3 md:grid-cols-2 xl:grid-cols-3">
+          {groups.map(([l, items]) => (
+            <React.Fragment key={l}>
+              <LaneBand lane={l} count={items.length} />
+              {items.map((m) => (
+                <div key={m.machine_no} className={`${CARD} p-4`}>
+                  <div className="flex items-start justify-between gap-2">
+                    <div className="min-w-0">
+                      <div className="text-base font-semibold text-black dark:text-white">{m.machine_no}</div>
+                      <div className="truncate text-[11px] text-body dark:text-bodydark">{has(m.display_name) ? m.display_name : m.controller_type || '–'}</div>
                     </div>
-                    <span className={`px-2.5 py-0.5 rounded-full text-[11px] font-bold uppercase tracking-wider ${
-                      isRunning 
-                        ? 'bg-emerald-500/15 text-emerald-600 dark:text-emerald-400' 
-                        : m.liveStatus === 'PAUSED'
-                          ? 'bg-amber-500/15 text-amber-600 dark:text-amber-400'
-                          : m.liveStatus === 'FTP_UNREACHABLE'
-                            ? 'bg-rose-500/15 text-rose-600 dark:text-rose-400'
-                            : m.liveStatus === 'ONLINE'
-                              ? 'bg-black/5 text-body dark:bg-white/10 dark:text-bodydark'
-                              : 'bg-gray dark:bg-meta-4 text-body dark:text-bodydark border border-stroke/40 dark:border-strokedark'
-                    }`}>
-                      {STATUS_LABEL[m.liveStatus] || m.liveStatus}
-                    </span>
+                    <StatusPill m={m} onAlarm={setAlarmMachine} />
                   </div>
-
-                  {/* Tile Body: Key Production Metrics */}
-                  <div className="p-5 space-y-3.5">
-                    <div className="grid grid-cols-2 gap-3 text-xs">
-                      <div className="bg-gray dark:bg-meta-4/60 p-3 rounded-lg border border-stroke/40 dark:border-strokedark">
-                        <span className="text-[10px] font-bold uppercase tracking-wider text-body dark:text-bodydark2 block">Batch Aktif:</span>
-                        <span className="font-bold text-sm text-black dark:text-white font-mono tabular-nums truncate block mt-0.5">
-                          {m.liveBatch}
-                        </span>
-                      </div>
-                      <div className="bg-gray dark:bg-meta-4/60 p-3 rounded-lg border border-stroke/40 dark:border-strokedark">
-                        <span className="text-[10px] font-bold uppercase tracking-wider text-body dark:text-bodydark2 block">Suhu Aktual (PV):</span>
-                        <span className="font-bold text-sm text-rose-600 dark:text-rose-400 font-mono tabular-nums flex items-center gap-1 mt-0.5">
-                          <Flame className="h-3.5 w-3.5 text-rose-600 dark:text-rose-400" />
-                          {m.liveTemp}
-                        </span>
-                      </div>
+                  <dl className="mt-3 grid grid-cols-2 gap-x-4 gap-y-2 text-xs">
+                    <div>
+                      <dt className="text-[11px] text-body dark:text-bodydark">Batch</dt>
+                      <dd className="tabular-nums text-black dark:text-white">{m.liveBatch || '–'}</dd>
                     </div>
-
-                    <div className="space-y-2 text-xs text-body dark:text-bodydark">
-                      <div className="flex justify-between items-center">
-                        <span className="text-body dark:text-bodydark font-medium">Program Resep:</span>
-                        <span className="font-bold text-black dark:text-white truncate max-w-[180px]">
-                          {m.liveProgram}
-                        </span>
-                      </div>
-                      <div className="flex justify-between items-center">
-                        <span className="text-body dark:text-bodydark font-medium">Langkah Celup:</span>
-                        <span className="font-bold text-primary dark:text-secondary font-mono">{m.liveStep}</span>
-                      </div>
-                      <div className="flex justify-between items-center">
-                        <span className="text-body dark:text-bodydark font-medium">IP Controller HMI:</span>
-                        <MachineIpLink
+                    <div>
+                      <dt className="text-[11px] text-body dark:text-bodydark">Suhu</dt>
+                      <dd className="tabular-nums text-black dark:text-white">{m.liveTemp != null ? `${m.liveTemp} °C` : '–'}</dd>
+                    </div>
+                    <div className="col-span-2">
+                      <dt className="text-[11px] text-body dark:text-bodydark">Program</dt>
+                      <dd className="truncate text-black dark:text-white">{m.liveProgram || '–'}</dd>
+                    </div>
+                    <div className="col-span-2">
+                      <dt className="mb-0.5 text-[11px] text-body dark:text-bodydark">Langkah</dt>
+                      <dd><StepCell m={m} size={22} /></dd>
+                    </div>
+                  </dl>
+                  <div className="mt-3 flex items-center justify-between border-t border-stroke pt-2 dark:border-strokedark">
+                    <MachineIpLink
                           ip={m.ip_address}
                           machineNo={m.machine_no}
                           displayName={m.display_name}
                           controllerType={m.controller_type}
                           customer={m.liveCustomer}
-                          program={m.liveProgram !== '-' ? m.liveProgram : ''}
-                          batchNo={m.liveBatch !== '-' ? m.liveBatch : ''}
-                          className="text-xs font-medium"
+                          program={m.liveProgram || ''}
+                          batchNo={m.liveBatch || ''}
+                          className="text-[11px]"
                         />
-                      </div>
-                    </div>
-
-                    {/* ACTION: BACA NILAI IW */}
-                    <div className="pt-2">
-                      <button
-                        type="button"
-                          onClick={() => setIwMachine(m.machine_no)}
-                        className="w-full flex items-center justify-center gap-2 py-2.5 px-4 text-xs font-medium text-primary dark:text-secondary bg-primary/10 hover:bg-primary/15 rounded-lg transition-colors cursor-pointer"
-                      >
-                        <Gauge className="h-4 w-4" />
-                        Baca IW
-                      </button>
-                    </div>
+                    <button type="button" onClick={() => setIwMachine(m.machine_no)} className="inline-flex items-center gap-1.5 rounded-lg px-2 py-1 text-xs text-primary hover:bg-primary/10">
+                      <Gauge className="h-3.5 w-3.5" /> Baca IW
+                    </button>
                   </div>
                 </div>
-              );
-            })}
-          </div>
-        )}
-      </div>
+              ))}
+            </React.Fragment>
+          ))}
+        </div>
+      )}
 
       {iwMachine && <IwReaderModal machineNo={iwMachine} onClose={closeIw} />}
+      {alarmMachine && <AlarmListModal machine={alarmMachine} source={alarmSource} onClose={() => setAlarmMachine(null)} />}
+      {ftpLog !== null && <FtpFailureLogModal initialMachine={ftpLog} onClose={() => setFtpLog(null)} />}
     </div>
   );
 };

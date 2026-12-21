@@ -11,6 +11,7 @@ export const TREND_SERIES = [
   { key: 'pump', label: 'Pompa', unit: '%', axis: 'pump', color: '#7C69D3' },
   { key: 'reel', label: 'Kain', unit: 'm/min', axis: 'reel', color: '#22A3AE' },
   { key: 'pressure', label: 'Tekanan', unit: 'bar', axis: 'pressure', color: '#5644A6' },
+  { key: 'level', label: 'Level', unit: '%', axis: 'pump', color: '#5AC8FA' },
 ];
 
 /**

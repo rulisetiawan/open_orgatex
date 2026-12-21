@@ -167,3 +167,117 @@ def find_batch_summaries(pairs: Iterable[Tuple[str, str]]) -> Dict[Tuple[str, st
         if s is not None:
             s.rollback()
             s.close()
+
+
+def live_snapshots(machine_nos: Iterable[str]) -> Dict[str, Dict[str, Any]]:
+    """
+    Status live per mesin dari asset_snapshot DA (diperbarui tiap detik), satu query, hanya baca.
+    Hanya langkah yang sedang jalan yang diambil dari daftar program, bukan seluruh JSON.
+    Kunci = nomor mesin Orgatex.
+    """
+    by_asset = {}
+    for m in machine_nos:
+        a = machine_to_asset(m)
+        if a:
+            by_asset[a] = m
+    if not by_asset:
+        return {}
+    s = None
+    try:
+        s = _session()
+        rows = s.execute(text("""
+            SELECT a.asset_id, a.machine_state, a.batch_no, a.progress_percent, a.updated_at,
+                   v->>'program_no' AS program_no, v->>'program_name' AS program_name,
+                   v->>'current_step' AS current_step, v->>'total_steps' AS total_steps,
+                   v->>'main_temp' AS main_temp,
+                   (SELECT e FROM jsonb_array_elements(CASE WHEN jsonb_typeof(v->'program') = 'array' THEN v->'program' ELSE '[]'::jsonb END) e
+                     WHERE e->>'no' = v->>'current_step' LIMIT 1) AS cur
+            FROM asset_snapshot a
+            CROSS JOIN LATERAL (SELECT a.values_json::jsonb AS v) j
+            WHERE a.asset_id = ANY(:ids)
+        """), {"ids": list(by_asset)}).mappings().all()
+        out: Dict[str, Dict[str, Any]] = {}
+        for r in rows:
+            cur = r["cur"] or {}
+            main = next((sl for sl in (cur.get("slots") or []) if sl.get("main")), None) or {}
+
+            def _int(v):
+                try:
+                    return int(float(v))
+                except (TypeError, ValueError):
+                    return None
+
+            def _flt(v):
+                try:
+                    return float(v)
+                except (TypeError, ValueError):
+                    return None
+
+            out[by_asset[r["asset_id"]]] = {
+                "asset_id": r["asset_id"],
+                "machine_state": r["machine_state"],
+                "batch_no": r["batch_no"],
+                "progress_percent": _flt(r["progress_percent"]),
+                "updated_at": r["updated_at"],
+                "program_no": _int(r["program_no"]),
+                "program_name": (r["program_name"] or "").strip() or None,
+                "current_step": _int(r["current_step"]),
+                "total_steps": _int(r["total_steps"]),
+                "main_temp": _flt(r["main_temp"]),
+                "step_name": cur.get("step") or main.get("func"),
+                "func_id": _int(main.get("func_id")),
+                "step_sv": _flt(cur.get("sv")),
+                "step_min": _flt(cur.get("min")),
+            }
+        return out
+    except Exception as e:
+        logger.info(f"Snapshot live DA tidak tersedia: {e}")
+        return {}
+    finally:
+        if s is not None:
+            s.rollback()
+            s.close()
+
+
+def active_alarms(machine_nos: Iterable[str], max_age_hours: int = 48) -> Optional[Dict[str, List[Dict[str, Any]]]]:
+    """
+    Alarm yang masih ACTIVE (belum clear) per mesin dari alarm_event DA, hanya baca.
+    Mengembalikan None bila sumber DA tidak bisa dibaca (bukan "tidak ada alarm").
+    """
+    by_asset = {}
+    for m in machine_nos:
+        a = machine_to_asset(m)
+        if a:
+            by_asset[a] = m
+    if not by_asset:
+        return {}
+    s = None
+    try:
+        s = _session()
+        rows = s.execute(text("""
+            SELECT alarm_event_id, asset_id, batch_no, alarm_code, title, detail, severity, occurred_at
+            FROM alarm_event
+            WHERE asset_id = ANY(:ids) AND event_state = 'ACTIVE' AND cleared_at IS NULL
+              AND occurred_at > now() - make_interval(hours => :h)
+            ORDER BY occurred_at DESC
+            LIMIT 500
+        """), {"ids": list(by_asset), "h": int(max_age_hours)}).mappings().all()
+        out: Dict[str, List[Dict[str, Any]]] = {}
+        for r in rows:
+            out.setdefault(by_asset[r["asset_id"]], []).append({
+                "id": str(r["alarm_event_id"]),
+                "batch_no": r["batch_no"],
+                "alarm_code": r["alarm_code"],
+                "title": r["title"],
+                "detail": r["detail"],
+                "severity": r["severity"],
+                "occurred_at": r["occurred_at"],
+            })
+        return out
+    except Exception as e:
+        logger.info(f"Alarm aktif DA tidak tersedia: {e}")
+        return None
+    finally:
+        if s is not None:
+            s.rollback()
+            s.close()

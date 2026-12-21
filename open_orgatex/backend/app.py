@@ -4,7 +4,7 @@ from contextlib import asynccontextmanager
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 from .database import init_db, close_db, get_db_context
-from .routes import auth, machines, machine_groups, programs, recipes, planning, logs, third_party_api, orgatex_exact_api, ftp, setpoints, iw_telemetry, formulas, da_bridge, process_planning, vnc
+from .routes import auth, machines, machine_groups, programs, recipes, planning, logs, third_party_api, orgatex_exact_api, ftp, setpoints, iw_telemetry, formulas, da_bridge, process_planning, vnc, batch_history_da
 from .services.event_broker import broker
 from .services.intervention_service import InterventionService
 from .services.db_sync_service import DBSyncService
@@ -71,9 +71,28 @@ async def lifespan(app: FastAPI):
         da_bridge_task = asyncio.create_task(periodic_da_bridge())
         print(f"[DA-BRIDGE] Aktif -> {bridge_cfg.base_url} setiap {bridge_cfg.interval_sec:.0f} detik")
 
+    # Pencatat riwayat gagal FTP: membaca machine_ftp_status tiap 60 detik (hanya baca) dan
+    # mencatat perubahan gagal/pulih ke file lokal backend/data/logs/ftp_failures.jsonl.
+    ftp_log_task = None
+    if os.getenv("FTP_FAILURE_LOG_ENABLED", "true").lower() in ("true", "1", "yes"):
+        from .services import ftp_failure_log
+
+        async def periodic_ftp_failure_log():
+            await asyncio.sleep(5)
+            while True:
+                try:
+                    await asyncio.to_thread(ftp_failure_log.record_once)
+                except Exception as e:
+                    print(f"Warning in FTP failure log: {e}")
+                await asyncio.sleep(60)
+
+        ftp_log_task = asyncio.create_task(periodic_ftp_failure_log())
+
     yield
 
     # Shutdown
+    if ftp_log_task:
+        ftp_log_task.cancel()
     if da_bridge_task:
         da_bridge_task.cancel()
     if ingest_task:
@@ -121,6 +140,7 @@ app.include_router(da_bridge.router)
 app.include_router(iw_telemetry.router)
 app.include_router(formulas.router)
 app.include_router(vnc.router)
+app.include_router(batch_history_da.router)
 
 @app.get("/api/database/sync-status")
 def get_db_sync_status():

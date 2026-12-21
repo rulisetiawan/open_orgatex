@@ -1657,6 +1657,25 @@ def _load_machines_for_ftp_status(db: Session, include_inactive: bool = False) -
     return machines_list
 
 
+@router.get("/failure-log")
+def get_ftp_failure_log(
+    days: int = Query(7, ge=0, le=90, description="Episode yang menyentuh N hari terakhir; 0 = semua"),
+    machine_no: Optional[str] = Query(None),
+    db: Session = Depends(get_db),
+):
+    """
+    Riwayat gagal baca FTP per mesin. `current` dibaca langsung dari machine_ftp_status;
+    `episodes` dari pencatat lokal aplikasi ini (file, bukan database).
+    """
+    from ..services import ftp_failure_log as fl
+    return {
+        "recording_since": fl.recording_since(),
+        "recording_enabled": os.getenv("FTP_FAILURE_LOG_ENABLED", "true").lower() in ("true", "1", "yes"),
+        "current": fl.current_failures(db),
+        "episodes": fl.episodes(days=days, machine_no=machine_no),
+    }
+
+
 @router.get("/worker-status")
 def get_batch_worker_ftp_status(
     include_inactive: bool = Query(False, description="Sertakan mesin dengan status non-aktif"),

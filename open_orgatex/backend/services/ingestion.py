@@ -1372,6 +1372,8 @@ class LogIngestionService:
                 if ts > step_times[s_no]["end"]:
                     step_times[s_no]["end"] = ts
 
+        # Nama langkah hanya bisa dipercaya bila program memang ada di database
+        recipe_found = bool(recipe_steps)
         if not recipe_steps and step_times:
             for s_no in sorted(step_times.keys()):
                 recipe_steps.append({
@@ -1417,6 +1419,14 @@ class LogIngestionService:
                     "sp": round(sp_vals[-1], 1) if sp_vals else None,
                 }
 
+        cur_step_row = next((st for st in recipe_steps if int(st.get("no") or 0) == curr_step), None) if recipe_found else None
+        current_step_name = None
+        current_func_id = None
+        if cur_step_row:
+            current_func_id = int(cur_step_row.get("func_id") or 0) or None
+            nm = str(cur_step_row.get("name") or "").strip()
+            current_step_name = nm if nm and not nm.lower().startswith("langkah") else None
+
         current_temp = iw_t1
         if current_temp is None and curve:
             current_temp = curve[-1].get("temp_pv")
@@ -1447,6 +1457,9 @@ class LogIngestionService:
             "program_code": program_code,
             "program_name": program_name,
             "current_step": curr_step,
+            "current_step_name": current_step_name,
+            "current_func_id": current_func_id,
+            "recipe_found": recipe_found,
             "function_code": 0,
             "current_temp": current_temp,
             "current_sp": current_sp,

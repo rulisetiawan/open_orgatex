@@ -15,6 +15,7 @@ from ..services.ingestion import LogIngestionService
 from ..services.reader import SetexFolderReader
 from ..services.setex_tcp_client import SetexTcpClient
 from ..services.alarm_catalog_service import explain_alarm, get_alarm_text
+from ..services import da_history_lookup
 
 router = APIRouter(prefix="/api/logs", tags=["Logs & Ingestion"])
 
@@ -39,6 +40,159 @@ def _resolve_alarm_fields(alarm_code: Any, raw_text: Optional[str], raw_severity
         "alarm_source": info.get("source") or "unknown",
         "severity": resolved_severity,
     }
+
+_RECIPE_CACHE: dict = {}
+_RECIPE_TTL_SEC = 300
+
+
+def _step_from_orgatex_program(db: Session, machine_no: str, prog_no: Optional[int], step_no: Optional[int]):
+    """Nama + fungsi langkah dari program di database Orgatex (tanpa FTP), disimpan 5 menit per program."""
+    if not prog_no or not step_no:
+        return None
+    import time as _t
+    key = (machine_no, int(prog_no))
+    hit = _RECIPE_CACHE.get(key)
+    if not hit or _t.monotonic() - hit[0] > _RECIPE_TTL_SEC:
+        try:
+            steps = LogIngestionService.load_recipe_steps_from_db(db, machine_no=machine_no, prog_no=prog_no, auto_download=False)
+        except Exception:
+            steps = []
+        hit = (_t.monotonic(), {int(st.get("no") or 0): st for st in steps})
+        _RECIPE_CACHE[key] = hit
+    st = hit[1].get(int(step_no))
+    if not st:
+        return None
+    name = str(st.get("name") or "").strip()
+    if not name or name.lower().startswith("langkah"):
+        return None
+    return {"name": name, "func_id": int(st.get("func_id") or 0) or None}
+
+
+@router.get("/live-overview")
+def get_live_overview(db: Session = Depends(get_db)):
+    """
+    Ringkasan live semua mesin untuk Process Picture dalam beberapa query, tanpa FTP:
+    batch & langkah dari tabel Orgatex (machine_ftp_status / machines), program dari batch_headers,
+    nama langkah + suhu dari snapshot DA (asset_snapshot, hanya baca) dengan program Orgatex sebagai
+    cadangan, dan alarm aktif (belum clear) milik batch yang sedang jalan.
+    """
+    from ..models.schema_pg import MachineFtpStatus
+    from datetime import timezone as _tz
+
+    machines = db.query(Machine).all()
+    ftp_rows = {}
+    try:
+        ftp_rows = {str(r.machine_no or "").upper(): r for r in db.query(MachineFtpStatus).all()}
+    except Exception:
+        db.rollback()
+
+    base = {}
+    for m in machines:
+        no = str(m.machine_no or "").upper()
+        f = ftp_rows.get(no)
+        fresh = bool(f and f.can_read_ftp)
+        batch = ((f.active_batch or "").strip() if fresh else "") or (m.current_batch or "").strip() or None
+        if batch and batch.upper() == "UNKNOWN":
+            batch = None
+        step = f.current_step if fresh and f.current_step is not None else m.current_step
+        base[no] = {"m": m, "batch": batch, "step": int(step) if step is not None else None}
+
+    batches = {b["batch"] for b in base.values() if b["batch"]}
+    headers = {}
+    if batches:
+        for bh in db.query(BatchHeader).filter(or_(BatchHeader.batch_ref_no.in_(batches), BatchHeader.batch_no.in_(batches))).all():
+            if bh.batch_no:
+                headers.setdefault(bh.batch_no, bh)
+            headers[bh.batch_ref_no] = bh
+
+    now = datetime.now(_tz.utc)
+    _fmt = lambda ts: ts.astimezone().strftime("%Y-%m-%d %H:%M:%S") if ts and ts.tzinfo else (ts.strftime("%Y-%m-%d %H:%M:%S") if ts else None)
+
+    def _alarm(code, raw_title, severity, no, ts, step_no=None, detail=None, ident=None):
+        res = _resolve_alarm_fields(code, raw_title, severity, machine_no=no)
+        return {
+            "id": ident, "alarm_code": code, "timestamp": _fmt(ts), "step_no": step_no,
+            "alarm_title": res["alarm_title"], "alarm_detail": res["alarm_detail"] or (detail or ""),
+            "severity": res["severity"],
+        }
+
+    # Alarm aktif: datalog_alarms Orgatex tidak pernah diberi waktu clear, jadi status ACTIVE diambil
+    # dari alarm_event DA. Bila DA tidak terbaca, cadangannya alarm batch berjalan 30 menit terakhir.
+    alarms_by_machine = {}
+    da_alarms = da_history_lookup.active_alarms(base.keys())
+    alarm_source = "da" if da_alarms is not None else "orgatex_recent"
+    if da_alarms is not None:
+        for no, items in da_alarms.items():
+            seen = set()
+            for a in items:
+                if a["alarm_code"] in seen:
+                    continue  # kode sama tercatat ganda dengan nomor batch berbeda
+                seen.add(a["alarm_code"])
+                alarms_by_machine.setdefault(no, []).append(
+                    _alarm(a["alarm_code"], a["title"], a["severity"], no, a["occurred_at"], detail=a["detail"], ident=a["id"]))
+    elif batches:
+        alarm_rows = (
+            db.query(DatalogAlarm)
+            .filter(DatalogAlarm.machine_no.in_(list(base)), DatalogAlarm.batch_ref_no.in_(batches),
+                    DatalogAlarm.alarm_timestamp >= func.now() - timedelta(minutes=30))
+            .order_by(desc(DatalogAlarm.alarm_timestamp))
+            .limit(500)
+            .all()
+        )
+        for a in alarm_rows:
+            no_a = str(a.machine_no or "").upper()
+            b = base.get(no_a)
+            if b and a.batch_ref_no == b["batch"] and str(a.alarm_code) not in ("0", "20", "256", "5899"):
+                alarms_by_machine.setdefault(no_a, []).append(
+                    _alarm(a.alarm_code, a.alarm_text, a.severity, no_a, a.alarm_timestamp, step_no=a.step_no, ident=a.id))
+
+    snaps = da_history_lookup.live_snapshots(base.keys())
+
+    out = {}
+    for no, b in base.items():
+        m, batch, step = b["m"], b["batch"], b["step"]
+        bh = headers.get(batch) if batch else None
+        snap = snaps.get(no) or {}
+        snap_fresh = bool(snap.get("updated_at") and (now - snap["updated_at"]).total_seconds() < 300)
+        same_batch = bool(snap and batch and str(snap.get("batch_no") or "").strip() == batch)
+
+        prog_no = int(bh.program_no) if bh and bh.program_no else (snap.get("program_no") if same_batch else None)
+        prog_name = (bh.recipe_name.strip() if bh and bh.recipe_name else None) or (snap.get("program_name") if same_batch else None)
+
+        step_name = func_id = step_sv = None
+        step_source = None
+        if same_batch and snap.get("current_step") == step and snap.get("step_name"):
+            step_name, func_id, step_sv, step_source = snap["step_name"], snap.get("func_id"), snap.get("step_sv"), "da"
+        else:
+            hit = _step_from_orgatex_program(db, no, prog_no, step)
+            if hit:
+                step_name, func_id, step_source = hit["name"], hit["func_id"], "orgatex"
+
+        temp = snap.get("main_temp") if snap_fresh and same_batch and snap.get("main_temp") is not None else (
+            float(m.current_temp) if m.current_temp is not None else None)
+
+        alarms = alarms_by_machine.get(no, [])
+        out[m.machine_no] = {
+            "status": m.status,
+            "batch_no": batch,
+            "program_no": prog_no,
+            "program_code": f"M_{int(prog_no):04d}" if prog_no else None,
+            "program_name": prog_name,
+            "customer": (bh.customer if bh and bh.customer and bh.customer.strip() not in ("", "-") else None),
+            "current_step": step,
+            "total_steps": snap.get("total_steps") if same_batch else None,
+            "progress_percent": snap.get("progress_percent") if same_batch else None,
+            "current_step_name": step_name,
+            "current_func_id": func_id,
+            "current_step_sv": step_sv,
+            "step_source": step_source,
+            "current_temp": round(temp, 1) if temp is not None else None,
+            "is_alarm_active": len(alarms) > 0,
+            "alarm_count": len(alarms),
+            "active_alarms": alarms[:20],
+        }
+    return {"generated_at": now.isoformat(), "da_snapshot": bool(snaps), "alarm_source": alarm_source, "machines": out}
+
 
 @router.get("/live/{machine_no}")
 def get_live_machine_telemetry(
