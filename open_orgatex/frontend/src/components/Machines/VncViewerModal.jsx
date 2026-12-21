@@ -2,14 +2,13 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { VncScreen } from 'react-vnc';
 import {
   AlertCircle,
-  Eye,
-  Keyboard,
+  Camera,
   Loader2,
   Maximize2,
   Minimize2,
   Monitor,
-  MousePointerClick,
   RefreshCw,
+  SlidersHorizontal,
   X,
 } from 'lucide-react';
 
@@ -23,25 +22,29 @@ function buildVncWsUrl(host, port) {
 }
 
 const STATUS_META = {
-  checking: { label: 'Memeriksa port...', cls: 'bg-warning/15 text-warning border-warning/30' },
-  connecting: { label: 'Menghubungkan...', cls: 'bg-primary/15 text-primary border-primary/30' },
-  connected: { label: 'Terhubung', cls: 'bg-success/15 text-success border-success/30' },
-  auth_required: { label: 'Butuh Password', cls: 'bg-warning/15 text-warning border-warning/30' },
-  disconnected: { label: 'Terputus', cls: 'bg-gray-200 dark:bg-meta-4 text-body dark:text-bodydark border-stroke dark:border-strokedark' },
-  error: { label: 'Gagal', cls: 'bg-danger/15 text-danger border-danger/30' },
+  checking: { label: 'Memeriksa', dot: 'bg-amber-400 animate-pulse', cls: 'bg-amber-500/15 text-amber-300 border-amber-400/25' },
+  connecting: { label: 'Menghubungkan', dot: 'bg-sky-400 animate-pulse', cls: 'bg-sky-500/15 text-sky-300 border-sky-400/25' },
+  connected: { label: 'Terhubung', dot: 'bg-emerald-400 shadow-[0_0_8px_rgba(52,211,153,0.8)]', cls: 'bg-emerald-500/15 text-emerald-300 border-emerald-400/25' },
+  auth_required: { label: 'Butuh Password', dot: 'bg-amber-400', cls: 'bg-amber-500/15 text-amber-300 border-amber-400/25' },
+  disconnected: { label: 'Terputus', dot: 'bg-slate-400', cls: 'bg-slate-500/15 text-slate-300 border-slate-400/25' },
+  error: { label: 'Gagal', dot: 'bg-rose-400', cls: 'bg-rose-500/15 text-rose-300 border-rose-400/25' },
+};
+
+const QUALITY_PRESETS = {
+  high: { label: 'Tajam', qualityLevel: 9, compressionLevel: 1 },
+  balanced: { label: 'Seimbang', qualityLevel: 7, compressionLevel: 2 },
+  fast: { label: 'Cepat', qualityLevel: 4, compressionLevel: 6 },
 };
 
 /**
  * Embedded VNC Viewer modal built on react-vnc (@novnc/novnc).
  * Connects via FastAPI WebSocket-to-TCP bridge at /api/vnc/ws.
  */
-const VncViewerModal = ({ target, onClose }) => {
+const VncViewerModal = ({ target, onClose, viewOnly = false }) => {
   const vncRef = useRef(null);
   const modalRef = useRef(null);
+  const hostRef = useRef(null);
   const checkAbortRef = useRef(null);
-
-  // Placeholder for future role-based access control: currently all users see & can use both modes.
-  const canControl = true;
 
   const [portInput, setPortInput] = useState(String(target.port || 5900));
   const [activePort, setActivePort] = useState(Number(target.port) || 5900);
@@ -53,14 +56,21 @@ const VncViewerModal = ({ target, onClose }) => {
   const [desktopName, setDesktopName] = useState('');
   const [canMountVnc, setCanMountVnc] = useState(false);
 
-  const [viewOnly, setViewOnly] = useState(false);
-  const [scaleViewport, setScaleViewport] = useState(true);
+  const [qualityPreset, setQualityPreset] = useState('high');
+  const [showSettings, setShowSettings] = useState(false);
   const [isFullscreen, setIsFullscreen] = useState(false);
+  const [flashMsg, setFlashMsg] = useState('');
 
   const [password, setPassword] = useState('');
   const [showAuthModal, setShowAuthModal] = useState(false);
 
   const wsUrl = useMemo(() => buildVncWsUrl(target.host, activePort), [target.host, activePort]);
+  const preset = QUALITY_PRESETS[qualityPreset] || QUALITY_PRESETS.high;
+
+  const showToast = useCallback((msg) => {
+    setFlashMsg(msg);
+    setTimeout(() => setFlashMsg(''), 1800);
+  }, []);
 
   const probeAndConnect = useCallback(
     async (portToUse) => {
@@ -126,22 +136,44 @@ const VncViewerModal = ({ target, onClose }) => {
     return () => document.removeEventListener('fullscreenchange', handleFsChange);
   }, []);
 
+  // Live-sync toggles to existing RFB instance (react-vnc only reads props on mount)
+  useEffect(() => {
+    const rfb = vncRef.current?.rfb;
+    if (rfb) {
+      rfb.viewOnly = viewOnly;
+      rfb.focusOnClick = !viewOnly;
+    }
+  }, [viewOnly, status]);
+
+  useEffect(() => {
+    const rfb = vncRef.current?.rfb;
+    if (rfb) {
+      rfb.qualityLevel = preset.qualityLevel;
+      rfb.compressionLevel = preset.compressionLevel;
+    }
+  }, [preset.qualityLevel, preset.compressionLevel, status]);
+
   useEffect(() => {
     const onKey = (e) => {
       if (e.key !== 'Escape') return;
+      if (showSettings) {
+        setShowSettings(false);
+        return;
+      }
       // Avoid closing modal when operator sends Escape key into an active interactive HMI session
       if (status === 'connected' && !viewOnly) return;
       onClose();
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [onClose, status, viewOnly]);
+  }, [onClose, status, viewOnly, showSettings]);
 
   const handleReconnect = () => {
     const parsed = parseInt(portInput, 10);
     const nextPort = Number.isFinite(parsed) && parsed >= 1 && parsed <= 65535 ? parsed : 5900;
     setPortInput(String(nextPort));
     setActivePort(nextPort);
+    setShowSettings(false);
     probeAndConnect(nextPort);
   };
 
@@ -157,6 +189,21 @@ const VncViewerModal = ({ target, onClose }) => {
     }
   };
 
+  const handleScreenshot = () => {
+    const canvas = hostRef.current?.querySelector('canvas');
+    if (!canvas) return;
+    try {
+      const link = document.createElement('a');
+      const stamp = new Date().toISOString().replace(/[:.]/g, '-').slice(0, 19);
+      link.download = `VNC_${target.machineNo}_${stamp}.png`;
+      link.href = canvas.toDataURL('image/png');
+      link.click();
+      showToast('Tangkapan layar disimpan');
+    } catch {
+      showToast('Gagal menyimpan tangkapan layar');
+    }
+  };
+
   const handleAuthSubmit = (e) => {
     e.preventDefault();
     vncRef.current?.sendCredentials({ password });
@@ -168,45 +215,99 @@ const VncViewerModal = ({ target, onClose }) => {
 
   return (
     <div
-      className="fixed inset-0 z-[100000] flex items-center justify-center bg-black/75 backdrop-blur-sm p-2 sm:p-4"
+      className="fixed inset-0 z-[100000] flex items-center justify-center bg-slate-950/75 backdrop-blur-md p-2 sm:p-4 vnc-fade-in"
       onClick={(e) => {
         if (e.target === e.currentTarget) onClose();
       }}
     >
+      <style>{`
+        @keyframes vncFadeIn {
+          from { opacity: 0; }
+          to { opacity: 1; }
+        }
+        @keyframes vncModalIn {
+          from { opacity: 0; transform: scale(0.97) translateY(8px); }
+          to { opacity: 1; transform: scale(1) translateY(0); }
+        }
+        .vnc-fade-in { animation: vncFadeIn 180ms ease-out; }
+        .vnc-modal-in { animation: vncModalIn 220ms cubic-bezier(0.16, 1, 0.3, 1); }
+
+        /* Center and frame the noVNC canvas cleanly inside the modal */
+        [data-vnc-host] > div {
+          width: 100% !important;
+          height: 100% !important;
+          display: flex !important;
+          align-items: center !important;
+          justify-content: center !important;
+        }
+        [data-vnc-host] > div > div {
+          display: flex !important;
+          align-items: center !important;
+          justify-content: center !important;
+          background: transparent !important;
+        }
+        [data-vnc-host] canvas {
+          border-radius: 6px;
+          box-shadow: 0 20px 50px -12px rgba(0, 0, 0, 0.75), 0 0 0 1px rgba(255, 255, 255, 0.12);
+          image-rendering: auto;
+          transition: opacity 250ms ease, box-shadow 250ms ease;
+        }
+        /* Keep local browser cursor visible on embedded Windows CE HMIs that send no cursor shape */
+        [data-vnc-host="interactive"] canvas {
+          cursor: default !important;
+        }
+        [data-vnc-host="viewonly"] canvas {
+          cursor: not-allowed !important;
+        }
+        .vnc-backdrop-grid {
+          background-color: #090e1a;
+          background-image:
+            radial-gradient(circle at 50% 45%, rgba(56, 189, 248, 0.06), transparent 60%),
+            linear-gradient(rgba(148, 163, 184, 0.04) 1px, transparent 1px),
+            linear-gradient(90deg, rgba(148, 163, 184, 0.04) 1px, transparent 1px);
+          background-size: 100% 100%, 28px 28px, 28px 28px;
+        }
+      `}</style>
+
       <div
         ref={modalRef}
-        className={`flex flex-col bg-boxdark text-white border border-strokedark shadow-2xl overflow-hidden ${
+        className={`vnc-modal-in flex flex-col bg-[#0d1424] text-white border border-white/10 ring-1 ring-black/40 shadow-[0_30px_80px_-15px_rgba(0,0,0,0.85)] overflow-hidden transition-all ${
           isFullscreen
-            ? 'h-screen w-screen rounded-none'
-            : 'h-[88vh] w-full max-w-[1400px] rounded-xl'
+            ? 'h-screen w-screen rounded-none border-0'
+            : 'h-[90vh] w-full max-w-[1440px] rounded-2xl'
         }`}
         role="dialog"
         aria-modal="true"
         aria-label={`VNC Viewer ${target.machineNo}`}
       >
         {/* Top Toolbar */}
-        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-strokedark bg-[#111827] px-3 py-2.5 sm:px-4">
+        <div className="relative z-10 flex flex-wrap items-center justify-between gap-2 border-b border-white/10 bg-[#0f172a]/95 px-3.5 py-2.5 sm:px-5 backdrop-blur">
           {/* Machine Identity & Status */}
-          <div className="flex min-w-0 items-center gap-2.5">
-            <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-primary/20 text-primary">
-              <Monitor className="h-4 w-4" />
+          <div className="flex min-w-0 items-center gap-3">
+            <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-gradient-to-br from-primary/30 to-sky-500/20 text-sky-300 ring-1 ring-white/10">
+              <Monitor className="h-4.5 w-4.5" />
             </div>
             <div className="min-w-0">
               <div className="flex flex-wrap items-center gap-2">
-                <h2 className="truncate text-sm font-semibold text-white">
-                  VNC Viewer · {target.machineNo}
+                <h2 className="truncate text-sm font-semibold tracking-tight text-white">
+                  {target.machineNo}
                 </h2>
-                <span className={`inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-[11px] font-medium ${meta.cls}`}>
-                  {(status === 'checking' || status === 'connecting') && (
-                    <Loader2 className="h-3 w-3 animate-spin" />
-                  )}
+                <span className={`inline-flex items-center gap-1.5 rounded-full border px-2.5 py-0.5 text-[11px] font-medium ${meta.cls}`}>
+                  <span className={`h-1.5 w-1.5 rounded-full ${meta.dot}`} />
                   {meta.label}
                 </span>
                 {latencyMs !== null && (
-                  <span className="text-[11px] font-mono text-gray-400">{latencyMs} ms</span>
+                  <span className="rounded-md bg-white/5 px-1.5 py-0.5 text-[10px] font-mono text-slate-300 ring-1 ring-white/10">
+                    {latencyMs} ms
+                  </span>
+                )}
+                {flashMsg && (
+                  <span className="rounded-md bg-emerald-500/20 px-2 py-0.5 text-[10px] font-medium text-emerald-300">
+                    {flashMsg}
+                  </span>
                 )}
               </div>
-              <p className="truncate text-[11px] font-mono text-gray-400">
+              <p className="mt-0.5 truncate text-[11px] font-mono text-slate-400">
                 {target.host}:{activePort}
                 {target.displayName ? ` · ${target.displayName}` : ''}
                 {desktopName ? ` · ${desktopName}` : ''}
@@ -216,93 +317,105 @@ const VncViewerModal = ({ target, onClose }) => {
 
           {/* Controls */}
           <div className="flex flex-wrap items-center gap-1.5">
-            {/* Mode Toggle: Interactive vs View-Only */}
-            {canControl && (
-              <div className="inline-flex rounded-lg border border-strokedark bg-black/30 p-0.5 text-[11px]">
-                <button
-                  type="button"
-                  onClick={() => setViewOnly(false)}
-                  className={`inline-flex items-center gap-1 rounded-md px-2 py-1 font-medium transition-colors cursor-pointer ${
-                    !viewOnly ? 'bg-primary text-white' : 'text-gray-300 hover:text-white'
-                  }`}
-                  title="Mode Interaktif (bisa klik & ketik di HMI)"
-                >
-                  <MousePointerClick className="h-3.5 w-3.5" />
-                  <span className="hidden sm:inline">Interaktif</span>
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setViewOnly(true)}
-                  className={`inline-flex items-center gap-1 rounded-md px-2 py-1 font-medium transition-colors cursor-pointer ${
-                    viewOnly ? 'bg-warning text-black' : 'text-gray-300 hover:text-white'
-                  }`}
-                  title="Mode View-Only (hanya pantau layar)"
-                >
-                  <Eye className="h-3.5 w-3.5" />
-                  <span className="hidden sm:inline">View-Only</span>
-                </button>
-              </div>
-            )}
-
-            {/* Fit Screen */}
+            {/* Screenshot */}
             <button
               type="button"
-              onClick={() => setScaleViewport((v) => !v)}
-              className={`inline-flex items-center gap-1 rounded-lg border px-2.5 py-1.5 text-[11px] font-medium transition-colors cursor-pointer ${
-                scaleViewport
-                  ? 'border-primary/50 bg-primary/20 text-white'
-                  : 'border-strokedark bg-black/30 text-gray-300 hover:text-white'
-              }`}
-              title="Sesuaikan ukuran layar ke jendela modal"
+              disabled={status !== 'connected'}
+              onClick={handleScreenshot}
+              className="rounded-xl border border-white/10 bg-black/30 p-1.5 text-slate-200 transition-all duration-150 hover:bg-white/10 disabled:opacity-35 disabled:cursor-not-allowed cursor-pointer"
+              title="Simpan tangkapan layar (PNG)"
+              aria-label="Simpan tangkapan layar"
             >
-              Fit
+              <Camera className="h-4 w-4" />
             </button>
 
-            {/* Ctrl+Alt+Del (only active in interactive mode) */}
-            {canControl && (
+            {/* Connection & Quality Popover */}
+            <div className="relative">
               <button
                 type="button"
-                disabled={viewOnly || status !== 'connected'}
-                onClick={() => vncRef.current?.sendCtrlAltDel()}
-                className="inline-flex items-center gap-1 rounded-lg border border-strokedark bg-black/30 px-2.5 py-1.5 text-[11px] font-medium text-gray-200 transition-colors hover:bg-white/10 disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer"
-                title="Kirim Ctrl+Alt+Del ke mesin"
+                onClick={() => setShowSettings((v) => !v)}
+                className={`rounded-xl border p-1.5 transition-all duration-150 cursor-pointer ${
+                  showSettings
+                    ? 'border-sky-400/40 bg-sky-500/20 text-sky-200'
+                    : 'border-white/10 bg-black/30 text-slate-200 hover:bg-white/10'
+                }`}
+                title="Pengaturan kualitas & port VNC"
+                aria-label="Pengaturan VNC"
               >
-                <Keyboard className="h-3.5 w-3.5" />
-                <span className="hidden md:inline">Ctrl+Alt+Del</span>
+                <SlidersHorizontal className="h-4 w-4" />
               </button>
-            )}
 
-            {/* Port input & Reconnect */}
-            <div className="inline-flex items-center overflow-hidden rounded-lg border border-strokedark bg-black/30">
-              <span className="px-1.5 text-[10px] text-gray-400">Port</span>
-              <input
-                type="number"
-                min={1}
-                max={65535}
-                value={portInput}
-                onChange={(e) => setPortInput(e.target.value)}
-                onKeyDown={(e) => {
-                  if (e.key === 'Enter') handleReconnect();
-                }}
-                className="w-16 bg-transparent py-1 pr-1.5 text-[11px] font-mono text-white outline-none"
-                aria-label="Port VNC"
-              />
-              <button
-                type="button"
-                onClick={handleReconnect}
-                className="border-l border-strokedark px-2 py-1.5 text-gray-200 hover:bg-white/10 cursor-pointer"
-                title="Sambung ulang"
-                aria-label="Sambung ulang VNC"
-              >
-                <RefreshCw className={`h-3.5 w-3.5 ${status === 'checking' || status === 'connecting' ? 'animate-spin' : ''}`} />
-              </button>
+              {showSettings && (
+                <div className="absolute right-0 mt-2 w-60 rounded-xl border border-white/15 bg-[#111827] p-3.5 shadow-2xl z-30">
+                  <div className="space-y-3">
+                    <div>
+                      <p className="text-[11px] font-medium text-slate-300 mb-1.5">
+                        Kualitas Gambar
+                      </p>
+                      <div className="grid grid-cols-3 gap-1 rounded-lg bg-black/40 p-0.5">
+                        {Object.entries(QUALITY_PRESETS).map(([key, item]) => (
+                          <button
+                            key={key}
+                            type="button"
+                            onClick={() => setQualityPreset(key)}
+                            className={`rounded-md py-1 text-[11px] font-medium transition-all cursor-pointer ${
+                              qualityPreset === key
+                                ? 'bg-primary text-white'
+                                : 'text-slate-400 hover:text-white'
+                            }`}
+                          >
+                            {item.label}
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+
+                    <div>
+                      <label className="block text-[11px] font-medium text-slate-300 mb-1">
+                        Port VNC
+                      </label>
+                      <div className="flex gap-1.5">
+                        <input
+                          type="number"
+                          min={1}
+                          max={65535}
+                          value={portInput}
+                          onChange={(e) => setPortInput(e.target.value)}
+                          onKeyDown={(e) => {
+                            if (e.key === 'Enter') handleReconnect();
+                          }}
+                          className="w-full rounded-lg border border-white/15 bg-black/40 px-2.5 py-1.5 text-xs font-mono text-white outline-none focus:border-primary"
+                        />
+                        <button
+                          type="button"
+                          onClick={handleReconnect}
+                          className="shrink-0 rounded-lg bg-primary px-3 py-1.5 text-[11px] font-medium text-white hover:bg-primary/90 cursor-pointer"
+                        >
+                          Terapkan
+                        </button>
+                      </div>
+                    </div>
+                  </div>
+                </div>
+              )}
             </div>
+
+            {/* Reconnect */}
+            <button
+              type="button"
+              onClick={handleReconnect}
+              className="rounded-xl border border-white/10 bg-black/30 p-1.5 text-slate-200 transition-all duration-150 hover:bg-white/10 cursor-pointer"
+              title="Sambung ulang"
+              aria-label="Sambung ulang VNC"
+            >
+              <RefreshCw className={`h-4 w-4 ${status === 'checking' || status === 'connecting' ? 'animate-spin' : ''}`} />
+            </button>
 
             {/* Fullscreen */}
             <button
               type="button"
               onClick={handleToggleFullscreen}
-              className="rounded-lg border border-strokedark bg-black/30 p-1.5 text-gray-200 transition-colors hover:bg-white/10 cursor-pointer"
+              className="rounded-xl border border-white/10 bg-black/30 p-1.5 text-slate-200 transition-all duration-150 hover:bg-white/10 cursor-pointer"
               title={isFullscreen ? 'Keluar layar penuh' : 'Layar penuh'}
               aria-label={isFullscreen ? 'Keluar layar penuh' : 'Layar penuh'}
             >
@@ -313,7 +426,7 @@ const VncViewerModal = ({ target, onClose }) => {
             <button
               type="button"
               onClick={onClose}
-              className="rounded-lg border border-strokedark bg-black/30 p-1.5 text-gray-200 transition-colors hover:bg-danger/80 hover:border-danger hover:text-white cursor-pointer"
+              className="rounded-xl border border-white/10 bg-black/30 p-1.5 text-slate-200 transition-all duration-150 hover:bg-rose-500 hover:border-rose-500 hover:text-white cursor-pointer"
               title="Tutup VNC Viewer"
               aria-label="Tutup VNC Viewer"
             >
@@ -323,18 +436,32 @@ const VncViewerModal = ({ target, onClose }) => {
         </div>
 
         {/* Viewer Surface */}
-        <div className="relative flex-1 bg-[#0b1220] overflow-hidden">
+        <div
+          ref={hostRef}
+          className="relative flex-1 vnc-backdrop-grid overflow-hidden p-3 sm:p-5 flex items-center justify-center"
+          data-vnc-host={viewOnly ? 'viewonly' : 'interactive'}
+          onClick={() => {
+            if (showSettings) setShowSettings(false);
+          }}
+        >
           {canMountVnc && (
             <VncScreen
               key={sessionKey}
               ref={vncRef}
               url={wsUrl}
               viewOnly={viewOnly}
-              scaleViewport={scaleViewport}
+              scaleViewport
+              showDotCursor
+              qualityLevel={preset.qualityLevel}
+              compressionLevel={preset.compressionLevel}
               focusOnClick={!viewOnly}
               autoConnect
-              background="#0b1220"
-              style={{ width: '100%', height: '100%' }}
+              background="transparent"
+              className="w-full h-full flex items-center justify-center"
+              style={{
+                opacity: status === 'connected' ? 1 : 0,
+                transition: 'opacity 250ms ease',
+              }}
               onConnect={() => {
                 setStatus('connected');
                 setError('');
@@ -363,33 +490,41 @@ const VncViewerModal = ({ target, onClose }) => {
             />
           )}
 
-          {/* Checking / Error Overlay */}
+          {/* Subtle Connecting Overlay */}
+          {status === 'connecting' && (
+            <div className="pointer-events-none absolute inset-0 flex flex-col items-center justify-center gap-3 text-center">
+              <Loader2 className="h-8 w-8 animate-spin text-sky-400" />
+              <p className="text-sm font-medium text-white">Membuka layar HMI...</p>
+            </div>
+          )}
+
+          {/* Checking / Error / Disconnected Overlay */}
           {(status === 'checking' || status === 'error' || status === 'disconnected') && (
-            <div className="absolute inset-0 flex items-center justify-center bg-[#0b1220]/90 p-6">
+            <div className="absolute inset-0 flex items-center justify-center bg-[#090e1a]/90 backdrop-blur-sm p-6">
               {status === 'checking' ? (
                 <div className="flex flex-col items-center gap-3 text-center">
-                  <Loader2 className="h-8 w-8 animate-spin text-primary" />
+                  <Loader2 className="h-8 w-8 animate-spin text-sky-400" />
                   <p className="text-sm font-medium text-white">
                     Memeriksa koneksi ke {target.host}:{activePort}...
                   </p>
-                  <p className="text-xs text-gray-400">
+                  <p className="text-xs text-slate-400">
                     Mengecek akses TCP dari server Docker ke HMI mesin.
                   </p>
                 </div>
               ) : (
-                <div className="max-w-md rounded-xl border border-strokedark bg-[#111827] p-5 text-center shadow-xl">
-                  <AlertCircle className={`mx-auto mb-3 h-9 w-9 ${status === 'error' ? 'text-danger' : 'text-gray-400'}`} />
+                <div className="max-w-md rounded-2xl border border-white/10 bg-[#111827] p-6 text-center shadow-2xl">
+                  <AlertCircle className={`mx-auto mb-3 h-10 w-10 ${status === 'error' ? 'text-rose-400' : 'text-slate-400'}`} />
                   <h3 className="text-sm font-semibold text-white">
                     {status === 'error' ? 'Tidak Dapat Membuka VNC Viewer' : 'Sesi VNC Terputus'}
                   </h3>
-                  <p className="mt-2 text-xs leading-relaxed text-gray-300">
+                  <p className="mt-2 text-xs leading-relaxed text-slate-300">
                     {error || `Koneksi ke ${target.host}:${activePort} telah ditutup.`}
                   </p>
-                  <div className="mt-4 flex items-center justify-center gap-2">
+                  <div className="mt-5 flex items-center justify-center gap-2">
                     <button
                       type="button"
                       onClick={handleReconnect}
-                      className="inline-flex items-center gap-1.5 rounded-lg bg-primary px-4 py-2 text-xs font-medium text-white hover:bg-primary/90 cursor-pointer"
+                      className="inline-flex items-center gap-1.5 rounded-xl bg-primary px-4 py-2 text-xs font-medium text-white hover:bg-primary/90 cursor-pointer"
                     >
                       <RefreshCw className="h-3.5 w-3.5" />
                       Coba Lagi
@@ -397,7 +532,7 @@ const VncViewerModal = ({ target, onClose }) => {
                     <button
                       type="button"
                       onClick={onClose}
-                      className="rounded-lg border border-strokedark px-4 py-2 text-xs font-medium text-gray-300 hover:bg-white/10 cursor-pointer"
+                      className="rounded-xl border border-white/15 px-4 py-2 text-xs font-medium text-slate-300 hover:bg-white/10 cursor-pointer"
                     >
                       Tutup
                     </button>
@@ -407,15 +542,15 @@ const VncViewerModal = ({ target, onClose }) => {
             </div>
           )}
 
-          {/* Optional Password Prompt (only shown if a machine requests VNC auth) */}
+          {/* Optional Password Prompt */}
           {showAuthModal && (
-            <div className="absolute inset-0 flex items-center justify-center bg-black/75 p-4">
+            <div className="absolute inset-0 flex items-center justify-center bg-black/75 backdrop-blur-sm p-4">
               <form
                 onSubmit={handleAuthSubmit}
-                className="w-full max-w-sm rounded-xl border border-strokedark bg-[#111827] p-5 shadow-2xl"
+                className="w-full max-w-sm rounded-2xl border border-white/15 bg-[#111827] p-5 shadow-2xl"
               >
                 <h3 className="text-sm font-semibold text-white">Password VNC Diperlukan</h3>
-                <p className="mt-1 text-xs text-gray-400">
+                <p className="mt-1 text-xs text-slate-400">
                   Mesin {target.machineNo} ({target.host}:{activePort}) meminta autentikasi VNC.
                 </p>
                 <input
@@ -424,19 +559,19 @@ const VncViewerModal = ({ target, onClose }) => {
                   value={password}
                   onChange={(e) => setPassword(e.target.value)}
                   placeholder="Masukkan password VNC"
-                  className="mt-3 w-full rounded-lg border border-strokedark bg-black/40 px-3 py-2 text-sm text-white outline-none focus:border-primary"
+                  className="mt-3 w-full rounded-xl border border-white/15 bg-black/40 px-3 py-2 text-sm text-white outline-none focus:border-primary"
                 />
                 <div className="mt-4 flex justify-end gap-2">
                   <button
                     type="button"
                     onClick={onClose}
-                    className="rounded-lg border border-strokedark px-3 py-1.5 text-xs text-gray-300 hover:bg-white/10 cursor-pointer"
+                    className="rounded-xl border border-white/15 px-3 py-1.5 text-xs text-slate-300 hover:bg-white/10 cursor-pointer"
                   >
                     Batal
                   </button>
                   <button
                     type="submit"
-                    className="rounded-lg bg-primary px-4 py-1.5 text-xs font-medium text-white hover:bg-primary/90 cursor-pointer"
+                    className="rounded-xl bg-primary px-4 py-1.5 text-xs font-medium text-white hover:bg-primary/90 cursor-pointer"
                   >
                     Hubungkan
                   </button>
