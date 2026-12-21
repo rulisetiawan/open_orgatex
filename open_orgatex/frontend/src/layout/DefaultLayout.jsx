@@ -3,6 +3,7 @@ import { useLocation } from 'react-router-dom';
 import Header from './Header';
 import Sidebar from './Sidebar';
 import { useTheme } from '../context/ThemeContext';
+import { VncProvider } from '../context/VncContext';
 
 const DefaultLayout = ({ children }) => {
   const [sidebarOpen, setSidebarOpen] = useState(false);
@@ -14,7 +15,8 @@ const DefaultLayout = ({ children }) => {
   const location = useLocation();
 
   return (
-    <div className="app-backdrop text-body dark:text-bodydark min-h-screen transition-colors duration-200">
+    <VncProvider>
+      <div className="app-backdrop text-body dark:text-bodydark min-h-screen transition-colors duration-200">
       <a
         href="#main-content"
         className="sr-only focus:not-sr-only focus:fixed focus:top-2 focus:left-2 focus:z-[100001] focus:px-4 focus:py-2 focus:rounded-lg focus:bg-primary focus:text-white focus:text-xs focus:font-bold focus:shadow-lg"
@@ -50,7 +52,8 @@ const DefaultLayout = ({ children }) => {
           </main>
         </div>
       </div>
-    </div>
+      </div>
+    </VncProvider>
   );
 };
 

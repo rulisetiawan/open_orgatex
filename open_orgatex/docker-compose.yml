@@ -17,6 +17,10 @@ services:
       - EMQX_PORT=1883
       - EMQX_USER=admin
       - EMQX_PASS=sensorSMM!
+      - VNC_DEFAULT_PORT=5900
+      - VNC_ALLOWED_PORTS=5900-5910
+      - VNC_ALLOW_UNREGISTERED=false
+      - VNC_MAX_SESSIONS=10
     volumes:
       - ./backend:/app/open_orgatex/backend
       - ../WORKSPACE_PROGRAM_MESIN:/app/WORKSPACE_PROGRAM_MESIN:ro

@@ -375,9 +375,7 @@ const BatchView = ({ id, onBack }) => {
 
       {!batch.has_header && (
         <p className="px-1 text-xs text-body dark:text-bodydark">
-          {batch.info_source === 'da'
-            ? `Batch ini tidak tercatat di Orgatex; customer, artikel dan warna diambil dari data DA${batch.da_asset_id ? ` (${batch.da_asset_id})` : ''}.`
-            : 'Data batch (program, customer, artikel) tidak ditemukan; yang tersedia hanya rekaman mesin.'}
+          Data batch (program, customer, artikel) tidak ditemukan di database; yang tersedia hanya rekaman mesin.
         </p>
       )}
 
@@ -449,11 +447,9 @@ const BatchView = ({ id, onBack }) => {
         <div className="flex flex-wrap items-baseline gap-2 px-4 pb-1 pt-3">
           <h3 className="text-sm font-medium text-black dark:text-white">Langkah</h3>
           <span className="text-[11px] text-body dark:text-bodydark">
-            {batch.steps_source === 'da'
-              ? 'Program tidak ada di database Orgatex; nama fungsi, setpoint dan target diambil dari data langkah DA. Klik langkah untuk memperbesar trennya.'
-              : batch.recipe_found
-                ? 'Klik langkah untuk melihat isinya dan memperbesar trennya.'
-                : 'Program tidak ada di database Orgatex maupun DA, jadi langkah hanya diketahui dari nomor di rekaman mesin.'}
+            {batch.recipe_found
+              ? 'Klik langkah untuk melihat isinya dan memperbesar trennya.'
+              : 'Program tidak ada di database, jadi langkah hanya diketahui dari nomor di rekaman mesin.'}
           </span>
         </div>
         <div className="max-h-[560px] overflow-auto">

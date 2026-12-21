@@ -4,7 +4,7 @@ from contextlib import asynccontextmanager
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 from .database import init_db, close_db, get_db_context
-from .routes import auth, machines, machine_groups, programs, recipes, planning, logs, third_party_api, orgatex_exact_api, ftp, setpoints, iw_telemetry, formulas, da_bridge, process_planning
+from .routes import auth, machines, machine_groups, programs, recipes, planning, logs, third_party_api, orgatex_exact_api, ftp, setpoints, iw_telemetry, formulas, da_bridge, process_planning, vnc
 from .services.event_broker import broker
 from .services.intervention_service import InterventionService
 from .services.db_sync_service import DBSyncService
@@ -120,6 +120,7 @@ app.include_router(setpoints.router)
 app.include_router(da_bridge.router)
 app.include_router(iw_telemetry.router)
 app.include_router(formulas.router)
+app.include_router(vnc.router)
 
 @app.get("/api/database/sync-status")
 def get_db_sync_status():

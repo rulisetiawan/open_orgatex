@@ -1,5 +1,6 @@
 import React, { useState, useEffect, useMemo, useCallback } from 'react';
 import IwReaderModal from '../components/Machines/IwReaderModal';
+import MachineIpLink from '../components/Machines/MachineIpLink';
 import { useVisibilityInterval } from '../hooks/useVisibilityInterval';
 import { 
   Server, 
@@ -497,9 +498,13 @@ const Dashboard = () => {
 
                       {/* IP CONTROLLER HMI */}
                       <td className="py-3.5 px-4">
-                        <span className="font-mono text-xs text-body dark:text-bodydark">
-                          {m.ip_address}
-                        </span>
+                        <MachineIpLink
+                          ip={m.ip_address}
+                          machineNo={m.machine_no}
+                          displayName={m.display_name}
+                          controllerType={m.controller_type}
+                          className="text-xs"
+                        />
                       </td>
 
                       {/* AKSI */}
@@ -592,7 +597,13 @@ const Dashboard = () => {
                       </div>
                       <div className="flex justify-between items-center">
                         <span className="text-body dark:text-bodydark font-medium">IP Controller HMI:</span>
-                        <span className="font-mono text-black dark:text-white font-medium">{m.ip_address}</span>
+                        <MachineIpLink
+                          ip={m.ip_address}
+                          machineNo={m.machine_no}
+                          displayName={m.display_name}
+                          controllerType={m.controller_type}
+                          className="text-xs font-medium"
+                        />
                       </div>
                     </div>
 

@@ -17,6 +17,10 @@ services:
       - EMQX_PORT=${EMQX_PORT:-1883}
       - EMQX_USER=${EMQX_USER:-admin}
       - EMQX_PASS=${EMQX_PASS:-sensorSMM!}
+      - VNC_DEFAULT_PORT=${VNC_DEFAULT_PORT:-5900}
+      - VNC_ALLOWED_PORTS=${VNC_ALLOWED_PORTS:-5900-5910}
+      - VNC_ALLOW_UNREGISTERED=${VNC_ALLOW_UNREGISTERED:-false}
+      - VNC_MAX_SESSIONS=${VNC_MAX_SESSIONS:-10}
     volumes:
       # Mount folder data aplikasi (menggunakan path relatif agar kompatibel di Linux & Windows)
       - ./backend:/app/open_orgatex/backend

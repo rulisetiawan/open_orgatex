@@ -20,6 +20,7 @@ import axios from 'axios';
 import { useToast } from '../../context/ToastContext';
 import BatchFormulaPreview from '../../components/Formulas/BatchFormulaPreview';
 import MachineAutocomplete from '../../components/Forms/MachineAutocomplete';
+import MachineIpLink from '../../components/Machines/MachineIpLink';
 import { BatchDetailModal } from '../../components/Planning/BatchDetail';
 import { formatSchedule, plannedStart, reminderOf } from '../../utils/schedule';
 import Segmented, { CONTROL } from '../../components/UI/Segmented';
@@ -1001,8 +1002,14 @@ const KanbanView = ({ tabs = null }) => {
                           <span className="text-[11px] text-body dark:text-bodydark">{items.length} batch</span>
                         </div>
 
-                        <div className="text-left text-[11px] text-gray-400 truncate">
-                          {m.ip_address || '172.16.110.100'}
+                        <div className="text-left text-[11px] truncate">
+                          <MachineIpLink
+                            ip={m.ip_address || '172.16.110.100'}
+                            machineNo={machNo}
+                            displayName={m.display_name}
+                            controllerType={m.controller_type}
+                            className="text-[11px]"
+                          />
                         </div>
                       </div>
 

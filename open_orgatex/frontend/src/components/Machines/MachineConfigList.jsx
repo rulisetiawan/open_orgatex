@@ -1,6 +1,7 @@
 import React from 'react';
 import { AlertCircle, CheckCircle2, LineChart, Trash2 } from 'lucide-react';
 import { OTHER_LANE } from '../../utils/machineLane';
+import MachineIpLink from './MachineIpLink';
 
 export const STATUS_LABEL = {
   RUNNING: 'Jalan',
@@ -123,7 +124,15 @@ export function MachineTable({ lanes, onEdit, onChart, onDelete, onToggleScan })
                   <MachineName machine={m} className="text-[13px]" />
                 </td>
                 <td className="px-3 py-2.5"><Status status={m.status} /></td>
-                <td className="px-3 py-2.5 font-mono text-black dark:text-white">{m.ip_address}</td>
+                <td className="px-3 py-2.5">
+                  <MachineIpLink
+                    ip={m.ip_address}
+                    machineNo={m.machine_no}
+                    displayName={m.display_name}
+                    controllerType={m.controller_type}
+                    className="text-xs"
+                  />
+                </td>
                 <td className="whitespace-nowrap px-3 py-2.5 text-body dark:text-bodydark">{m.group_name || '-'}</td>
                 <td className="whitespace-nowrap px-3 py-2.5 text-body dark:text-bodydark" title={m.share_folder_path}>{m.controller_type || '-'}</td>
                 <td className="whitespace-nowrap px-3 py-2.5 text-body dark:text-bodydark">{m.capacity_kg} kg · 1:{m.default_liquor_ratio}</td>
@@ -161,7 +170,7 @@ export function MachineCards({ lanes, onEdit, onChart, onDelete, onToggleScan })
                 <p className="mt-0.5 truncate text-body dark:text-bodydark" title={m.controller_type}>{m.controller_type || '-'}</p>
                 <dl className="mt-3 space-y-1.5 text-body dark:text-bodydark">
                   {[
-                    ['IP', <span key="ip" className="font-mono text-black dark:text-white">{m.ip_address}</span>],
+                    ['IP', <MachineIpLink key="ip" ip={m.ip_address} machineNo={m.machine_no} displayName={m.display_name} controllerType={m.controller_type} className="text-xs" />],
                     ['Grup', m.group_name || '-'],
                     ['Kapasitas', `${m.capacity_kg} kg · 1:${m.default_liquor_ratio}`],
                     ['Konfigurasi', <HmiConfig key="cfg" ready={m.has_custom_hmi_config} />],

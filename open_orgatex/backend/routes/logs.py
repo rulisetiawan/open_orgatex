@@ -15,7 +15,6 @@ from ..services.ingestion import LogIngestionService
 from ..services.reader import SetexFolderReader
 from ..services.setex_tcp_client import SetexTcpClient
 from ..services.alarm_catalog_service import explain_alarm, get_alarm_text
-from ..services import da_history_lookup
 
 router = APIRouter(prefix="/api/logs", tags=["Logs & Ingestion"])
 
@@ -176,36 +175,40 @@ def get_batch_history(
     refs = list({r.ref for r in rows if r.ref})
     alarm_counts = {}
     if refs:
-        alarm_counts = dict(
-            db.query(DatalogAlarm.batch_ref_no, func.count(DatalogAlarm.id))
-            .filter(DatalogAlarm.batch_ref_no.in_(refs))
-            .group_by(DatalogAlarm.batch_ref_no)
-            .all()
-        )
+        alarm_counts = {
+            (mach, ref): int(cnt)
+            for ref, mach, cnt in (
+                db.query(
+                    DatalogAlarm.batch_ref_no,
+                    DatalogAlarm.machine_no,
+                    func.count(DatalogAlarm.id),
+                )
+                .filter(DatalogAlarm.batch_ref_no.in_(refs))
+                .group_by(DatalogAlarm.batch_ref_no, DatalogAlarm.machine_no)
+                .all()
+            )
+        }
     names = {m.machine_no: m.display_name for m in db.query(Machine.machine_no, Machine.display_name).all()}
-    # Batch tanpa header Orgatex: customer/artikel/warna diambil dari ringkasan DA (satu query, hanya baca)
-    da_info = da_history_lookup.find_batch_summaries((r.mach, r.ref) for r in rows if r.BatchHeader is None)
 
     results = []
     for r in rows:
         bh = r.BatchHeader
-        da = da_info.get((r.mach, r.ref)) or {}
         duration_sec = int((r.end_time - r.start_time).total_seconds()) if (r.start_time and r.end_time) else 0
         results.append({
             "batch_ref_no": r.ref,
             "batch_no": (bh.batch_no if bh and bh.batch_no else None) or r.ref,
             "machine_no": r.mach,
             "machine_name": names.get(r.mach),
-            "recipe_name": bh.recipe_name if bh else da.get("program_name"),
+            "recipe_name": bh.recipe_name if bh else None,
             "program_no": bh.program_no if bh and bh.program_no else None,
-            "program_code": f"M_{bh.program_no:04d}" if bh and bh.program_no else da.get("program_code"),
-            "customer": bh.customer if bh else da.get("customer"),
-            "article": bh.article if bh else da.get("article"),
+            "program_code": f"M_{bh.program_no:04d}" if bh and bh.program_no else None,
+            "customer": bh.customer if bh else None,
+            "article": bh.article if bh else None,
             "color_code": bh.color_code if bh else None,
-            "color_name": bh.color_name if bh else da.get("color_name"),
-            "fabric_weight_kg": float(bh.fabric_weight_kg) if bh and bh.fabric_weight_kg is not None else da.get("fabric_weight_kg"),
+            "color_name": bh.color_name if bh else None,
+            "fabric_weight_kg": float(bh.fabric_weight_kg) if bh and bh.fabric_weight_kg is not None else None,
             "has_header": bh is not None,
-            "info_source": "orgatex" if bh else ("da" if da else None),
+            "info_source": "orgatex" if bh else None,
             "start_time": _fmt_ts(r.start_time),
             "end_time": _fmt_ts(r.end_time),
             "date": r.end_time.strftime("%Y-%m-%d") if r.end_time else None,
@@ -213,7 +216,7 @@ def get_batch_history(
             "duration_text": _duration_text(duration_sec),
             "total_points": r.total_points or 0,
             "max_temp": float(r.max_temp) if r.max_temp is not None else None,
-            "alarm_count": int(alarm_counts.get(r.ref, 0)),
+            "alarm_count": int(alarm_counts.get((r.mach, r.ref), 0)),
         })
 
     return {"total": len(results), "has_more": has_more, "batches": results}
@@ -292,25 +295,17 @@ def get_batch_history_detail(
     except Exception:
         pass
 
-    # Program tidak ada di database Orgatex: nama langkah, fungsi, setpoint dan target diambil
-    # dari ringkasan langkah DA (pt_smm_scada, hanya baca). Header batch juga bila tidak ada.
     recipe_found = bool(recipe_steps)
-    da_run = None
-    if not recipe_found or bh is None:
-        da_run = da_history_lookup.find_batch_run(mach_clean, ref_clean, records[0].log_timestamp if records else None)
-    da_steps = (da_run or {}).get("steps") or {}
-    da_sum = (da_run or {}).get("summary") or {}
-    steps_source = "program" if recipe_found else ("da" if da_steps else "telemetry")
+    steps_source = "program" if recipe_found else "telemetry"
 
-    if not recipe_steps and (step_times or da_steps):
-        for s_no in sorted(set(step_times.keys()) | set(da_steps.keys())):
-            d = da_steps.get(s_no) or {}
+    if not recipe_steps and step_times:
+        for s_no in sorted(step_times.keys()):
             recipe_steps.append({
                 "no": s_no,
-                "func_id": d.get("func_id"),
-                "name": d.get("name") or "",
-                "set_time": d.get("program_min") or 0,
-                "program_sv": d.get("sv"),
+                "func_id": None,
+                "name": "",
+                "set_time": 0,
+                "program_sv": None,
                 "icon": "",
                 "type": "PROCESS",
                 "comment": "",
@@ -453,7 +448,7 @@ def get_batch_history_detail(
     } if consumption_db else None
 
     batch_display = bh.batch_no if bh and bh.batch_no else ref_clean
-    recipe_display = bh.recipe_name if bh and bh.recipe_name else (da_sum.get("program_name") or (da_run or {}).get("program_name"))
+    recipe_display = bh.recipe_name if bh and bh.recipe_name else None
     start_ts = records[0].log_timestamp if records else None
     end_ts = records[-1].log_timestamp if records else None
     total_sec = int((end_ts - start_ts).total_seconds()) if (start_ts and end_ts) else 0
@@ -474,19 +469,19 @@ def get_batch_history_detail(
         "has_header": bh is not None,
         "recipe_found": recipe_found,
         "steps_source": steps_source,
-        "info_source": "orgatex" if bh else ("da" if da_sum else None),
-        "da_asset_id": (da_run or {}).get("asset_id"),
-        "order_no": da_sum.get("order_no"),
+        "info_source": "orgatex" if bh else None,
+        "da_asset_id": None,
+        "order_no": None,
         "prog_no": bh.program_no if bh and bh.program_no else None,
-        "program_code": f"M_{bh.program_no:04d}" if bh and bh.program_no else da_sum.get("program_code"),
+        "program_code": f"M_{bh.program_no:04d}" if bh and bh.program_no else None,
         "program_name": recipe_display,
         "recipe_name": recipe_display,
-        "customer": bh.customer if bh else da_sum.get("customer"),
-        "article": bh.article if bh else da_sum.get("article"),
+        "customer": bh.customer if bh else None,
+        "article": bh.article if bh else None,
         "color_code": bh.color_code if bh else None,
-        "color_name": bh.color_name if bh else da_sum.get("color_name"),
+        "color_name": bh.color_name if bh else None,
         "color_hex": f"#{bh.color_rgb & 0xFF:02x}{(bh.color_rgb >> 8) & 0xFF:02x}{(bh.color_rgb >> 16) & 0xFF:02x}" if bh and bh.color_rgb is not None else None,
-        "fabric_weight_kg": float(bh.fabric_weight_kg) if bh and bh.fabric_weight_kg is not None else da_sum.get("fabric_weight_kg"),
+        "fabric_weight_kg": float(bh.fabric_weight_kg) if bh and bh.fabric_weight_kg is not None else None,
         "duration_seconds": total_sec,
         "duration_text": _duration_text(total_sec),
         "current_step": max_step,

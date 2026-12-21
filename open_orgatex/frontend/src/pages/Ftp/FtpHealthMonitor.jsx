@@ -3,6 +3,7 @@ import { useNavigate } from 'react-router-dom';
 import api, { getApiErrorMessage } from '../../services/api';
 import { useToast } from '../../context/ToastContext';
 import useVisibilityInterval from '../../hooks/useVisibilityInterval';
+import MachineIpLink from '../../components/Machines/MachineIpLink';
 import {
   WifiOff,
   CheckCircle2,
@@ -536,8 +537,15 @@ const FtpHealthMonitor = () => {
                       </td>
 
                       <td className="py-3 px-4 align-top font-mono">
-                        <div className="text-black dark:text-white font-semibold">
-                          {m.ip_address}:{m.ftp_port}
+                        <div className="font-semibold">
+                          <MachineIpLink
+                            ip={m.ip_address}
+                            machineNo={m.machine_no}
+                            displayName={m.display_name}
+                            controllerType={m.controller_type}
+                            label={`${m.ip_address}:${m.ftp_port}`}
+                            className="text-xs font-semibold"
+                          />
                         </div>
                         <div className="text-[10px] text-body dark:text-bodydark font-sans">
                           {m.controller_type}

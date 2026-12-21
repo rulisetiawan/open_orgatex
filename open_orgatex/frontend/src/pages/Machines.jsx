@@ -15,6 +15,7 @@ import {
   List,
 } from 'lucide-react';
 import { MachineCards, MachineTable, STATUS_LABEL } from '../components/Machines/MachineConfigList';
+import MachineIpLink from '../components/Machines/MachineIpLink';
 import { OTHER_LANE, groupByLane, machineLane } from '../utils/machineLane';
 
 const API_BASE = '/api';
@@ -601,7 +602,13 @@ const Machines = () => {
                             {ctrl.machine_no}
                           </td>
                           <td className="py-2.5 px-3 font-mono font-bold text-primary">
-                            {ctrl.ip_address}
+                            <MachineIpLink
+                              ip={ctrl.ip_address}
+                              machineNo={ctrl.machine_no}
+                              displayName={ctrl.display_name}
+                              controllerType={ctrl.controller_type}
+                              className="text-xs font-bold"
+                            />
                           </td>
                           <td className="py-2.5 px-3">{ctrl.controller_type}</td>
                           <td className="py-2.5 px-3 font-semibold text-meta-3">{ctrl.program_code}</td>
