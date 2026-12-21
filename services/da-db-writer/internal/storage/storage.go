@@ -1364,13 +1364,13 @@ func (s *Storage) ensureScadaBatchAndSnapshot(ctx context.Context, assetID, batc
 		return
 	}
 
-	// 2. Complete any previous RUNNING batch on this asset when a new batch starts
+	// 2. Complete any previous active (RUNNING or INCOMPLETE) batch on this asset when a new batch starts
 	if rows, qErr := s.scadaPool.Query(ctx, `
 		UPDATE batch_process_run
 		SET run_status = 'COMPLETED',
 		    ended_at = COALESCE(ended_at, NOW()),
 		    updated_at = NOW()
-		WHERE asset_id = $1 AND run_status = 'RUNNING'
+		WHERE asset_id = $1 AND run_status IN ('RUNNING', 'INCOMPLETE')
 		  AND batch_no <> $2
 		  AND (NULLIF($3, '') IS NULL OR (COALESCE(batch_ref, '') <> $3 AND batch_no <> $3))
 		RETURNING batch_no, COALESCE(batch_ref, '');
@@ -2665,6 +2665,18 @@ func extractMaxProgramStepTS(programRaw json.RawMessage) *time.Time {
 	return maxTS
 }
 
+// resolveBatchStartedAt prefers the actual earliest step timestamp (Program Start in PR<batch>.LOG)
+// over batch_info.started_at (evt == 0 header/download time, which can be days earlier).
+func resolveBatchStartedAt(batchInfoStartedAt string, minStepTS *time.Time) *time.Time {
+	if minStepTS != nil {
+		return minStepTS
+	}
+	if strings.TrimSpace(batchInfoStartedAt) != "" {
+		return parseWIBTimestamp(batchInfoStartedAt)
+	}
+	return nil
+}
+
 // IngestBatchProgram stores parsed PRG recipe steps into pt_smm_scada.batch_process_run.payload_json
 // and refreshes asset_snapshot so "Tabel proses" on /process/jetflow/:assetId renders the live recipe.
 func (s *Storage) IngestBatchProgram(ctx context.Context, p BatchProgramPayload) error {
@@ -2818,13 +2830,11 @@ func (s *Storage) IngestBatchProgram(ctx context.Context, p BatchProgramPayload)
 	}
 
 	minStepTS, maxStepTS := extractProgramStepBounds(p.Program)
-	var actualStartedAt *time.Time
-	if p.BatchInfo != nil && strings.TrimSpace(p.BatchInfo.StartedAt) != "" {
-		actualStartedAt = parseWIBTimestamp(p.BatchInfo.StartedAt)
+	var batchInfoStart string
+	if p.BatchInfo != nil {
+		batchInfoStart = p.BatchInfo.StartedAt
 	}
-	if actualStartedAt == nil {
-		actualStartedAt = minStepTS
-	}
+	actualStartedAt := resolveBatchStartedAt(batchInfoStart, minStepTS)
 
 	_, err = s.scadaPool.Exec(ctx, `
 		UPDATE batch_process_run

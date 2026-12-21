@@ -30,3 +30,20 @@ func TestExtractProgramStepBounds(t *testing.T) {
 		t.Fatalf("maxTS = %v, want %v", maxTS, wantMax)
 	}
 }
+
+func TestResolveBatchStartedAtPrefersStepStart(t *testing.T) {
+	stepStart, _ := time.Parse(time.RFC3339, "2026-12-21T08:03:05+07:00")
+	got := resolveBatchStartedAt("2026-12-18T17:34:28", &stepStart)
+	if got == nil || !got.Equal(stepStart) {
+		t.Fatalf("got %v, want %v", got, stepStart)
+	}
+
+	fallback := resolveBatchStartedAt("2026-12-18T17:34:28", nil)
+	if fallback == nil {
+		t.Fatalf("expected fallback timestamp when minStepTS is nil")
+	}
+	wantFallback, _ := time.Parse(time.RFC3339, "2026-12-18T17:34:28+07:00")
+	if !fallback.Equal(wantFallback) {
+		t.Fatalf("fallback = %v, want %v", fallback, wantFallback)
+	}
+}
