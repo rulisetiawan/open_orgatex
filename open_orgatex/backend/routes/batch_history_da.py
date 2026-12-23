@@ -11,7 +11,9 @@ Sumbernya sama dengan riwayat batch di Dashboard DA:
 Isi dibuat ringkas: tanpa profil "batch normal", OEE, atau beban kain seperti di Dashboard DA.
 """
 
+import os
 import re
+from urllib.parse import quote
 from datetime import datetime, timedelta, timezone
 from typing import Any, Dict, List, Optional
 
@@ -25,6 +27,8 @@ router = APIRouter(prefix="/api/da-history", tags=["Riwayat batch (data DA)"])
 WIB = timezone(timedelta(hours=7))
 ASSET_RE = re.compile(r"^JF-L([A-Z])-(\d+)$")
 CLEANING = "(CUCI|CLEAN|WASH|BILAS)"
+# Alamat web dashboard DA, untuk link "Buka di dashboard DA". Kosongkan env untuk menyembunyikan link.
+DA_DASHBOARD_URL = os.getenv("DA_DASHBOARD_URL", "http://192.168.100.30:8788").strip().rstrip("/")
 TREND_TAGS = {
     "pv": "MAIN_TANK.TEMPERATURE_PV",
     "pump": "MAIN_MOTOR.SPEED_PV",
@@ -67,6 +71,13 @@ def _num(v) -> Optional[float]:
         return None
 
 
+def _da_url(asset_id: Optional[str], batch_no: Optional[str]) -> Optional[str]:
+    """Halaman batch yang sama di dashboard DA (rute /process/jetflow/:aset/batch/:batch)."""
+    if not (DA_DASHBOARD_URL and asset_id and batch_no):
+        return None
+    return f"{DA_DASHBOARD_URL}/process/jetflow/{quote(asset_id, safe='')}/batch/{quote(str(batch_no), safe='')}"
+
+
 def _run_row(r) -> Dict[str, Any]:
     started, ended = r["started_at"], r["ended_at"]
     end_for_dur = None if r["running"] else ended
@@ -78,6 +89,7 @@ def _run_row(r) -> Dict[str, Any]:
         "machine_no": asset_to_machine(r["asset_id"]),
         "lane": _lane(r["asset_id"]),
         "batch_no": r["batch_no"],
+        "da_url": _da_url(r["asset_id"], r["batch_no"]),
         "program_name": (r["program_name"] or "").strip() or None,
         "customer": r["customer_name"],
         "fabric_type": r["fabric_type"],
@@ -104,6 +116,7 @@ def list_batches(
     machine_no: Optional[str] = Query(None),
     search: Optional[str] = Query(None),
     include_cleaning: bool = Query(False, description="Sertakan cuci mesin"),
+    status: str = Query("finished", pattern="^(finished|running|all)$", description="finished = sudah selesai saja"),
     limit: int = Query(100, ge=1, le=500),
     offset: int = Query(0, ge=0),
 ):
@@ -124,6 +137,7 @@ def list_batches(
              WHERE s.asset_id LIKE 'JF-%'
                AND (CAST(:days AS int) = 0 OR s.started_at >= now() - make_interval(days => CAST(:days AS int)))
                AND (CAST(:asset AS text) IS NULL OR s.asset_id = CAST(:asset AS text))
+               AND (CAST(:st AS text) = 'all' OR s.running = (CAST(:st AS text) = 'running'))
                AND (CAST(:clean AS boolean) OR NOT (COALESCE(s.batch_no, '') ~* :cl OR COALESCE(s.program_code, '') ~* :cl
                                                     OR COALESCE(s.program_name, '') ~* :cl))
                AND (CAST(:q AS text) IS NULL OR s.batch_no ILIKE :q OR s.program_name ILIKE :q OR s.customer_name ILIKE :q
@@ -131,7 +145,7 @@ def list_batches(
              ORDER BY s.started_at DESC
              OFFSET :off LIMIT :lim
         """), {
-            "days": days, "asset": asset, "clean": include_cleaning, "cl": CLEANING,
+            "days": days, "asset": asset, "st": status, "clean": include_cleaning, "cl": CLEANING,
             "q": f"%{needle}%" if needle else None, "off": offset, "lim": limit + 1,
         }).mappings().all()
     except Exception as e:
@@ -141,6 +155,32 @@ def list_batches(
             s.rollback()
             s.close()
     return {"batches": [_run_row(r) for r in rows[:limit]], "has_more": len(rows) > limit, "source": "pt_smm_scada"}
+
+
+@router.get("/running/{machine_no}")
+def running_batch(machine_no: str, batch_no: Optional[str] = Query(None)):
+    """Batch yang sedang jalan di satu mesin menurut DA (termasuk cuci mesin)."""
+    asset = machine_to_asset(machine_no)
+    if not asset:
+        raise HTTPException(status_code=404, detail=f"Mesin {machine_no} tidak terpetakan ke aset DA.")
+    s = None
+    try:
+        s = _session()
+        r = s.execute(text(f"""
+            SELECT {_COLS} FROM jetflow_batch_summary s
+             WHERE s.asset_id = :a AND s.running AND s.started_at >= now() - interval '4 days'
+             ORDER BY (s.batch_no = CAST(:b AS text)) DESC NULLS LAST, s.started_at DESC
+             LIMIT 1
+        """), {"a": asset, "b": (batch_no or "").strip() or None}).mappings().first()
+    except Exception as e:
+        raise HTTPException(status_code=503, detail=f"Data DA tidak bisa dibaca: {e.__class__.__name__}")
+    finally:
+        if s is not None:
+            s.rollback()
+            s.close()
+    if not r:
+        raise HTTPException(status_code=404, detail=f"DA tidak mencatat batch yang sedang jalan di mesin {machine_no}.")
+    return _run_row(r)
 
 
 @router.get("/batches/{run_id}")

@@ -5,6 +5,7 @@ import { useVisibilityInterval } from '../hooks/useVisibilityInterval';
 import { AlertTriangle, Gauge, LayoutGrid, List, RefreshCw, Search, Server, WifiOff, X } from 'lucide-react';
 import AlarmListModal from '../components/Machines/AlarmListModal';
 import FtpFailureLogModal, { ftpCategory } from '../components/Machines/FtpFailureLogModal';
+import RunningBatchModal from '../components/Machines/RunningBatchModal';
 import Segmented, { CONTROL } from '../components/UI/Segmented';
 import FunctionIcon from '../components/Programs/FunctionIcon';
 import { getFunctionIconMeta } from '../utils/typeconfIcons';
@@ -111,6 +112,12 @@ const Dashboard = () => {
   const [alarmMachine, setAlarmMachine] = useState(null);
   const [ftpFailing, setFtpFailing] = useState(new Map());
   const [ftpLog, setFtpLog] = useState(null); // null = tertutup, string = saringan mesin
+  const [runMachine, setRunMachine] = useState(null);
+  // Klik di baris/kartu membuka proses yang sedang jalan; tombol dan link di dalamnya tetap bekerja sendiri
+  const openRun = (e, m) => {
+    if (!e.currentTarget.contains(e.target) || e.target.closest('a, button, input, select, [role="dialog"]')) return;
+    setRunMachine(m);
+  };
 
   useEffect(() => {
     localStorage.setItem('pp_lane', lane);
@@ -335,7 +342,14 @@ const Dashboard = () => {
                 <React.Fragment key={l}>
                   <LaneBand lane={l} count={items.length} colSpan={8} />
                   {items.map((m) => (
-                    <tr key={m.machine_no} className="border-b border-stroke/70 transition-colors last:border-0 hover:bg-primary/5 dark:border-strokedark/70 dark:hover:bg-primary/10">
+                    <tr
+                      key={m.machine_no}
+                      tabIndex={0}
+                      onClick={(e) => openRun(e, m)}
+                      onKeyDown={(e) => e.key === 'Enter' && e.target === e.currentTarget && setRunMachine(m)}
+                      title="Klik untuk melihat proses yang sedang jalan"
+                      className="cursor-pointer border-b border-stroke/70 transition-colors last:border-0 hover:bg-primary/5 focus:bg-primary/5 focus:outline-none dark:border-strokedark/70 dark:hover:bg-primary/10"
+                    >
                       <td className={TD}>
                         <div className="flex items-center gap-2.5">
                           <span className={`h-2 w-2 shrink-0 rounded-full ${statusOf(m.liveStatus).dot}`} />
@@ -400,7 +414,13 @@ const Dashboard = () => {
             <React.Fragment key={l}>
               <LaneBand lane={l} count={items.length} />
               {items.map((m) => (
-                <div key={m.machine_no} className={`${CARD} p-4`}>
+                <div
+                  key={m.machine_no}
+                  tabIndex={0}
+                  onClick={(e) => openRun(e, m)}
+                  onKeyDown={(e) => e.key === 'Enter' && e.target === e.currentTarget && setRunMachine(m)}
+                  className={`${CARD} cursor-pointer p-4 transition-shadow hover:shadow-md focus:outline-none focus-visible:ring-2 focus-visible:ring-primary/40`}
+                >
                   <div className="flex items-start justify-between gap-2">
                     <div className="min-w-0">
                       <div className="text-base font-semibold text-black dark:text-white">{m.machine_no}</div>
@@ -450,6 +470,7 @@ const Dashboard = () => {
 
       {iwMachine && <IwReaderModal machineNo={iwMachine} onClose={closeIw} />}
       {alarmMachine && <AlarmListModal machine={alarmMachine} source={alarmSource} onClose={() => setAlarmMachine(null)} />}
+      {runMachine && <RunningBatchModal machine={runMachine} onClose={() => setRunMachine(null)} />}
       {ftpLog !== null && <FtpFailureLogModal initialMachine={ftpLog} onClose={() => setFtpLog(null)} />}
     </div>
   );

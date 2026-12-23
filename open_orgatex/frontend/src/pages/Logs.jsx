@@ -1,6 +1,6 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
-import { AlertTriangle, ArrowLeft, ChevronDown, Loader2, RefreshCw, Search, X } from 'lucide-react';
+import { AlertTriangle, ArrowLeft, ChevronDown, ExternalLink, Loader2, RefreshCw, Search, X } from 'lucide-react';
 import api, { getApiErrorMessage } from '../services/api';
 import Segmented, { CONTROL } from '../components/UI/Segmented';
 import MachineSelect from '../components/Machines/MachineSelect';
@@ -82,6 +82,7 @@ const HistoryList = ({ params, update }) => {
             search: query || undefined,
             days,
             include_cleaning: cleaning || undefined,
+            status: 'finished',
             limit: PAGE,
             offset,
           },
@@ -108,7 +109,7 @@ const HistoryList = ({ params, update }) => {
     <>
       <div>
         <h2 className="text-xl font-semibold tracking-tight text-black dark:text-white">Riwayat Batch</h2>
-        <p className="mt-0.5 text-xs text-body dark:text-bodydark">Batch yang tercatat di dashboard DA. Klik batch untuk melihat tren, langkah, dan alarmnya.</p>
+        <p className="mt-0.5 text-xs text-body dark:text-bodydark">Batch yang sudah selesai, dari dashboard DA. Batch yang sedang jalan ada di Process Picture; klik mesinnya.</p>
       </div>
 
       <div className="flex flex-wrap items-center gap-2">
@@ -219,7 +220,8 @@ const HistoryList = ({ params, update }) => {
 
 const stepMeta = (s) => (s.func_id || s.name ? getFunctionIconMeta(s.func_id, s.name ? { name: s.name } : null) : null);
 
-const BatchView = ({ id, onBack }) => {
+/** Detail satu batch DA. Dipakai juga di Process Picture untuk batch yang sedang jalan. */
+export const BatchView = ({ id, onBack }) => {
   const [batch, setBatch] = useState(null);
   const [error, setError] = useState('');
   const [stepNo, setStepNo] = useState(null);
@@ -241,6 +243,17 @@ const BatchView = ({ id, onBack }) => {
       off = true;
     };
   }, [id]);
+
+  // Batch yang masih jalan diperbarui tiap menit tanpa mengosongkan tampilan
+  const running = Boolean(batch?.running);
+  useEffect(() => {
+    if (!running) return undefined;
+    const t = setInterval(() => {
+      if (document.hidden) return;
+      api.get(`/da-history/batches/${encodeURIComponent(id)}`).then((r) => setBatch(r.data), () => {});
+    }, 60000);
+    return () => clearInterval(t);
+  }, [id, running]);
 
   const steps = useMemo(
     () =>
@@ -315,6 +328,13 @@ const BatchView = ({ id, onBack }) => {
     [trend]
   );
 
+  // Nama langkah untuk tooltip tren, dan garis tegak di awal tiap langkah pengatur suhu
+  const stepName = useCallback((no) => steps.find((s) => s.no === Number(no))?.name || null, [steps]);
+  const tempMarks = useMemo(
+    () => steps.filter((s) => s.isTemp && s.ran && Number.isFinite(s.start)).map((s) => ({ x: s.start, label: `#${s.no} · ${Number(s.sv)}°` })),
+    [steps]
+  );
+
   const alarms = batch?.alarms || [];
   const alarmsByStep = useMemo(() => {
     const m = new Map();
@@ -338,7 +358,7 @@ const BatchView = ({ id, onBack }) => {
   if (error) {
     return (
       <>
-        <BackButton onBack={onBack} />
+        {onBack && <BackButton onBack={onBack} />}
         <p className={`${CARD} flex items-center justify-center gap-2 p-10 text-xs text-danger`}>
           <AlertTriangle className="h-4 w-4" /> {error}
         </p>
@@ -348,7 +368,7 @@ const BatchView = ({ id, onBack }) => {
   if (!batch) {
     return (
       <>
-        <BackButton onBack={onBack} />
+        {onBack && <BackButton onBack={onBack} />}
         <p className={`${CARD} flex items-center justify-center gap-2 p-16 text-xs text-body dark:text-bodydark`}>
           <Loader2 className="h-4 w-4 animate-spin text-primary" /> Memuat batch…
         </p>
@@ -379,11 +399,24 @@ const BatchView = ({ id, onBack }) => {
   return (
     <>
       <div className="flex flex-wrap items-start gap-3">
-        <BackButton onBack={onBack} />
+        {onBack && <BackButton onBack={onBack} />}
         <div className="min-w-0 flex-1">
-          <h2 className="text-xl font-semibold tracking-tight text-black dark:text-white">Batch {dash(batch.batch_no)}</h2>
+          <h2 className="flex flex-wrap items-baseline gap-x-3 text-xl font-semibold tracking-tight text-black dark:text-white">
+            Batch {dash(batch.batch_no)}
+            {batch.da_url && (
+              <a
+                href={batch.da_url}
+                target="_blank"
+                rel="noopener noreferrer"
+                title="Buka batch yang sama di dashboard DA (tab baru)"
+                className="inline-flex items-center gap-1 text-xs font-normal tracking-normal text-primary hover:underline"
+              >
+                Lihat detail di dashboard DA <ExternalLink className="h-3 w-3" />
+              </a>
+            )}
+          </h2>
           <p className="mt-0.5 text-xs text-body dark:text-bodydark">
-            {formatDateTime(start)} sampai {batch.running ? <span className="text-primary">sekarang, masih berjalan</span> : formatDateTime(end)}
+            {formatDateTime(start)} sampai {batch.running ? <span className="text-primary">sekarang, masih berjalan · diperbarui tiap menit</span> : formatDateTime(end)}
           </p>
         </div>
       </div>
@@ -448,7 +481,7 @@ const BatchView = ({ id, onBack }) => {
         {trend.t.length === 0 ? (
           <p className="py-16 text-center text-xs text-body dark:text-bodydark">DA tidak punya rekaman tren untuk batch ini.</p>
         ) : (
-          <BatchTrendChart data={trend} visible={visible} stepOf={stepOf} range={chartRange} highlight={stepRange} />
+          <BatchTrendChart data={trend} visible={visible} stepOf={stepOf} stepName={stepName} marks={tempMarks} range={chartRange} highlight={stepRange} />
         )}
       </section>
 
