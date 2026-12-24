@@ -29,6 +29,21 @@ from ..models.schema_pg import (
     DatalogCyclicRecord, DatalogAlarm
 )
 from ..utils.secom_codec import colorref_to_hex
+from ..services.process_machines import (
+    PROCESSES as NON_DYEING_PROCESSES,
+    PROCESS_LABELS as NON_DYEING_PROCESS_LABELS,
+    MACHINE_PROCESS as NON_DYEING_MACHINE_PROCESS,
+    MACHINES as NON_DYEING_MACHINES,
+)
+from .process_planning import (
+    PlanBase,
+    ProcessPlan,
+    _has_table as _has_process_plan_table,
+    _lane as _process_plan_lane,
+    _parse_extra_data as _parse_process_plan_extra,
+    _renumber as _renumber_process_plan_lane,
+    _to_dict as _process_plan_to_dict,
+)
 
 logger = logging.getLogger("orgatex.third_party_api")
 
@@ -156,6 +171,14 @@ def _resolve_machine(db: Session, machine_raw: str, weight: float, liquor_ratio:
     upper = clean.upper()
 
     m = db.query(Machine).filter(func.upper(Machine.orgatex_id) == upper).first()
+    if m:
+        return m, None
+
+    m = db.query(Machine).filter(func.upper(Machine.eng_machine_code) == upper).first()
+    if m:
+        return m, None
+
+    m = db.query(Machine).filter(func.upper(Machine.scada_machine_code) == upper).first()
     if m:
         return m, None
 
@@ -434,6 +457,260 @@ def process_orgatex_batch_import(
         "errors": errors
     }
 
+
+# ---------------------------------------------------------------------------
+# Non-Dyeing Process Planning (External Integration)
+# ---------------------------------------------------------------------------
+class ExternalProcessPlanItem(BaseModel):
+    """
+    Payload eksternal (ERP / MES) untuk rencana kerja mesin selain celup
+    (calator, dryer, continuous, setting, kalender, finishing, inspecting).
+    """
+    process: Optional[str] = Field(
+        None,
+        description="Kunci proses (calator, dryer, continuous, setting, kalender, finishing, inspecting). Opsional jika machine_no diisi."
+    )
+    machine_no: Optional[str] = Field(
+        None,
+        description="Kode mesin tujuan (bisa pakai asset_id seperti CL-TMR-01, eng_machine_code seperti CLT-TMR-1, atau scada_machine_code seperti T01). Kosong = masuk kolom Perencanaan."
+    )
+    machine: Optional[str] = Field(
+        None,
+        description="Alias dari machine_no (opsional, untuk payload ERP yang memakai field 'machine')."
+    )
+    batch_no: str = Field(..., min_length=1, max_length=100, description="Nomor Batch / Lot Produksi")
+    customer: Optional[str] = Field(None, max_length=150, description="Nama Pelanggan")
+    article: Optional[str] = Field(None, max_length=255, description="Jenis Bahan / Artikel Kain")
+    color_name: Optional[str] = Field(None, max_length=100, description="Nama Warna")
+    color_hex: Optional[str] = Field(None, pattern=r"^#[0-9A-Fa-f]{6}$", description="Warna hex #RRGGBB (opsional)")
+    color_rgb: Optional[int] = Field(
+        None,
+        ge=0,
+        le=0x00FFFFFF,
+        description="Windows COLORREF 4-byte RGB (opsional; dipakai jika color_hex kosong)"
+    )
+    fabric_weight_kg: Optional[float] = Field(None, ge=0, description="Berat Kain (Kg)")
+    fabric_length_m: Optional[float] = Field(None, ge=0, description="Panjang Kain (m)")
+    note: Optional[str] = Field(None, description="Catatan untuk operator")
+    extra_data: Optional[Dict[str, Any]] = Field(
+        None,
+        description="JSON dinamis bebas (key-value apa saja). Field top-level lain yang tidak dikenal juga otomatis disimpan di sini."
+    )
+    planned_start_time: Optional[datetime] = Field(None, description="Rencana mulai (ISO 8601)")
+    position: Optional[int] = Field(None, ge=1, description="Urutan antrean opsional jika machine_no diisi")
+
+    class Config:
+        extra = "allow"
+
+
+class ExternalProcessPlanStatusRequest(BaseModel):
+    status: str = Field(..., description="Status baru: RUNNING, DONE, atau QUEUED")
+
+
+class ExternalProcessPlanMoveRequest(BaseModel):
+    machine_no: Optional[str] = Field(None, description="Kode mesin tujuan; null = kembali ke perencanaan")
+    position: int = Field(1, ge=1, description="Urutan antrean baru (1 = paling depan)")
+
+
+class ExternalProcessPlanScheduleRequest(BaseModel):
+    planned_start_time: Optional[datetime] = Field(None, description="Rencana mulai (ISO 8601); null = hapus jadwal")
+
+
+def _clean_opt_str(value: Optional[str]) -> Optional[str]:
+    if value is None:
+        return None
+    stripped = value.strip()
+    return stripped or None
+
+
+def _normalize_dt(value: Optional[datetime]) -> Optional[datetime]:
+    if value is None:
+        return None
+    return value.astimezone() if value.tzinfo is None else value
+
+
+def _resolve_non_dyeing_machine(
+    db: Session,
+    machine_raw: str,
+    proc_key: Optional[str] = None,
+):
+    """
+    Cocokkan kode mesin eksternal ke `machine_no` (asset_id Kanban) melalui:
+    1. Exact `machine_no` (CL-TMR-01, KL-DPN-01, DR-DPN-01, dst)
+    2. `Machine.eng_machine_code` (CLT-TMR-1, CND-DPN-1, STG-BLK-1, CLD-DRY-1, DRY-STX-2, FNS-1, dst)
+    3. `Machine.scada_machine_code` (T01, D01, B01, S02, F01, I01, dst) — dipersempit oleh `proc_key` bila ada.
+    """
+    upper = machine_raw.strip().upper()
+    if upper in NON_DYEING_MACHINE_PROCESS:
+        inferred = NON_DYEING_MACHINE_PROCESS[upper]
+        if proc_key and proc_key != inferred:
+            raise ValueError(f"Mesin '{upper}' termasuk proses '{inferred}', bukan '{proc_key}'.")
+        return upper, inferred
+
+    # 2. Match eng_machine_code di tabel machines
+    eng_matches = (
+        db.query(Machine.machine_no)
+        .filter(func.upper(Machine.eng_machine_code) == upper)
+        .all()
+    )
+    eng_nos = [r[0] for r in eng_matches if r[0] in NON_DYEING_MACHINE_PROCESS]
+    if proc_key:
+        eng_nos = [no for no in eng_nos if NON_DYEING_MACHINE_PROCESS[no] == proc_key]
+    if len(eng_nos) == 1:
+        return eng_nos[0], NON_DYEING_MACHINE_PROCESS[eng_nos[0]]
+    if len(eng_nos) > 1:
+        raise ValueError(f"eng_machine_code '{upper}' cocok ke lebih dari satu mesin ({', '.join(eng_nos)}); kirim field 'process'.")
+
+    # 3. Match scada_machine_code di tabel machines
+    scada_matches = (
+        db.query(Machine.machine_no)
+        .filter(func.upper(Machine.scada_machine_code) == upper)
+        .all()
+    )
+    scada_nos = [r[0] for r in scada_matches if r[0] in NON_DYEING_MACHINE_PROCESS]
+    if proc_key:
+        scada_nos = [no for no in scada_nos if NON_DYEING_MACHINE_PROCESS[no] == proc_key]
+    if len(scada_nos) == 1:
+        return scada_nos[0], NON_DYEING_MACHINE_PROCESS[scada_nos[0]]
+    if len(scada_nos) > 1:
+        raise ValueError(f"machine_code '{upper}' cocok ke lebih dari satu mesin ({', '.join(scada_nos)}); kirim field 'process' atau gunakan eng_machine_code.")
+
+    raise ValueError(
+        f"Mesin '{upper}' tidak ditemukan (dicek via machine_no, eng_machine_code, scada_machine_code). "
+        f"Cek GET /api/v1/thirdparty/processes."
+    )
+
+
+def _extract_dynamic_extra(item: ExternalProcessPlanItem) -> Dict[str, Any]:
+    """Gabungkan field top-level dinamis (di luar schema tetap) dengan `extra_data`."""
+    known_fields = set(ExternalProcessPlanItem.model_fields.keys())
+    raw = item.model_dump() if hasattr(item, "model_dump") else item.dict()
+    merged: Dict[str, Any] = {}
+    for k, v in raw.items():
+        if k not in known_fields:
+            merged[k] = v
+    if isinstance(item.extra_data, dict):
+        merged.update(item.extra_data)
+    return merged
+
+
+def process_external_process_plan_import(
+    items: List[ExternalProcessPlanItem],
+    db: Session
+) -> Dict[str, Any]:
+    """
+    Core processor untuk bulk/single import planning mesin selain celup
+    ke tabel `process_plans` (langsung tampil di Planning Board tab proses terkait).
+    """
+    if not items:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Payload process plan tidak boleh kosong."
+        )
+
+    if not _has_process_plan_table(db):
+        PlanBase.metadata.create_all(bind=db.get_bind())
+
+    imported: List[Dict[str, Any]] = []
+    errors: List[Dict[str, Any]] = []
+
+    for idx, item in enumerate(items):
+        batch_no = item.batch_no.strip()
+        try:
+            if not batch_no:
+                raise ValueError("batch_no wajib diisi.")
+
+            raw_machine = item.machine_no or item.machine
+            proc_key = item.process.strip().lower() if item.process and item.process.strip() else None
+
+            if raw_machine and raw_machine.strip():
+                machine_no, proc_key = _resolve_non_dyeing_machine(db, raw_machine, proc_key)
+            else:
+                machine_no = None
+
+            if not proc_key or proc_key not in NON_DYEING_PROCESS_LABELS:
+                valid = ", ".join(NON_DYEING_PROCESS_LABELS.keys())
+                raise ValueError(f"Proses '{proc_key or ''}' tidak dikenal. Pilihan valid: {valid}.")
+
+            twin = (
+                db.query(ProcessPlan.id)
+                .filter(
+                    ProcessPlan.process == proc_key,
+                    ProcessPlan.batch_no == batch_no,
+                    ProcessPlan.status != "DONE",
+                )
+                .first()
+            )
+            if twin:
+                raise ValueError(
+                    f"Batch '{batch_no}' sudah aktif di papan {NON_DYEING_PROCESS_LABELS[proc_key]} (plan_id={twin.id})."
+                )
+
+            color_hex = item.color_hex.strip().upper() if item.color_hex else None
+            if not color_hex and item.color_rgb is not None:
+                color_hex = colorref_to_hex(item.color_rgb)
+
+            extra_dict = _extract_dynamic_extra(item)
+            plan = ProcessPlan(
+                process=proc_key,
+                machine_no=machine_no,
+                status="QUEUED" if machine_no else "PLANNING",
+                position=1,
+                batch_no=batch_no,
+                customer=_clean_opt_str(item.customer),
+                article=_clean_opt_str(item.article),
+                color_name=_clean_opt_str(item.color_name),
+                color_hex=color_hex,
+                fabric_weight_kg=item.fabric_weight_kg,
+                fabric_length_m=item.fabric_length_m,
+                note=_clean_opt_str(item.note),
+                extra_data_json=json.dumps(extra_dict, ensure_ascii=False, default=str) if extra_dict else None,
+                planned_start_time=_normalize_dt(item.planned_start_time),
+                created_at=datetime.now().astimezone(),
+            )
+
+            target_lane = _process_plan_lane(db, proc_key, machine_no)
+            first_queued = sum(p.status == "RUNNING" for p in target_lane)
+            if item.position is not None:
+                insert_idx = max(first_queued, min(item.position - 1, len(target_lane)))
+            else:
+                insert_idx = len(target_lane)
+            target_lane.insert(insert_idx, plan)
+            _renumber_process_plan_lane(target_lane)
+
+            db.add(plan)
+            db.commit()
+            db.refresh(plan)
+
+            data = _process_plan_to_dict(plan)
+            data["index"] = idx
+            imported.append(data)
+        except Exception as e:
+            db.rollback()
+            logger.error(f"Error importing process plan index={idx} batch_no={batch_no}: {e}")
+            errors.append({
+                "index": idx,
+                "batch_no": batch_no,
+                "process": item.process,
+                "machine_no": item.machine_no,
+                "error": str(e),
+            })
+
+    overall_status = "success"
+    if errors and imported:
+        overall_status = "partial_success"
+    elif errors and not imported:
+        overall_status = "failed"
+
+    return {
+        "status": overall_status,
+        "total_received": len(items),
+        "total_imported": len(imported),
+        "total_failed": len(errors),
+        "imported": imported,
+        "errors": errors,
+    }
+
 # ---------------------------------------------------------------------------
 # API Endpoints
 # ---------------------------------------------------------------------------
@@ -692,6 +969,9 @@ def list_machines(db: Session = Depends(get_db)):
     for m in machines:
         result.append({
             "machine_no": m.machine_no,
+            "orgatex_id": m.orgatex_id,
+            "eng_machine_code": getattr(m, "eng_machine_code", None),
+            "scada_machine_code": getattr(m, "scada_machine_code", None),
             "display_name": m.display_name,
             "group_name": m.group_name,
             "controller_type": m.controller_type,
@@ -832,3 +1112,300 @@ def list_alarms(
         })
 
     return {"count": len(res), "alarms": res}
+
+
+# ===========================================================================
+# 5. NON-DYEING PROCESS PLANNING (Calator, Dryer, Continuous, Setting,
+#    Kalender, Finishing, Inspecting)
+# ===========================================================================
+
+@router.get("/processes", dependencies=[Depends(verify_api_key)])
+def list_external_processes(db: Session = Depends(get_db)):
+    """
+    [ERP <- OrgaTEX] Daftar master proses & mesin selain celup yang didukung
+    untuk external planning (beserta eng_machine_code & scada_machine_code dari tabel machines).
+    """
+    code_map: Dict[str, Dict[str, Any]] = {}
+    try:
+        rows = db.query(
+            Machine.machine_no,
+            Machine.eng_machine_code,
+            Machine.scada_machine_code,
+            Machine.ip_address,
+            Machine.status,
+        ).filter(Machine.machine_no.in_(list(NON_DYEING_MACHINES.keys()))).all()
+        for r in rows:
+            code_map[r[0]] = {
+                "eng_machine_code": r[1],
+                "scada_machine_code": r[2],
+                "ip_address": r[3],
+                "status": r[4],
+            }
+    except Exception:
+        code_map = {}
+
+    enriched = []
+    for proc in NON_DYEING_PROCESSES:
+        enriched.append({
+            **proc,
+            "machines": [
+                {**m, **code_map.get(m["machine_no"], {})}
+                for m in proc["machines"]
+            ],
+        })
+    return {
+        "count": len(enriched),
+        "processes": enriched,
+    }
+
+
+@router.post("/process-plans/import", status_code=status.HTTP_201_CREATED, dependencies=[Depends(verify_api_key)])
+def import_process_plans(
+    payload: Union[List[ExternalProcessPlanItem], ExternalProcessPlanItem] = Body(...),
+    db: Session = Depends(get_db),
+):
+    """
+    [ERP / MES -> OrgaTEX] Bulk / Single import planning untuk mesin selain celup
+    (calator, dryer, continuous, setting, kalender, finishing, inspecting).
+
+    - Jika `machine_no` diisi, `process` otomatis dikenali bila tidak dikirim, dan
+      rencana langsung berstatus `QUEUED` pada antrean mesin tersebut.
+    - Jika `machine_no` kosong, rencana masuk kolom `PLANNING`.
+    - Mendukung `color_hex` (`#RRGGBB`) maupun `color_rgb` (Windows COLORREF 4-byte).
+    """
+    items = payload if isinstance(payload, list) else [payload]
+    return process_external_process_plan_import(items, db)
+
+
+@router.get("/process-plans", dependencies=[Depends(verify_api_key)])
+def list_external_process_plans(
+    process: Optional[str] = None,
+    machine_no: Optional[str] = None,
+    status_filter: Optional[str] = Query(None, alias="status"),
+    batch_no: Optional[str] = None,
+    include_done: bool = False,
+    limit: int = Query(100, ge=1, le=1000),
+    offset: int = Query(0, ge=0),
+    db: Session = Depends(get_db),
+):
+    """
+    [ERP <- OrgaTEX] Mengambil daftar rencana kerja (planning) mesin selain celup.
+    Default mengecualikan status DONE kecuali `include_done=true` atau `status=DONE`.
+    """
+    if not _has_process_plan_table(db):
+        return {"total": 0, "limit": limit, "offset": offset, "plans": []}
+
+    q = db.query(ProcessPlan)
+    if process:
+        proc_key = process.strip().lower()
+        if proc_key not in NON_DYEING_PROCESS_LABELS:
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail=f"Proses '{process}' tidak dikenal.",
+            )
+        q = q.filter(ProcessPlan.process == proc_key)
+
+    if machine_no:
+        mach_key = machine_no.strip().upper()
+        if mach_key not in NON_DYEING_MACHINES:
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail=f"Mesin '{machine_no}' tidak dikenal untuk proses non-celup.",
+            )
+        q = q.filter(ProcessPlan.machine_no == mach_key)
+
+    if status_filter:
+        q = q.filter(ProcessPlan.status == status_filter.strip().upper())
+    elif not include_done:
+        q = q.filter(ProcessPlan.status != "DONE")
+
+    if batch_no:
+        q = q.filter(func.upper(ProcessPlan.batch_no) == batch_no.strip().upper())
+
+    total = q.count()
+    rows = (
+        q.order_by(ProcessPlan.process, ProcessPlan.machine_no, ProcessPlan.position, ProcessPlan.id)
+        .offset(offset)
+        .limit(limit)
+        .all()
+    )
+    return {
+        "total": total,
+        "limit": limit,
+        "offset": offset,
+        "plans": [_process_plan_to_dict(p) for p in rows],
+    }
+
+
+@router.get("/process-plans/{plan_id}", dependencies=[Depends(verify_api_key)])
+def get_external_process_plan(plan_id: int, db: Session = Depends(get_db)):
+    """
+    [ERP <- OrgaTEX] Detail satu rencana kerja mesin selain celup berdasarkan ID.
+    """
+    plan = db.get(ProcessPlan, plan_id) if _has_process_plan_table(db) else None
+    if not plan:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=f"Process plan '{plan_id}' tidak ditemukan.")
+    return _process_plan_to_dict(plan)
+
+
+@router.patch("/process-plans/{plan_id}/status", dependencies=[Depends(verify_api_key)])
+def update_external_process_plan_status(
+    plan_id: int,
+    req: ExternalProcessPlanStatusRequest,
+    db: Session = Depends(get_db),
+):
+    """
+    [ERP -> OrgaTEX] Ubah status rencana non-celup (`QUEUED -> RUNNING -> DONE`, atau `RUNNING -> QUEUED`).
+    """
+    plan = db.get(ProcessPlan, plan_id) if _has_process_plan_table(db) else None
+    if not plan:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=f"Process plan '{plan_id}' tidak ditemukan.")
+
+    target_status = req.status.strip().upper()
+    if (plan.status, target_status) not in (("QUEUED", "RUNNING"), ("RUNNING", "DONE"), ("RUNNING", "QUEUED")):
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail=f"Transisi status '{plan.status}' -> '{target_status}' tidak diizinkan.",
+        )
+
+    lane = _process_plan_lane(db, plan.process, plan.machine_no)
+    now = datetime.now().astimezone()
+    if target_status == "RUNNING":
+        busy = next((p for p in lane if p.status == "RUNNING"), None)
+        if busy:
+            raise HTTPException(
+                status_code=status.HTTP_409_CONFLICT,
+                detail=f"{plan.machine_no} masih mengerjakan batch {busy.batch_no}.",
+            )
+        plan.started_at = now
+        lane = [plan] + [p for p in lane if p.id != plan.id]
+    elif target_status == "DONE":
+        plan.finished_at = now
+        lane = [p for p in lane if p.id != plan.id]
+    else:
+        plan.started_at = None
+
+    plan.status = target_status
+    _renumber_process_plan_lane(lane)
+    db.commit()
+    return _process_plan_to_dict(plan)
+
+
+@router.post("/process-plans/{plan_id}/move", dependencies=[Depends(verify_api_key)])
+def move_external_process_plan(
+    plan_id: int,
+    req: ExternalProcessPlanMoveRequest,
+    db: Session = Depends(get_db),
+):
+    """
+    [ERP -> OrgaTEX] Pindahkan rencana non-celup ke mesin lain (dalam proses sama)
+    atau ubah posisi antrean.
+    """
+    plan = db.get(ProcessPlan, plan_id) if _has_process_plan_table(db) else None
+    if not plan:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=f"Process plan '{plan_id}' tidak ditemukan.")
+
+    if plan.status not in ("PLANNING", "QUEUED"):
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail=f"Batch '{plan.batch_no}' berstatus '{plan.status}' sehingga tidak bisa dipindahkan.",
+        )
+
+    new_machine = None
+    if req.machine_no and req.machine_no.strip():
+        try:
+            new_machine, _ = _resolve_non_dyeing_machine(db, req.machine_no, plan.process)
+        except ValueError as e:
+            raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(e))
+
+    old_machine = plan.machine_no
+    target = [p for p in _process_plan_lane(db, plan.process, new_machine) if p.id != plan.id]
+    first = sum(p.status == "RUNNING" for p in target)
+    target.insert(max(first, min(req.position - 1, len(target))), plan)
+    plan.machine_no = new_machine
+    plan.status = "QUEUED" if new_machine else "PLANNING"
+    _renumber_process_plan_lane(target)
+
+    if old_machine != new_machine:
+        db.flush()
+        _renumber_process_plan_lane(_process_plan_lane(db, plan.process, old_machine))
+
+    db.commit()
+    return _process_plan_to_dict(plan)
+
+
+@router.put("/process-plans/{plan_id}/schedule", dependencies=[Depends(verify_api_key)])
+def schedule_external_process_plan(
+    plan_id: int,
+    req: ExternalProcessPlanScheduleRequest,
+    db: Session = Depends(get_db),
+):
+    """
+    [ERP -> OrgaTEX] Ubah atau hapus jadwal mulai (`planned_start_time`) rencana non-celup.
+    """
+    plan = db.get(ProcessPlan, plan_id) if _has_process_plan_table(db) else None
+    if not plan:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=f"Process plan '{plan_id}' tidak ditemukan.")
+
+    if plan.status not in ("PLANNING", "QUEUED"):
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail=f"Batch '{plan.batch_no}' berstatus '{plan.status}' sehingga jadwal tidak bisa diubah.",
+        )
+
+    plan.planned_start_time = _normalize_dt(req.planned_start_time)
+    db.commit()
+    return _process_plan_to_dict(plan)
+
+
+@router.patch("/process-plans/{plan_id}/extra-data", dependencies=[Depends(verify_api_key)])
+def update_external_process_plan_extra_data(
+    plan_id: int,
+    payload: Dict[str, Any] = Body(...),
+    replace: bool = False,
+    db: Session = Depends(get_db),
+):
+    """
+    [ERP -> OrgaTEX] Perbarui field JSON dinamis (`extra_data`) pada rencana non-celup.
+    Default: merge dengan data lama (nilai `null` menghapus key). Gunakan `?replace=true` untuk mengganti seluruh objek.
+    """
+    plan = db.get(ProcessPlan, plan_id) if _has_process_plan_table(db) else None
+    if not plan:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=f"Process plan '{plan_id}' tidak ditemukan.")
+
+    if replace:
+        new_data = {k: v for k, v in payload.items() if v is not None}
+    else:
+        new_data = _parse_process_plan_extra(plan.extra_data_json)
+        for k, v in payload.items():
+            if v is None:
+                new_data.pop(k, None)
+            else:
+                new_data[k] = v
+
+    plan.extra_data_json = json.dumps(new_data, ensure_ascii=False, default=str) if new_data else None
+    db.commit()
+    return _process_plan_to_dict(plan)
+
+
+@router.delete("/process-plans/{plan_id}", dependencies=[Depends(verify_api_key)])
+def delete_external_process_plan(plan_id: int, db: Session = Depends(get_db)):
+    """
+    [ERP -> OrgaTEX] Hapus rencana kerja non-celup (kecuali yang sedang RUNNING).
+    """
+    plan = db.get(ProcessPlan, plan_id) if _has_process_plan_table(db) else None
+    if not plan:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=f"Process plan '{plan_id}' tidak ditemukan.")
+
+    if plan.status == "RUNNING":
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail=f"Batch '{plan.batch_no}' sedang RUNNING. Tandai selesai atau kembalikan ke antrean dulu.",
+        )
+
+    process_key, machine_no = plan.process, plan.machine_no
+    db.delete(plan)
+    db.flush()
+    _renumber_process_plan_lane(_process_plan_lane(db, process_key, machine_no))
+    db.commit()
+    return {"status": "deleted", "id": plan_id}

@@ -77,6 +77,25 @@ Semua URL batch mendukung pemanggilan via `/api/BatchService/...` maupun `/Batch
 
 ---
 
+### E. Non-Dyeing External Planning API (`calator`, `dryer`, `continuous`, `setting`, `kalender`, `finishing`, `inspecting`)
+
+Endpoint ini menyimpan rencana kerja ke tabel `process_plans` (langsung muncul di tab proses pada Planning Board). Tidak ada data yang dikirim ke controller karena mesin di luar celup tidak memakai controller OrgaTEX. Semua endpoint `/api/v1/thirdparty/...` memerlukan `X-API-Key`.
+
+| Method | URL | Payload / Parameter Utama | Deskripsi |
+| :--- | :--- | :--- | :--- |
+| `GET` | `/api/v1/thirdparty/processes` | - | Daftar master proses & kode mesin selain celup (`CL-DPN-01`, `DR-BLK-01`, dll). |
+| `POST` | `/api/v1/thirdparty/process-plans/import` | Object atau Array `[{process, machine_no, batch_no, customer, article, color_name, color_hex / color_rgb, fabric_weight_kg, fabric_length_m, note, extra_data, planned_start_time, position, ...field dinamis}]` | Import satu atau banyak rencana kerja. `process` otomatis dikenali dari `machine_no` jika dikirim; jika `machine_no` diisi status langsung `QUEUED`, jika kosong masuk `PLANNING`. Field JSON bebas (di dalam `extra_data` maupun top-level) otomatis disimpan ke `extra_data`. |
+| `POST` | `/api/BatchService/ImportProcessPlans` | Sama seperti `/api/v1/thirdparty/process-plans/import` | Alias tanpa API key (parity pola `ImportBatches`). |
+| `GET` | `/api/v1/thirdparty/process-plans` | Query: `process`, `machine_no`, `status`, `batch_no`, `include_done`, `limit`, `offset` | Ambil daftar planning mesin selain celup. |
+| `GET` | `/api/v1/thirdparty/process-plans/{plan_id}` | - | Detail satu rencana berdasarkan ID. |
+| `PATCH` | `/api/v1/thirdparty/process-plans/{plan_id}/status` | `{status}` (`RUNNING` / `DONE` / `QUEUED`) | Transisi status `QUEUED -> RUNNING -> DONE` atau `RUNNING -> QUEUED`. |
+| `POST` | `/api/v1/thirdparty/process-plans/{plan_id}/move` | `{machine_no, position}` | Pindahkan rencana ke mesin lain (dalam proses yang sama) atau ubah posisi antrean. `machine_no: null` mengembalikan ke kolom `PLANNING`. |
+| `PUT` | `/api/v1/thirdparty/process-plans/{plan_id}/schedule` | `{planned_start_time}` | Ubah atau hapus jadwal mulai (`null`). |
+| `PATCH` | `/api/v1/thirdparty/process-plans/{plan_id}/extra-data` | JSON objek bebas (opsional `?replace=true`) | Merge (atau ganti) field JSON dinamis pada rencana; nilai `null` menghapus key saat merge. |
+| `DELETE` | `/api/v1/thirdparty/process-plans/{plan_id}` | - | Hapus rencana (kecuali yang sedang `RUNNING`). |
+
+---
+
 ## 3. Contoh Request Persis Sesuai OrgaTEX WebService
 
 ### 1. Injeksi Batch Baru (`POST /api/BatchService/CreateBatch`)
@@ -122,4 +141,40 @@ GET http://localhost:62324/api/WebMonitoringService/GetWebControllerStates HTTP/
 ### 3. Mengambil Konfigurasi Alarm (`GET /api/alarmconfiguration/alarms/en/1`)
 ```http
 GET http://localhost:62324/api/alarmconfiguration/alarms/en/1 HTTP/1.1
+```
+
+### 4. Import Planning Mesin Selain Celup (`POST /api/v1/thirdparty/process-plans/import`)
+```http
+POST http://localhost:62324/api/v1/thirdparty/process-plans/import HTTP/1.1
+Content-Type: application/json
+X-API-Key: otx-sec-key-777
+
+[
+  {
+    "process": "calator",
+    "machine_no": "CL-DPN-01",
+    "batch_no": "DL-2026-001",
+    "customer": "PT. ARTA PERMAI",
+    "article": "CM 30S RIB",
+    "color_name": "UNGU TUA",
+    "color_hex": "#800080",
+    "fabric_weight_kg": 350.5,
+    "fabric_length_m": 200,
+    "planned_start_time": "2026-12-22T10:00:00+07:00",
+    "note": "Lanjut dari mesin celup TD12",
+    "speed_mpm": 28.5,
+    "extra_data": {
+      "temp_c": 160,
+      "shift": "A",
+      "tags": ["urgent"]
+    }
+  },
+  {
+    "process": "dryer",
+    "batch_no": "DL-2026-002",
+    "customer": "PT. SINAR JAYA",
+    "color_rgb": 255,
+    "fabric_weight_kg": 200
+  }
+]
 ```

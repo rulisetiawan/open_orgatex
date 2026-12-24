@@ -46,7 +46,12 @@ from ..models.schema_pg import (
     CfgAlarm, CfgAlarmGroup, CfgStopGroup, CfgFunction,
     CfgFunctionParameter, CfgResource
 )
-from .third_party_api import OrgaTexImportBatchItem, process_orgatex_batch_import
+from .third_party_api import (
+    OrgaTexImportBatchItem,
+    process_orgatex_batch_import,
+    ExternalProcessPlanItem,
+    process_external_process_plan_import,
+)
 
 logger = logging.getLogger("orgatex.exact_api")
 
@@ -417,6 +422,20 @@ def otx_import_batches(
     """
     items = payload if isinstance(payload, list) else [payload]
     return process_orgatex_batch_import(items, db)
+
+
+@router.post("/api/BatchService/ImportProcessPlans", status_code=status.HTTP_201_CREATED)
+@router.post("/BatchService/ImportProcessPlans", status_code=status.HTTP_201_CREATED)
+def otx_import_process_plans(
+    payload: Union[List[ExternalProcessPlanItem], ExternalProcessPlanItem] = Body(...),
+    db: Session = Depends(get_db)
+):
+    """
+    Alias untuk import planning mesin selain celup (calator, dryer, continuous,
+    setting, kalender, finishing, inspecting) ke tabel `process_plans`.
+    """
+    items = payload if isinstance(payload, list) else [payload]
+    return process_external_process_plan_import(items, db)
 
 
 @router.post("/api/BatchService/CreateBatch")

@@ -44,6 +44,20 @@ ScadaSessionLocal = None
 IS_POSTGRES = True
 
 
+def ensure_machine_columns(target_engine, is_postgres: bool = True):
+    """Ensure public.machines has eng_machine_code and scada_machine_code columns."""
+    from sqlalchemy import inspect as sa_inspect
+    cols = {c["name"] for c in sa_inspect(target_engine).get_columns("machines")}
+    with target_engine.begin() as conn:
+        if "eng_machine_code" not in cols:
+            conn.execute(text("ALTER TABLE machines ADD COLUMN eng_machine_code VARCHAR(50)"))
+        if "scada_machine_code" not in cols:
+            conn.execute(text("ALTER TABLE machines ADD COLUMN scada_machine_code VARCHAR(50)"))
+        if is_postgres:
+            conn.execute(text("CREATE INDEX IF NOT EXISTS ix_machines_eng_machine_code ON machines (eng_machine_code)"))
+            conn.execute(text("CREATE INDEX IF NOT EXISTS ix_machines_scada_machine_code ON machines (scada_machine_code)"))
+
+
 def ensure_batch_header_columns(target_engine, is_postgres: bool = True):
     """
     Ensures public.batch_headers table has all columns required by the planning interface:
@@ -402,6 +416,7 @@ def init_db(retries=1, delay=1):
     logger.info("Successfully connected to PostgreSQL pt_smm_jetflow (Schema: public)!")
 
     Base.metadata.create_all(bind=engine)
+    ensure_machine_columns(engine, is_postgres=True)
     ensure_batch_header_columns(engine, is_postgres=True)
     ensure_essential_machines(engine, is_postgres=True)
     ensure_queue_tables(engine, is_postgres=True)

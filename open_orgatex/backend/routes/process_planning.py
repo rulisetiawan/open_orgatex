@@ -4,12 +4,13 @@ Planning Board untuk mesin di luar celup (calator, dryer, kalender, continuous, 
 Hanya rencana kerja di database: tidak ada yang dikirim ke controller. Satu lot boleh punya satu
 rencana di tiap proses. Mulai dan selesai ditandai operator.
 """
+import json
 from datetime import datetime, timedelta, timezone
-from typing import List, Optional
+from typing import Any, Dict, List, Optional
 
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, Field
-from sqlalchemy import Column, DateTime, Integer, MetaData, Numeric, String, Text, inspect
+from sqlalchemy import Column, DateTime, Integer, MetaData, Numeric, String, Text, inspect, text
 from sqlalchemy.orm import Session, declarative_base
 
 from ..database import get_db
@@ -37,6 +38,7 @@ class ProcessPlan(PlanBase):
     fabric_weight_kg = Column(Numeric(12, 2))
     fabric_length_m = Column(Numeric(12, 2))
     note = Column(Text)
+    extra_data_json = Column(Text)  # JSON dinamis bebas (key-value dari sistem eksternal / UI)
     planned_start_time = Column(DateTime(timezone=True))
     started_at = Column(DateTime(timezone=True))
     finished_at = Column(DateTime(timezone=True))
@@ -52,6 +54,7 @@ class PlanFields(BaseModel):
     fabric_weight_kg: Optional[float] = Field(None, ge=0)
     fabric_length_m: Optional[float] = Field(None, ge=0)
     note: Optional[str] = None
+    extra_data: Optional[Dict[str, Any]] = None
     planned_start_time: Optional[datetime] = None
 
 
@@ -73,13 +76,38 @@ class PlanStatus(BaseModel):
 
 
 _table_ready = False
+_extra_col_ready = False
+
+
+def _ensure_extra_column(db: Session) -> None:
+    global _extra_col_ready
+    if _extra_col_ready:
+        return
+    bind = db.get_bind()
+    cols = {c["name"] for c in inspect(bind).get_columns(ProcessPlan.__tablename__)}
+    if "extra_data_json" not in cols:
+        with bind.begin() as conn:
+            conn.execute(text(f"ALTER TABLE {ProcessPlan.__tablename__} ADD COLUMN extra_data_json TEXT"))
+    _extra_col_ready = True
 
 
 def _has_table(db: Session) -> bool:
     global _table_ready
     if not _table_ready:
         _table_ready = inspect(db.get_bind()).has_table(ProcessPlan.__tablename__)
+    if _table_ready:
+        _ensure_extra_column(db)
     return _table_ready
+
+
+def _parse_extra_data(raw: Optional[str]) -> Dict[str, Any]:
+    if not raw:
+        return {}
+    try:
+        parsed = json.loads(raw)
+        return parsed if isinstance(parsed, dict) else {"value": parsed}
+    except Exception:
+        return {}
 
 
 def _to_dict(p: ProcessPlan) -> dict:
@@ -93,7 +121,8 @@ def _to_dict(p: ProcessPlan) -> dict:
         "batch_no": p.batch_no, "customer": p.customer, "article": p.article,
         "color_name": p.color_name, "color_hex": p.color_hex,
         "fabric_weight_kg": num(p.fabric_weight_kg), "fabric_length_m": num(p.fabric_length_m),
-        "note": p.note, "planned_start_time": iso(p.planned_start_time),
+        "note": p.note, "extra_data": _parse_extra_data(p.extra_data_json),
+        "planned_start_time": iso(p.planned_start_time),
         "started_at": iso(p.started_at), "finished_at": iso(p.finished_at),
     }
 
@@ -128,6 +157,10 @@ def _renumber(rows: List[ProcessPlan]) -> None:
 
 def _apply(plan: ProcessPlan, req: PlanFields) -> None:
     for key in PlanFields.model_fields:
+        if key == "extra_data":
+            if req.extra_data is not None:
+                plan.extra_data_json = json.dumps(req.extra_data, ensure_ascii=False, default=str) if req.extra_data else None
+            continue
         value = getattr(req, key)
         if isinstance(value, str):
             value = value.strip() or None
